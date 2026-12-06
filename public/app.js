@@ -22,8 +22,14 @@ function who() {
   $('#who').innerHTML = snd + (user ? `<span class="muted">${esc(user.email)}${user.admin ? ' · admin' : ''}</span> <button class="btn sm" data-a="out">Sign out</button>` : `<a class="btn sm" href="#/signin">Sign in</a>`);
 }
 let lastHash = '';
+const THEMES = {'': 'Switchback (default)', rumble: 'Mini Rock Rumble'};
+function applyTheme(t) {
+  t = THEMES[t] && t ? t : '';
+  if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  const b = $('#brand'); if (b) b.innerHTML = t === 'rumble' ? '<i class="hexmark"></i><span>MINI ROCK <em>RUMBLE</em></span>' : '<img src="logo.svg" alt="" width="34" height="34"><span>SWITCHBACK</span>';
+}
 function route() {
-  clearSubs(); document.body.classList.remove('tv'); document.documentElement.style.removeProperty('--acc');
+  clearSubs(); document.body.classList.remove('tv'); document.documentElement.style.removeProperty('--acc'); applyTheme('');
   if (!location.hash.startsWith('#/signin')) lastHash = location.hash;
   const p = location.hash.replace(/^#\/?/, '').split('/');
   if (p[0] === 'c' && p[1]) return contestPage(p[1], p[2] || 'info');
@@ -82,6 +88,7 @@ function draw(tab) {
   if (user) tabs.push(['judge', 'Judge']);
   if (user?.admin) tabs.push(['checkin', 'Check-in'], ['run', 'Run control'], ['scores', 'Scores'], ['setup', 'Setup']);
   const acc = /^#[0-9a-f]{6}$/i.test(c.accent || '') ? c.accent : '';
+  applyTheme(c.theme);
   if (acc) document.documentElement.style.setProperty('--acc', acc); else document.documentElement.style.removeProperty('--acc');
   document.body.classList.toggle('tv', tab === 'tv');
   const bg = /^https:\/\//.test(c.bannerUrl || '') ? `background-image:linear-gradient(rgba(35,37,31,.6),rgba(35,37,31,.88)),url('${encodeURI(c.bannerUrl).replace(/'/g, '%27')}')` : '';
@@ -300,7 +307,7 @@ let D = null;
 function setup() {
   if (!D || ST.cid !== D._cid) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; D.pointOut = D.pointOut ?? 0; db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
   const t = (path, label, type = 'text') => `<label class="f">${label}</label><input type="${type}" data-p="${path}" value="${esc(get(D, path))}">`;
-  $('#tabbody').innerHTML = `<div class="card"><h3>Basics</h3>${t('name', 'Contest name')}${t('location', 'Location')}${t('bannerUrl', 'Banner image link (optional, https://)', 'url')}<label class="f">Accent color</label><input type="color" data-p="accent" value="${esc(D.accent || '#c4501b')}">
+  $('#tabbody').innerHTML = `<div class="card"><h3>Basics</h3>${t('name', 'Contest name')}${t('location', 'Location')}${t('bannerUrl', 'Banner image link (optional, https://)', 'url')}<label class="f">Theme</label><select data-p="theme">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}" ${(D.theme || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select><label class="f">Accent color</label><input type="color" data-p="accent" value="${esc(D.accent || '#c4501b')}">
   <label class="f">About</label><textarea data-p="about">${esc(D.about)}</textarea>
   <label class="f">Dates</label>${(D.dates || []).map((d, i) => `<div class="row"><input type="date" data-p="dates.${i}.date" value="${esc(d.date)}"><input type="text" class="grow" data-p="dates.${i}.label" value="${esc(d.label)}" placeholder="Label (e.g. Setup night)"><button class="rm" data-a="deldate" data-i="${i}">remove</button></div>`).join('')}<button class="btn sm" data-a="adddate">+ Add date</button>
   <div class="radio"><label><input type="checkbox" data-p="published" ${D.published ? 'checked' : ''}> Published (visible to the public)</label><label><input type="checkbox" data-p="regOpen" ${D.regOpen ? 'checked' : ''}> Registration open</label></div></div>
@@ -502,7 +509,7 @@ document.addEventListener('change', e => {
   if (t.dataset.a === 'jto') { J.timedOut = t.checked; judge(); }
   if (t.dataset.a === 'addj') { if (t.value) judgeEdit(0, j => (j[t.dataset.c] = [...(j[t.dataset.c] || []), t.value])); }
   if (t.dataset.a === 'ck') { const en = entryById(t.dataset.id), s = slotById(en, t.dataset.s); patchRun(en, s, {[t.dataset.f]: t.checked}); checkTick(); }
-  if (t.dataset.p && D && t.tagName === 'SELECT') put(D, t.dataset.p, t.value);
+  if (t.dataset.p && D && t.tagName === 'SELECT') { put(D, t.dataset.p, t.value); if (t.dataset.p === 'theme') applyTheme(t.value); }
 });
 document.addEventListener('submit', e => { if (e.target.id === 'rf') { e.preventDefault(); submitReg(e.target); } });
 document.addEventListener('click', async e => {
