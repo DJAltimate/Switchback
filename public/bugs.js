@@ -53,14 +53,22 @@ function onClick(e) {
   const t = e.target.closest('[data-bug]'); if (!t) return;
   const a = t.dataset.bug;
   if (a === 'open') openForm(); else if (a === 'close') closeForm(); else if (a === 'send') send();
+  else if (a === 'test') testEmail();
   else if (a === 'del' && confirm('Delete this report?')) G.db().del('bugs/' + t.dataset.id);
+}
+async function testEmail() {
+  const n = $('#bgtest'); n.hidden = false; n.textContent = 'Sending\u2026';
+  try {
+    const r = await fetch('/api/bug', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({msg: 'Test email from the Bugs page. If you can read this, bug emails work.', severity: 'minor', email: '', ctx: context()})});
+    const j = await r.json(); n.textContent = (j.sent ? 'OK: ' : 'Not sent: ') + j.reason;
+  } catch (e) { n.textContent = 'Not sent: the /api/bug endpoint did not answer (' + (e.message || e) + '). This is normal in demo mode or if the Worker has not redeployed.'; }
 }
 function onChange(e) { const t = e.target; if (t.dataset?.bugstatus) G.db().set('bugs/' + t.dataset.bugstatus, {status: t.value}); }
 
 // ---- admin inbox ----
 export function bugsPage(app, unsubs) {
   const user = G.user(); if (!user?.admin) { location.hash = '#/'; return; }
-  app.innerHTML = '<h1>Bug reports</h1><div class="row"><select id="bgf"><option value="open">New and seen</option><option value="new">New only</option><option value="all">All</option></select></div><div id="bglist"><p class="muted">Loading…</p></div>';
+  app.innerHTML = '<h1>Bug reports</h1><div class="row"><button class="btn sm" data-bug="test">Send test email</button></div><div id="bgtest" class="note" hidden></div><div class="row"><select id="bgf"><option value="open">New and seen</option><option value="new">New only</option><option value="all">All</option></select></div><div id="bglist"><p class="muted">Loading…</p></div>';
   let rows = [];
   const draw = () => {
     const f = $('#bgf').value, v = rows.filter(r => f === 'all' || (f === 'new' ? r.status === 'new' : r.status !== 'fixed')).sort((a, b) => b.ts - a.ts);
