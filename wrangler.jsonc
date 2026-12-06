@@ -4,6 +4,15 @@
   "compatibility_date": "2025-09-01",
   // After minirockrumble.com is active on Cloudflare (see SETUP.md), the domain can be added here instead of in the dashboard:
   // "routes": [{ "pattern": "events.minirockrumble.com", "custom_domain": true }],
+  // Non-secret settings live here so every deploy from GitHub keeps them.
+  // keep_vars stops a deploy from deleting variables you add in the Cloudflare dashboard (like BUG_EMAIL).
+  // RESEND_API_KEY must be added in the dashboard as a Secret (never put it in this file).
+  "keep_vars": true,
+  "vars": {
+    "MAIL_FROM": "Mini Rock Rumble <events@minirockrumble.com>",
+    "FIREBASE_API_KEY": "AIzaSyCatX_txHNsOYwBlyFs9v4TnCPmvaT8Aj8",
+    "FIREBASE_PROJECT_ID": "switchback-f1c93"
+  },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",

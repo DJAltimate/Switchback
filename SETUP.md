@@ -73,3 +73,12 @@ A Cloudflare Worker can only be attached to a hostname whose DNS zone is on Clou
 7. **Cloudflare variables.** Set `MAIL_FROM` to `Mini Rock Rumble <events@minirockrumble.com>`, and `BUG_EMAIL` to wherever bug reports should go. Redeploy, then use Bugs > Send test email.
 
 The `*.workers.dev` address keeps working as a backup.
+
+
+## Email settings checklist (fixes "Not set in Cloudflare")
+
+- `MAIL_FROM`, `FIREBASE_API_KEY` and `FIREBASE_PROJECT_ID` are now set in `wrangler.jsonc`, so they deploy with the code.
+- Add these two by hand in Cloudflare > Workers & Pages > switchback > **Settings > Variables and Secrets** (the runtime section, *not* "Build > Variables and secrets", which is only for the build step):
+  - `RESEND_API_KEY`: type **Secret**, value from Resend > API Keys.
+  - `BUG_EMAIL`: type **Text**, the address that should receive bug reports.
+- Click **Deploy** after adding them. `keep_vars` in `wrangler.jsonc` keeps them from being wiped by later deploys from GitHub.
