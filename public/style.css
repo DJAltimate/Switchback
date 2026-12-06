@@ -200,3 +200,9 @@ a.dtile:hover{border-color:var(--acc)}.dtile b{font:800 30px/1 var(--head)}.dtil
 .mine.hot{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc);animation:minepulse 1.6s ease-in-out 3}
 @keyframes minepulse{50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--acc) 40%,transparent)}}
 .tabs{flex-wrap:wrap;overflow:visible}.subtabs{margin-bottom:10px}
+
+/* reorder handles */
+.grip{flex:0 0 auto;width:40px;height:44px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);color:var(--mut);font-size:20px;line-height:1;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.grip:active{cursor:grabbing}.grip:focus-visible{outline:3px solid var(--acc)}
+.sbrow.dragging{opacity:.9;background:color-mix(in srgb,var(--acc) 18%,var(--card));border-radius:12px;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+body.nosel{user-select:none;-webkit-user-select:none}

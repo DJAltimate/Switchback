@@ -446,7 +446,7 @@ function setup() {
    <div class="row"><select data-p="classes.${i}.courseId">${(D.courses || []).map(co => `<option value="${co.id}" ${k.courseId === co.id ? 'selected' : ''}>${esc(co.name)}</option>`).join('')}</select>
    <span class="sub">18+ $</span><input type="number" style="width:80px" data-p="classes.${i}.feeAdult" data-n="1" value="${k.feeAdult}"><span class="sub">17 &amp; under $</span><input type="number" style="width:80px" data-p="classes.${i}.feeYoung" data-n="1" value="${k.feeYoung}"></div>
    <label class="f">Rules for this class (shown on the sign-up page and in the confirmation email)</label><textarea data-p="classes.${i}.rules">${esc(k.rules)}</textarea></div>`).join('')}<button class="btn sm" data-a="addclass">+ Add class</button></div>
-  <div class="card"><h3>Scoring (lowest total wins)</h3><p class="sub">Each button adds its points per tap; the judge can also tap minus. Use negative points for bonuses.</p>${(D.scoreButtons || []).map((b, i) => `<div class="row"><input type="text" class="grow" data-p="scoreButtons.${i}.label" value="${esc(b.label)}"><span class="sub">pts</span><input type="number" style="width:80px" data-p="scoreButtons.${i}.pts" data-n="1" value="${b.pts}"><button class="rm" data-a="delbtn" data-i="${i}">remove</button></div>`).join('')}<button class="btn sm" data-a="addbtn">+ Add scoring button</button>
+  <div class="card"><h3>Scoring (lowest total wins)</h3><p class="sub">Each button adds its points per tap; the judge can also tap minus. Use negative points for bonuses.</p><div id="sbrows">${(D.scoreButtons || []).map((b, i) => `<div class="row sbrow" data-i="${i}"><button type="button" class="grip" data-grip="${i}" aria-label="Drag to reorder ${esc(b.label)} (or use the arrow keys)" title="Drag to reorder">\u2630</button><input type="text" class="grow" data-p="scoreButtons.${i}.label" value="${esc(b.label)}"><span class="sub">pts</span><input type="number" style="width:80px" data-p="scoreButtons.${i}.pts" data-n="1" value="${b.pts}"><button class="rm" data-a="delbtn" data-i="${i}">remove</button></div>`).join('')}</div><p class="sub">Drag \u2630 to change the order judges see the buttons in.</p><button class="btn sm" data-a="addbtn">+ Add scoring button</button>
   ${t('timeLimitSec', 'Run time limit (seconds)', 'number')}${t('timePenalty', 'Penalty points for running out of time', 'number')}${t('pointOut', 'Point OUT: stop the run when the score reaches this many points (0 = off)', 'number')}
   <label class="f">Judge PIN (judges enter this once to unlock scoring; use 6 digits)</label><div class="row"><input type="text" inputmode="numeric" class="grow" data-p="_pin" value="${esc(D._pin || '')}"><button class="btn sm" data-a="genpin">Generate</button></div></div>
   <div class="card"><h3>Rules, run settings, videos</h3><label class="f">General rules (everyone sees these)</label><textarea data-p="generalRules">${esc(D.generalRules)}</textarea>
@@ -499,6 +499,25 @@ function judge() {
   };
   tick(); tmr = setInterval(tick, 250);
 }
+
+// ---------- drag to reorder scoring buttons (setup) ----------
+// Pointer events, so it works with a mouse, a trackpad and a finger. Arrow keys on a handle also move it.
+function moveBtn(from, to) {
+  const a = D.scoreButtons; if (to < 0 || to >= a.length || from === to) return;
+  a.splice(to, 0, a.splice(from, 1)[0]); setup(); document.querySelector(`[data-grip="${to}"]`)?.focus();
+}
+document.addEventListener('keydown', e => { const g = e.target.closest?.('[data-grip]'); if (!g || !D) return;
+  const i = Number(g.dataset.grip); if (e.key === 'ArrowUp') { e.preventDefault(); moveBtn(i, i - 1); } else if (e.key === 'ArrowDown') { e.preventDefault(); moveBtn(i, i + 1); } });
+document.addEventListener('pointerdown', e => {
+  const g = e.target.closest?.('[data-grip]'); if (!g || !D) return;
+  e.preventDefault(); const box = $('#sbrows'), row = g.closest('.sbrow'), from = Number(row.dataset.i);
+  row.classList.add('dragging'); document.body.classList.add('nosel');
+  const mv = ev => { const rows = [...box.querySelectorAll('.sbrow:not(.dragging)')], after = rows.find(r => { const b = r.getBoundingClientRect(); return ev.clientY < b.top + b.height / 2; });
+    box.insertBefore(row, after || null); };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); row.classList.remove('dragging'); document.body.classList.remove('nosel');
+    const to = [...box.querySelectorAll('.sbrow')].indexOf(row); if (to !== from) moveBtn(from, to); else setup(); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+});
 
 // ---------- toast with optional undo ----------
 let toastT = null;
