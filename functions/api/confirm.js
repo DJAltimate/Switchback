@@ -1,0 +1,50 @@
+// Cloudflare Pages Function: POST /api/confirm
+// Emails the signed-in person a confirmation with the rules for the classes they entered.
+// Env vars (Cloudflare Pages > Settings > Environment variables): FIREBASE_API_KEY, FIREBASE_PROJECT_ID, RESEND_API_KEY, MAIL_FROM
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function fromFS(v) {
+  if (v == null) return null;
+  if ('stringValue' in v) return v.stringValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return v.doubleValue;
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('nullValue' in v) return null;
+  if ('arrayValue' in v) return (v.arrayValue.values || []).map(fromFS);
+  if ('mapValue' in v) return Object.fromEntries(Object.entries(v.mapValue.fields || {}).map(([k, x]) => [k, fromFS(x)]));
+  return null;
+}
+const doc = d => fromFS({mapValue: {fields: d.fields || {}}});
+export function buildEmail(contest, entry) {
+  const picked = (contest.classes || []).filter(k => entry.counts?.[k.id]);
+  const dates = (contest.dates || []).filter(d => d.date).map(d => `${esc(d.label)} ${esc(d.date)}`).join('<br>');
+  return `<div style="font-family:system-ui,sans-serif;max-width:600px">
+  <h2>You're registered for ${esc(contest.name)}</h2>
+  <p>Hi ${esc(String(entry.name).split(' ')[0])}, thanks for signing up.</p>
+  <p><b>When:</b><br>${dates || 'To be announced'}</p><p><b>Where:</b> ${esc(contest.location)}</p>
+  <h3>Your classes</h3><ul>${picked.map(k => `<li><b>${esc(k.name)}</b> (${entry.counts[k.id]} driver${entry.counts[k.id] > 1 ? 's' : ''})</li>`).join('')}</ul>
+  <p>Entry fees are collected at check-in: ${picked.map(k => `${esc(k.name)} $${k.feeAdult} (18+) / $${k.feeYoung} (17 and under)`).join('; ')}.</p>
+  ${entry.setup ? '<p><b>Setup volunteer:</b> thank you for offering to help with setup. We will contact you with details.</p>' : ''}
+  ${entry.judge && entry.judge !== 'no' ? '<p><b>Judge volunteer:</b> thank you for offering to judge. Training is provided on contest day.</p>' : ''}
+  ${contest.generalRules ? `<h3>General rules</h3><div style="white-space:pre-wrap">${esc(contest.generalRules)}</div>` : ''}
+  ${picked.map(k => `<h3>${esc(k.name)} rules</h3><div style="white-space:pre-wrap">${esc(k.rules || 'No extra rules posted.')}</div>`).join('')}
+  <p style="color:#666;font-size:12px">Please do not reply with any information about children. We collect that in person.</p></div>`;
+}
+export async function onRequestPost({request, env}) {
+  const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
+  try {
+    const {contestId, idToken} = await request.json();
+    if (!contestId || !idToken || !/^[\w-]+$/.test(contestId)) return json({error: 'bad request'}, 400);
+    const lk = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${env.FIREBASE_API_KEY}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({idToken})});
+    if (!lk.ok) return json({error: 'not signed in'}, 401);
+    const u = (await lk.json()).users?.[0];
+    if (!u || !u.emailVerified) return json({error: 'email not verified'}, 403);
+    const base = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/contests/${contestId}`;
+    const [cr, er] = await Promise.all([fetch(base), fetch(`${base}/entries/${u.localId}`, {headers: {authorization: 'Bearer ' + idToken}})]);
+    if (!cr.ok || !er.ok) return json({error: 'entry not found'}, 404);
+    const contest = doc(await cr.json()), entry = doc(await er.json());
+    if (String(entry.email).toLowerCase() !== String(u.email).toLowerCase()) return json({error: 'email mismatch'}, 403);
+    const r = await fetch('https://api.resend.com/emails', {method: 'POST', headers: {authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json'},
+      body: JSON.stringify({from: env.MAIL_FROM, to: [u.email], subject: `You're registered: ${contest.name}`, html: buildEmail(contest, entry)})});
+    return r.ok ? json({ok: true}) : json({error: 'email failed'}, 502);
+  } catch (e) { return json({error: 'server error'}, 500); }
+}

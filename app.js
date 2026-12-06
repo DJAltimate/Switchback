@@ -1,0 +1,441 @@
+import {init, DEMO} from './lib/store.js';
+import {deriveQueue, applyFree} from './lib/queue.js';
+import {calcTotal, rankClass, fmtTime} from './lib/scoring.js';
+const $ = s => document.querySelector(s), app = $('#app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid8 = () => Math.random().toString(36).slice(2, 8);
+const slug = n => n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
+let db, user = null, unsubs = [], ST = {}, tmr = null, wt = null, J = {}; // ST = live data for the current contest
+const HEARD = ['Facebook (Post/Event/Group)', 'Word of Mouth/Friend', 'In Store at Fast & Fun Toy and Hobby', 'YouTube', 'Searched online', 'Other'];
+
+function clearSubs() { unsubs.forEach(u => u()); unsubs = []; ST = {}; clearInterval(tmr); clearTimeout(wt); }
+function disp(name) { const p = String(name).trim().split(/\s+/); return p.length > 1 ? p[0] + ' ' + p[p.length - 1][0] + '.' : p[0]; }
+
+async function main() {
+  db = await init();
+  if (DEMO) { $('#demo').hidden = false; seedDemo(); }
+  db.onAuth(u => { user = u; who(); route(); });
+  addEventListener('hashchange', route);
+}
+function who() {
+  $('#who').innerHTML = user ? `<span class="muted">${esc(user.email)}${user.admin ? ' · admin' : ''}</span> <button class="btn sm" data-a="out">Sign out</button>` : `<a class="btn sm" href="#/signin">Sign in</a>`;
+}
+let lastHash = '';
+function route() {
+  clearSubs();
+  if (!location.hash.startsWith('#/signin')) lastHash = location.hash;
+  const p = location.hash.replace(/^#\/?/, '').split('/');
+  if (p[0] === 'c' && p[1]) return contestPage(p[1], p[2] || 'info');
+  if (p[0] === 'signin') return signInPage();
+  listPage();
+}
+
+// ---------- contest list ----------
+function listPage() {
+  app.innerHTML = '<h1>Events</h1><div id="list"><p class="muted">Loading…</p></div>' + (user?.admin ? '<button class="btn pri" data-a="newc">+ New contest</button>' : '');
+  unsubs.push(db.watch('contests', cs => {
+    const vis = cs.filter(c => c.published || user?.admin).sort((a, b) => (a.dates?.[0]?.date || '').localeCompare(b.dates?.[0]?.date || ''));
+    $('#list').innerHTML = vis.length ? vis.map(c => `<a class="card" style="display:block;color:inherit;text-decoration:none" href="#/c/${c.id}/info"><h3>${esc(c.name)} ${c.published ? '' : '<span class="pill w">draft</span>'}${c.regOpen ? '<span class="pill">registration open</span>' : ''}</h3><div class="sub">${esc((c.dates || []).map(d => d.date).filter(Boolean).join(', '))} · ${esc(c.location)}</div></a>`).join('') : '<p class="muted">No events yet.</p>';
+  }));
+}
+async function newContest() {
+  const id = slug('contest') + '-' + uid8();
+  await db.set('contests/' + id, {name: 'New contest', location: '', about: '', published: false, regOpen: false,
+    dates: [{date: '', label: 'Contest day'}], courses: [{id: 'c1', name: 'Course 1'}, {id: 'c2', name: 'Course 2'}],
+    classes: [], generalRules: '', playlistUrl: '', timeLimitSec: 180, timePenalty: 10, penaltyNote: '', requireTech: false, deckSize: 2,
+    scoreButtons: [{id: 'b1', label: 'Gate touch', pts: 1}, {id: 'b2', label: 'Missed gate', pts: 5}, {id: 'b3', label: 'Rescue / hand touch', pts: 3}], createdBy: user.uid}, false);
+  location.hash = `#/c/${id}/setup`;
+}
+
+// ---------- sign in ----------
+function signInPage(msg = '') {
+  app.innerHTML = `<h1>Sign in</h1><div class="card"><p>Sign in so we can verify your email and keep one registration per person.</p>
+  <button class="btn pri big" data-a="google">Continue with Google</button>
+  <h2>Or get an email link</h2><div class="row"><input type="email" id="em" class="grow" placeholder="you@example.com"><button class="btn" data-a="elink">Send link</button></div>
+  <div id="sm" class="note" ${msg ? '' : 'hidden'}>${esc(msg)}</div></div>`;
+}
+
+// ---------- contest page ----------
+function contestPage(cid, tab) {
+  clearSubs(); ST = {cid, runs: [], entries: [], scores: [], live: null, c: null};
+  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } draw(tab); }));
+  unsubs.push(db.watch(`contests/${cid}/runs`, r => { ST.runs = r; draw(tab); }));
+  unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(tab); }));
+  unsubs.push(db.watch(`contests/${cid}/scores`, r => { ST.scores = r; draw(tab); }));
+  if (user && !user.admin) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { ST.judgeDoc = j; draw(tab); }));
+  if (user?.admin) unsubs.push(db.watch(`contests/${cid}/entries`, e => { ST.entries = e; draw(tab); }));
+  else if (user) unsubs.push(db.watch(`contests/${cid}/entries/${user.uid}`, e => { ST.mine = e; draw(tab); }));
+}
+let drawLock = false;
+function draw(tab) {
+  const c = ST.c; if (!c) { app.innerHTML = '<p class="muted">Loading…</p>'; return; }
+  if (['checkin', 'run', 'scores', 'setup'].includes(tab) && !user?.admin) tab = 'info';
+  if (tab === 'judge' && !user) tab = 'info';
+  if (tab === 'scores' && ST.editing && ST.drawn === 'scores') return;
+  if (tab === 'judge' && ST.drawn === 'judge' && J.runId && !J.finishing) { const r = curRun(); if (r && r.state === 'running') return; }
+  // Do not redraw a form the person is typing in.
+  if (tab === 'register' && ST.mine && !ST.mineApplied) { ST.mineApplied = true; reg.init = false; ST.drawn = null; }
+  if (['setup', 'register'].includes(tab) && ST.drawn === tab) return;
+  const tabs = [['info', 'Info'], ['register', 'Register'], ['live', 'Live'], ['results', 'Results'], ['media', 'Videos']];
+  if (user) tabs.push(['judge', 'Judge']);
+  if (user?.admin) tabs.push(['checkin', 'Check-in'], ['run', 'Run control'], ['scores', 'Scores'], ['setup', 'Setup']);
+  app.innerHTML = `<h1>${esc(c.name)}</h1><div class="tabs">${tabs.map(t => `<a class="tab ${t[0] === tab ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div><div id="tabbody"></div>`;
+  ST.drawn = tab;
+  ({info, register, live, results, media, judge, checkin, run: runControl, scores: scoresTab, setup}[tab] || info)();
+}
+const dateStr = c => (c.dates || []).filter(d => d.date).map(d => `${esc(d.label || '')} ${esc(d.date)}`).join(' · ');
+
+function info() {
+  const c = ST.c;
+  $('#tabbody').innerHTML = `<div class="card"><div>${dateStr(c)}</div><div class="sub">${esc(c.location)}</div><p class="rules">${esc(c.about)}</p>
+   ${c.regOpen ? `<a class="btn pri" href="#/c/${ST.cid}/register">Register</a>` : '<span class="pill w">Registration closed</span>'}</div>
+   ${c.generalRules ? `<h2>General rules</h2><div class="card rules">${esc(c.generalRules)}</div>` : ''}
+   <h2>Classes</h2>${(c.classes || []).map(k => `<details class="card"><summary>${esc(k.name)} <span class="sub">· $${k.feeAdult} (18+) / $${k.feeYoung} (17 &amp; under)</span></summary><div class="rules">${esc(k.rules || 'No class rules posted.')}</div></details>`).join('') || '<p class="muted">Classes coming soon.</p>'}`;
+}
+
+// ---------- registration ----------
+const reg = {};
+function register() {
+  const c = ST.c, body = $('#tabbody');
+  if (!user) { body.innerHTML = `<div class="card"><p>Please sign in to register.</p><a class="btn pri" href="#/signin">Sign in</a></div>`; return; }
+  const mine = ST.mine;
+  if (!c.regOpen && !mine) { body.innerHTML = '<div class="card"><span class="pill w">Registration is closed.</span></div>'; return; }
+  if (!reg.init || reg.cid !== ST.cid) {
+    Object.assign(reg, {init: true, cid: ST.cid, first: (user.name || '').split(' ')[0] || '', last: (user.name || '').split(' ').slice(1).join(' '), heard: '', prev: '', setup: '', judge: '', adult: '', young: 0, counts: {}, ack: false, age13: false}, mine ? mine.form || {} : {});
+  }
+  const maxD = 1 + Number(reg.young || 0);
+  body.innerHTML = `${mine ? '<div class="good">You are registered. You can update your entries below until registration closes.</div>' : ''}
+  <form id="rf">
+  <label class="f">First name</label><input type="text" name="first" value="${esc(reg.first)}" required maxlength="40">
+  <label class="f">Last name</label><input type="text" name="last" value="${esc(reg.last)}" required maxlength="40">
+  <label class="f">Email</label><input type="email" value="${esc(user.email)}" disabled>
+  <label class="f">How did you hear about this event?</label><select name="heard">${['', ...HEARD].map(h => `<option ${reg.heard === h ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select>
+  <label class="f">Have you attended a previous event?</label>${radio('prev', ['Yes', 'No'])}
+  <label class="f">Are you 18 or older? (sets your entry fee)</label>${radio('adult', ['Yes, 18 or older', 'No, 17 or younger'])}
+  <label class="f"><input type="checkbox" name="age13" ${reg.age13 ? 'checked' : ''}> I am 13 or older, or I am a parent or guardian registering for myself.</label>
+  <div class="note">Children 12 and under cannot register online. A parent registers and only enters a <b>number</b> below. Please do not type any child's name, age or other details here. We will collect those in person.</div>
+  <label class="f">Additional drivers 13 and younger you are bringing</label><select name="young">${[0, 1, 2, 3, 4, 5].map(n => `<option ${Number(reg.young) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
+  <label class="f">Can you help with setup the day or evening before? (Volunteers can earn a free entry)</label>${radio('setup', ['Yes, happy to help', 'No'])}
+  <label class="f">Would you be a fair, impartial judge? (Volunteers can earn a free entry)</label>
+  ${radio('judge', [['confident', 'Yes, I feel confident judging'], ['learn', "I haven't judged before but I'm willing to learn"], ['no', 'No']])}
+  <h2>Classes</h2><p class="sub">Choose how many drivers you will enter in each class (0 for none). You can enter up to ${maxD}.</p>
+  ${(c.classes || []).map(k => `<label class="f">${esc(k.name)} <span class="sub">$${k.feeAdult} / $${k.feeYoung}</span></label>
+    <select data-cls="${k.id}">${Array.from({length: maxD + 1}, (_, n) => `<option ${Number(reg.counts[k.id] || 0) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
+    ${Number(reg.counts[k.id] || 0) > 0 && k.rules ? `<details><summary>Rules for ${esc(k.name)}</summary><div class="rules">${esc(k.rules)}</div></details>` : ''}`).join('')}
+  <label class="f"><input type="checkbox" name="ack" ${reg.ack ? 'checked' : ''}> I have read the rules for the classes I chose.</label>
+  <p><button class="btn pri big" type="submit">${mine ? 'Update registration' : 'Submit registration'}</button></p><div id="rmsg"></div></form>`;
+}
+function radio(name, opts) {
+  return '<div class="radio">' + opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<label><input type="radio" name="${name}" value="${esc(v)}" ${reg[name] === v ? 'checked' : ''}> ${esc(l)}</label>`; }).join('') + '</div>';
+}
+async function submitReg(form) {
+  const c = ST.c, msg = $('#rmsg'), r = reg;
+  const bad = t => { msg.innerHTML = `<div class="note">${esc(t)}</div>`; };
+  if (!r.first || !r.last) return bad('Please enter your name.');
+  if (!r.prev || !r.adult || !r.setup || !r.judge) return bad('Please answer every question.');
+  if (!r.age13) return bad('Please confirm the 13-or-older statement.');
+  const counts = {}; let total = 0;
+  (c.classes || []).forEach(k => { const n = Number(r.counts[k.id] || 0); if (n) { counts[k.id] = n; total += n; } });
+  if (!total) return bad('Choose at least one class.');
+  if (!r.ack) return bad('Please confirm you read the rules.');
+  const entry = {uid: user.uid, name: `${r.first.trim()} ${r.last.trim()}`, email: user.email, heard: r.heard || '', prev: r.prev === 'Yes',
+    setup: r.setup.startsWith('Yes'), judge: r.judge, adult: r.adult.startsWith('Yes'), young: Number(r.young), counts, ack: true,
+    ts: Date.now(), present: ST.mine ? !!ST.mine.present : false, free: ST.mine ? ST.mine.free || 0 : 0,
+    form: {first: r.first, last: r.last, heard: r.heard, prev: r.prev, setup: r.setup, judge: r.judge, adult: r.adult, young: r.young, counts, ack: true, age13: true}};
+  msg.innerHTML = '<p class="muted">Saving…</p>';
+  try {
+    await db.set(`contests/${ST.cid}/entries/${user.uid}`, entry, false);
+    let emailed = false;
+    if (!DEMO) { try { const res = await fetch('/api/confirm', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({contestId: ST.cid, idToken: await db.idToken()})}); emailed = res.ok; } catch (e) {} }
+    msg.innerHTML = `<div class="good">You're registered! ${emailed ? 'A confirmation email with your class rules is on its way.' : DEMO ? '(Demo: an email would be sent here.)' : 'We could not send the confirmation email, but your entry is saved.'}</div>`;
+  } catch (e) { bad('Could not save: ' + e.message); }
+}
+
+// ---------- shared helpers: slots ----------
+function slotsFor(e) {
+  const c = ST.c, out = [], byRun = Object.fromEntries(ST.runs.map(r => [r.id, r]));
+  (c.classes || []).forEach(k => { for (let i = 0; i < (e.counts?.[k.id] || 0); i++) {
+    const id = `${e.id}_${k.id}_${i}`, run = byRun[id] || {};
+    const young = run.young ?? (i > 0 || !e.adult);
+    out.push({id, run, k, i, young, fee: young ? k.feeYoung : k.feeAdult, uid: e.id});
+  } });
+  applyFree(out, e.free || 0); return out;
+}
+const baseRun = (e, s) => ({uid: e.id, classId: s.k.id, courseId: s.k.courseId, k: s.i, young: s.young, display: s.i === 0 && e.adult ? disp(e.name) : `${disp(e.name)} (driver ${s.i + 1})`, present: !!e.present, seq: Date.now() + s.i, state: 'waiting', paid: false, tech: false});
+async function patchRun(e, s, patch) { await db.set(`contests/${ST.cid}/runs/${s.id}`, s.run.uid ? patch : {...baseRun(e, s), ...patch}); }
+
+// ---------- check-in (admin) ----------
+function checkin() {
+  const c = ST.c, q = (ST.q || '').toLowerCase(), es = ST.entries.filter(e => e.name.toLowerCase().includes(q)).sort((a, b) => a.name.split(' ').pop().localeCompare(b.name.split(' ').pop()));
+  let owed = 0, coll = 0;
+  ST.entries.forEach(e => slotsFor(e).forEach(s => { if (!s.free) { owed += s.fee; if (s.run.paid) coll += s.fee; } }));
+  const here = ST.entries.filter(e => e.present).length;
+  $('#tabbody').innerHTML = `<div class="row"><span class="pill">${here}/${ST.entries.length} here</span><span class="pill">Collected $${coll} of $${owed}</span></div>
+  <div class="row" style="margin:8px 0"><input type="search" id="q" class="grow" placeholder="Search name…" value="${esc(ST.q || '')}"><button class="btn" data-a="walkin">+ Walk-in</button></div>
+  ${es.map(e => { const ss = slotsFor(e), bal = ss.filter(s => !s.free && !s.run.paid).reduce((a, s) => a + s.fee, 0), open = ST.open?.[e.id];
+    return `<div class="card ${e.present ? 'here' : ''}"><div class="row" data-a="tog" data-id="${e.id}" style="cursor:pointer"><div class="grow"><b>${esc(e.name)}</b><div class="sub">${ss.length} entr${ss.length === 1 ? 'y' : 'ies'}${e.free ? ' · ' + e.free + ' free' : ''}${e.present ? ' · here' : ''}</div></div><b style="color:var(--${bal ? 'warn' : 'ok'})">${bal ? 'Owes $' + bal : 'Paid'}</b></div>
+    ${open ? `<div class="row" style="margin:10px 0"><button class="btn ${e.present ? 'ok' : ''}" data-a="here" data-id="${e.id}">${e.present ? '✓ Present' : 'Mark present'}</button>
+     <span class="step" style="margin-left:auto">Free <button data-a="fm" data-id="${e.id}">−</button><b>${e.free || 0}</b><button data-a="fp" data-id="${e.id}">+</button></span></div>
+     <div>${e.setup ? '<span class="pill">setup help</span>' : ''}${e.judge !== 'no' ? '<span class="pill">judge</span>' : ''}${e.young ? `<span class="pill">${e.young} young driver${e.young > 1 ? 's' : ''}</span>` : ''}</div>
+     ${ss.map(s => `<div class="ent"><div><b>${esc(s.k.name)}</b><div class="sub">${s.i === 0 && e.adult ? esc(e.name) : 'Driver ' + (s.i + 1)} ${s.free ? '<span class="fee free">FREE</span>' : `<button class="fee" data-a="rate" data-id="${e.id}" data-s="${s.id}">${s.young ? '17 &amp; under · $' + s.k.feeYoung : '18+ · $' + s.k.feeAdult}</button>`}</div></div>
+       <div class="cks">${ck(e.id, s.id, 'paid', 'Paid', s.free || s.run.paid, s.free)}${ck(e.id, s.id, 'tech', 'Tech', s.run.tech)}</div></div>`).join('')}
+     <details><summary>Add / remove drivers</summary>${(c.classes || []).map(k => `<div class="row" style="justify-content:space-between;padding:4px 0"><span>${esc(k.name)}</span><span class="step"><button data-a="dm" data-id="${e.id}" data-k="${k.id}">−</button><b>${e.counts?.[k.id] || 0}</b><button data-a="dp" data-id="${e.id}" data-k="${k.id}">+</button></span></div>`).join('')}<div class="sub">Added drivers default to the $5 rate.</div></details>
+     <button class="rm" data-a="delentry" data-id="${e.id}">Delete this registration</button>` : ''}</div>`; }).join('') || '<p class="muted">No registrations yet.</p>'}`;
+}
+const ck = (eid, sid, f, l, on, dis) => `<label class="ck"><input type="checkbox" ${on ? 'checked' : ''} ${dis ? 'disabled' : ''} data-a="ck" data-id="${eid}" data-s="${sid}" data-f="${f}">${l}</label>`;
+const entryById = id => ST.entries.find(e => e.id === id);
+const slotById = (e, sid) => slotsFor(e).find(s => s.id === sid);
+async function setPresent(e) {
+  const on = !e.present; await db.set(`contests/${ST.cid}/entries/${e.id}`, {present: on});
+  const ee = {...e, present: on};
+  for (const s of slotsFor(ee)) await db.set(`contests/${ST.cid}/runs/${s.id}`, s.run.uid ? {present: on} : {...baseRun(ee, s), present: on});
+}
+async function addDriver(e, kid, d) {
+  const counts = {...(e.counts || {})}, n = Math.max(0, (counts[kid] || 0) + d);
+  if (d < 0 && (e.counts?.[kid] || 0) > 0) { await db.del(`contests/${ST.cid}/runs/${e.id}_${kid}_${n}`); }
+  counts[kid] = n; if (!n) delete counts[kid];
+  await db.set(`contests/${ST.cid}/entries/${e.id}`, {counts}, true);
+  if (d > 0) { const ee = {...e, counts}; const s = slotsFor(ee).find(x => x.k.id === kid && x.i === n - 1); if (s && e.present) await db.set(`contests/${ST.cid}/runs/${s.id}`, {...baseRun(ee, {...s, young: true}), young: true}); }
+}
+async function walkIn() {
+  const name = prompt('Walk-in name (first and last):'); if (!name) return;
+  const adult = confirm('Is this person 18 or older?\nOK = yes, Cancel = 17 or younger');
+  const id = 'walk-' + uid8();
+  await db.set(`contests/${ST.cid}/entries/${id}`, {uid: id, name: name.trim(), email: '', heard: 'Walk-in', prev: false, setup: false, judge: 'no', adult, young: 0, counts: {}, ack: true, ts: Date.now(), present: false, free: 0}, false);
+  ST.open = {...(ST.open || {}), [id]: true}; ST.q = name.trim(); draw('checkin');
+}
+
+// ---------- run control (admin) ----------
+function queueNow() {
+  const c = ST.c;
+  const runs = ST.runs.map(r => ({...r, courseId: r.courseId || (c.classes.find(k => k.id === r.classId) || {}).courseId}));
+  const vols = ST.entries.filter(e => e.present && e.judge && e.judge !== 'no').map(e => ({uid: e.id, name: e.name, pending: runs.filter(r => r.uid === e.id && r.state === 'waiting').length}));
+  return {runs, q: deriveQueue({runs, courses: c.courses || [], judges: ST.live?.judges || {}, volunteers: vols, deckSize: c.deckSize || 2, requireTech: !!c.requireTech}), vols};
+}
+function runControl() {
+  const c = ST.c, {q, vols} = queueNow(), nm = uid => (ST.entries.find(e => e.id === uid) || {}).name || uid, cls = id => (c.classes.find(k => k.id === id) || {}).name || '';
+  const judges = ST.live?.judges || {};
+  $('#tabbody').innerHTML = (q.alerts.length ? q.alerts.map(a => `<div class="note"><b>${esc(nm(a.uid))}</b> is judging ${esc(c.courses.find(x => x.id === a.courseId).name)} but is ${a.reason}. Relieve them. Suggested: ${q.replacements.slice(0, 3).map(v => `<button class="btn sm" data-a="swap" data-c="${a.courseId}" data-u="${a.uid}" data-n="${v.uid}">${esc(v.name)}</button>`).join(' ') || 'no free volunteer present'} <button class="btn sm warn" data-a="relieve" data-c="${a.courseId}" data-u="${a.uid}">Just remove</button></div>`).join('') : '')
+  + c.courses.map(co => { const o = q.courses[co.id];
+    return `<div class="course"><h3>${esc(co.name)}</h3>
+    <div class="sub">Now running</div>${o.running ? `<div class="now">${esc(o.running.display)}</div><div class="sub">${esc(cls(o.running.classId))}</div><button class="btn ok" data-a="st" data-r="${o.running.id}" data-v="done">End run (no score)</button> <button class="btn warn" data-a="st" data-r="${o.running.id}" data-v="back">Back to line</button>` : '<div class="muted">Nobody</div>'}
+    <div class="sub" style="margin-top:10px">Called to the line</div>${o.called ? `<div class="now">${esc(o.called.display)}</div><div class="sub">${esc(cls(o.called.classId))}</div><button class="btn pri" data-a="st" data-r="${o.called.id}" data-v="running">Start run</button> <button class="btn warn" data-a="st" data-r="${o.called.id}" data-v="back">No-show (to back)</button>` : '<div class="muted">Nobody</div>'}
+    <div class="sub" style="margin-top:10px">On deck (${o.waitingCount} waiting)</div>
+    ${o.onDeck.map((r, i) => `<div class="deck row"><div class="grow"><b>${esc(r.display)}</b> <span class="sub">${esc(cls(r.classId))}</span></div>${i === 0 && !o.called && !o.running ? `<button class="btn pri sm" data-a="st" data-r="${r.id}" data-v="called">Call</button>` : ''}<button class="btn sm" data-a="st" data-r="${r.id}" data-v="back">To back</button></div>`).join('') || '<div class="muted">Nobody ready. Check people in and tick tech.</div>'}
+    <div class="sub" style="margin-top:10px">Judges on duty</div>
+    <div class="row">${(judges[co.id] || []).map(u => `<span class="pill">${esc(nm(u))} <button class="rm" data-a="relieve" data-c="${co.id}" data-u="${u}">✕</button></span>`).join('') || '<span class="muted">None</span>'}
+    <select data-a="addj" data-c="${co.id}"><option value="">+ add judge</option>${vols.filter(v => !(judges[co.id] || []).includes(v.uid)).map(v => `<option value="${v.uid}">${esc(v.name)}</option>`).join('')}</select></div></div>`; }).join('')
+    + '<p class="sub">Judges score on the Judge tab. "End run (no score)" skips scoring; you can add a score later under Scores.</p>';
+}
+async function setState(rid, v) {
+  const r = ST.runs.find(x => x.id === rid), p = `contests/${ST.cid}/runs/${rid}`;
+  if (v === 'back') return db.set(p, {state: 'waiting', seq: Date.now(), skips: (r.skips || 0) + 1});
+  const ts = {called: 'calledAt', running: 'startedAt', done: 'finishedAt'}[v];
+  return db.set(p, {state: v, [ts]: Date.now()});
+}
+async function judgeEdit(cid, fn) { const j = JSON.parse(JSON.stringify(ST.live?.judges || {})); fn(j); await db.set(`contests/${ST.cid}/live/state`, {judges: j}, false); }
+
+// ---------- live (public) ----------
+function live() {
+  const c = ST.c, {q} = queueNow(), cls = id => (c.classes.find(k => k.id === id) || {}).name || '';
+  $('#tabbody').innerHTML = `<p class="sub">Updates automatically. Use <a href="#/c/${ST.cid}/live" data-a="bigscreen">big screen mode</a> on a TV.</p>` + c.courses.map(co => { const o = q.courses[co.id];
+    return `<div class="course"><h3>${esc(co.name)}</h3><div class="sub">Running now</div><div class="now">${o.running ? esc(o.running.display) : '—'}</div><div class="sub">${o.running ? esc(cls(o.running.classId)) : ''}</div>
+    ${o.called ? `<div class="sub" style="margin-top:8px">At the line</div><div class="now" style="font-size:20px">${esc(o.called.display)}</div>` : ''}
+    <div class="sub" style="margin-top:8px">On deck</div>${o.onDeck.map(r => `<div class="deck"><b>${esc(r.display)}</b> <span class="sub">${esc(cls(r.classId))}</span></div>`).join('') || '<div class="muted">—</div>'}</div>`; }).join('')
+    + '<h2>Leaderboard</h2>' + boardHTML();
+}
+function results() { $('#tabbody').innerHTML = '<p class="sub">Lowest score wins. Ties are broken by the faster time.</p>' + boardHTML(); }
+function boardHTML() {
+  const c = ST.c, out = (c.classes || []).map(k => {
+    const rows = rankClass(ST.scores.filter(s => s.classId === k.id));
+    return `<div class="sec"><b>${esc(k.name)}</b></div><div class="card">${rows.length ? rows.map(r => `<div class="deck row"><b style="width:28px">${r.rank}</b><div class="grow">${esc(r.display)}${r.timedOut ? ' <span class="pill w">time</span>' : ''}</div><b>${r.total}</b><span class="sub" style="width:64px;text-align:right">${fmtTime(r.timeMs)}</span></div>`).join('') : '<div class="muted">No scores yet</div>'}</div>`;
+  }).join('');
+  return out || '<p class="muted">No classes yet.</p>';
+}
+
+// ---------- media ----------
+function media() {
+  const url = ST.c.playlistUrl || '', m = /[?&]list=([\w-]+)/.exec(url);
+  $('#tabbody').innerHTML = m ? `<iframe class="yt" src="https://www.youtube.com/embed/videoseries?list=${m[1]}" allowfullscreen loading="lazy"></iframe><p><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Open playlist on YouTube</a></p>` : '<p class="muted">No videos posted yet.</p>';
+}
+
+// ---------- setup / builder (admin) ----------
+let D = null;
+function setup() {
+  if (!D || ST.cid !== D._cid) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
+  const t = (path, label, type = 'text') => `<label class="f">${label}</label><input type="${type}" data-p="${path}" value="${esc(get(D, path))}">`;
+  $('#tabbody').innerHTML = `<div class="card"><h3>Basics</h3>${t('name', 'Contest name')}${t('location', 'Location')}
+  <label class="f">About</label><textarea data-p="about">${esc(D.about)}</textarea>
+  <label class="f">Dates</label>${(D.dates || []).map((d, i) => `<div class="row"><input type="date" data-p="dates.${i}.date" value="${esc(d.date)}"><input type="text" class="grow" data-p="dates.${i}.label" value="${esc(d.label)}" placeholder="Label (e.g. Setup night)"><button class="rm" data-a="deldate" data-i="${i}">remove</button></div>`).join('')}<button class="btn sm" data-a="adddate">+ Add date</button>
+  <div class="radio"><label><input type="checkbox" data-p="published" ${D.published ? 'checked' : ''}> Published (visible to the public)</label><label><input type="checkbox" data-p="regOpen" ${D.regOpen ? 'checked' : ''}> Registration open</label></div></div>
+  <div class="card"><h3>Courses</h3>${(D.courses || []).map((co, i) => `<div class="row"><input type="text" class="grow" data-p="courses.${i}.name" value="${esc(co.name)}"><button class="rm" data-a="delcourse" data-i="${i}">remove</button></div>`).join('')}<button class="btn sm" data-a="addcourse">+ Add course</button></div>
+  <div class="card"><h3>Classes</h3>${(D.classes || []).map((k, i) => `<div class="card"><div class="row"><input type="text" class="grow" data-p="classes.${i}.name" value="${esc(k.name)}" placeholder="Class name"><button class="rm" data-a="delclass" data-i="${i}">remove</button></div>
+   <div class="row"><select data-p="classes.${i}.courseId">${(D.courses || []).map(co => `<option value="${co.id}" ${k.courseId === co.id ? 'selected' : ''}>${esc(co.name)}</option>`).join('')}</select>
+   <span class="sub">18+ $</span><input type="number" style="width:80px" data-p="classes.${i}.feeAdult" data-n="1" value="${k.feeAdult}"><span class="sub">17 &amp; under $</span><input type="number" style="width:80px" data-p="classes.${i}.feeYoung" data-n="1" value="${k.feeYoung}"></div>
+   <label class="f">Rules for this class (shown on the sign-up page and in the confirmation email)</label><textarea data-p="classes.${i}.rules">${esc(k.rules)}</textarea></div>`).join('')}<button class="btn sm" data-a="addclass">+ Add class</button></div>
+  <div class="card"><h3>Scoring (lowest total wins)</h3><p class="sub">Each button adds its points per tap; the judge can also tap minus. Use negative points for bonuses.</p>${(D.scoreButtons || []).map((b, i) => `<div class="row"><input type="text" class="grow" data-p="scoreButtons.${i}.label" value="${esc(b.label)}"><span class="sub">pts</span><input type="number" style="width:80px" data-p="scoreButtons.${i}.pts" data-n="1" value="${b.pts}"><button class="rm" data-a="delbtn" data-i="${i}">remove</button></div>`).join('')}<button class="btn sm" data-a="addbtn">+ Add scoring button</button>
+  ${t('timeLimitSec', 'Run time limit (seconds)', 'number')}${t('timePenalty', 'Penalty points for running out of time', 'number')}
+  <label class="f">Judge PIN (judges enter this once to unlock scoring; use 6 digits)</label><div class="row"><input type="text" inputmode="numeric" class="grow" data-p="_pin" value="${esc(D._pin || '')}"><button class="btn sm" data-a="genpin">Generate</button></div></div>
+  <div class="card"><h3>Rules, run settings, videos</h3><label class="f">General rules (everyone sees these)</label><textarea data-p="generalRules">${esc(D.generalRules)}</textarea>
+  ${t('deckSize', 'People on deck per course', 'number')}
+  <div class="radio"><label><input type="checkbox" data-p="requireTech" ${D.requireTech ? 'checked' : ''}> Only queue entries that have passed tech inspection</label></div>
+  ${t('playlistUrl', 'YouTube playlist link', 'url')}</div>
+  <button class="btn pri big" data-a="savesetup">Save contest</button> <span id="ssm" class="sub"></span>`;
+}
+function get(o, p) { return p.split('.').reduce((a, k) => a?.[k], o) ?? ''; }
+function put(o, p, v) { const ks = p.split('.'); ks.slice(0, -1).reduce((a, k) => a[k], o)[ks.at(-1)] = v; }
+
+// ---------- judging ----------
+function judge() {
+  const c = ST.c, body = $('#tabbody'); clearInterval(tmr);
+  if (!(user.admin || ST.judgeDoc)) {
+    body.innerHTML = `<div class="card"><h3>Judge sign-in</h3><p class="sub">Enter the judge PIN from the contest organizer.</p><div class="row"><input type="text" id="pinin" inputmode="numeric" autocomplete="off" class="grow" placeholder="PIN"><button class="btn pri" data-a="pin">Unlock</button></div><div id="pinmsg" class="note" hidden></div></div>`; return;
+  }
+  const courses = c.courses || [];
+  if (!courses.find(x => x.id === J.courseId)) J.courseId = courses[0]?.id;
+  const {q} = queueNow(), o = q.courses[J.courseId] || {onDeck: []}, run = o.running || o.called, cls = id => (c.classes.find(k => k.id === id) || {}).name || '';
+  const head = `<div class="tabs">${courses.map(co => `<button class="tab ${co.id === J.courseId ? 'on' : ''}" data-a="jc" data-c="${co.id}">${esc(co.name)}</button>`).join('')}</div>`;
+  if (!run) {
+    const nx = o.onDeck[0];
+    body.innerHTML = head + `<div class="course"><div class="muted">No one is at the line.</div>${nx ? `<p>Next up: <b>${esc(nx.display)}</b> <span class="sub">${esc(cls(nx.classId))}</span></p><button class="btn pri big" data-a="st" data-r="${nx.id}" data-v="called">Call ${esc(nx.display)}</button>` : '<p class="muted">Nobody is ready. Check-in and tech must be done first.</p>'}</div>`; return;
+  }
+  if (run.state === 'called') {
+    body.innerHTML = head + `<div class="course"><div class="sub">At the line</div><div class="now">${esc(run.display)}</div><div class="sub">${esc(cls(run.classId))}</div><p><button class="btn ok big" data-a="jstart" data-r="${run.id}">Start run and timer</button> <button class="btn warn" data-a="st" data-r="${run.id}" data-v="back">No-show</button></p></div>`; return;
+  }
+  if (J.runId !== run.id) { const ex = ST.scores.find(s => s.id === run.id); J = {courseId: J.courseId, runId: run.id, counts: ex?.status === 'live' ? {...ex.counts} : {}, timedOut: !!(ex?.timedOut), finishing: false}; }
+  const limit = (c.timeLimitSec || 180) * 1000;
+  const tot = () => calcTotal({buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, timePenalty: c.timePenalty});
+  if (J.finishing) {
+    const t = tot();
+    body.innerHTML = head + `<div class="course"><div class="now">${esc(run.display)}</div><div class="sub">${esc(cls(run.classId))}</div>
+    <h2>Confirm score</h2>${(c.scoreButtons || []).map(b => `<div class="row" style="justify-content:space-between"><span>${esc(b.label)} × ${J.counts[b.id] || 0}</span><b>${(J.counts[b.id] || 0) * b.pts}</b></div>`).join('')}
+    <label class="f"><input type="checkbox" data-a="jto" ${J.timedOut ? 'checked' : ''}> Did not finish in time (+${c.timePenalty || 0})</label>
+    <div class="row" style="justify-content:space-between"><b>Total</b><b class="now">${t.total}</b></div><div class="sub">Time ${fmtTime(J.timeMs)}</div>
+    <p><button class="btn ok big" data-a="jsubmit">Submit score</button> <button class="btn" data-a="jback">Back</button></p></div>`; return;
+  }
+  body.innerHTML = head + `<div class="course"><div class="sub">${esc(cls(run.classId))}</div><div class="now">${esc(run.display)}</div>
+  <div class="now" id="tm" style="font-size:44px">--:--</div>
+  ${(c.scoreButtons || []).map(b => `<div class="row" style="justify-content:space-between;padding:8px 0;border-top:1px dashed var(--line)"><div class="grow"><b>${esc(b.label)}</b><div class="sub">${b.pts >= 0 ? '+' : ''}${b.pts} per tap</div></div><span class="step"><button data-a="jm" data-b="${b.id}" style="width:54px;height:54px">−</button><b id="n_${b.id}" style="font-size:22px;min-width:26px;text-align:center">${J.counts[b.id] || 0}</b><button data-a="jp" data-b="${b.id}" style="width:54px;height:54px">+</button></span></div>`).join('')}
+  <div class="row" style="justify-content:space-between;margin-top:10px"><b>Score</b><b class="now" id="tot">${tot().total}</b></div>
+  <p><button class="btn pri big" data-a="jfinish">Finish run</button> <button class="btn warn" data-a="jvoid" data-r="${run.id}">Void / restart</button></p></div>`;
+  const tick = () => {
+    const el = Date.now() - run.startedAt, rem = limit - el, s = Math.max(0, Math.ceil(rem / 1000)), tm = $('#tm'); if (!tm) return;
+    tm.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; tm.style.color = rem < 15000 ? 'var(--warn)' : '';
+    if (rem <= 0 && !J.timedOut) { J.timedOut = true; $('#tot').textContent = tot().total; liveSave(run); }
+  };
+  tick(); tmr = setInterval(tick, 250);
+}
+function scoreDoc(run, status) {
+  const c = ST.c, t = calcTotal({buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, timePenalty: c.timePenalty});
+  return {runId: run.id, classId: run.classId, courseId: run.courseId, display: run.display, counts: J.counts, base: t.base, penalty: t.penalty, total: t.total, timedOut: J.timedOut, timeMs: J.timeMs ?? null, status, judgeUid: user.uid, judgeName: user.name || user.email, ts: Date.now()};
+}
+function curRun() { return queueNow().runs.find(r => r.id === J.runId); }
+function liveSave(run) { clearTimeout(wt); wt = setTimeout(() => db.set(`contests/${ST.cid}/scores/${run.id}`, scoreDoc(run, 'live')).catch(() => {}), 300); }
+async function pinSubmit() {
+  const pin = ($('#pinin').value || '').trim(), m = $('#pinmsg'); if (!pin) return;
+  try {
+    if (db.demo) { const p = await db.get(`contests/${ST.cid}/private/judging`); if (!p || p.pin !== pin) throw new Error('bad pin'); }
+    await db.set(`contests/${ST.cid}/judges/${user.uid}`, {pin, name: user.name || '', email: user.email, ts: Date.now()}, false);
+  } catch (e) { m.hidden = false; m.textContent = 'That PIN was not accepted.'; }
+}
+
+// ---------- admin score editing ----------
+function scoresTab() {
+  const c = ST.c, body = $('#tabbody'), runs = queueNow().runs, scoreOf = id => ST.scores.find(s => s.id === id);
+  if (ST.editing) {
+    const e = ST.editing, run = runs.find(r => r.id === e.runId) || {}, old = scoreOf(e.runId) || {counts: {}};
+    body.innerHTML = `<div class="card"><h3>${esc(run.display || old.display)}</h3><div class="sub">${esc((c.classes.find(k => k.id === (run.classId || old.classId)) || {}).name || '')}</div>
+    ${(c.scoreButtons || []).map(b => `<div class="row" style="justify-content:space-between;margin-top:8px"><span>${esc(b.label)} <span class="sub">(${b.pts} each)</span></span><input type="number" min="0" id="ec_${b.id}" style="width:90px" value="${old.counts?.[b.id] || 0}"></div>`).join('')}
+    <label class="f">Time (seconds, decimals ok)</label><input type="number" step="0.1" id="et" value="${old.timeMs != null ? (old.timeMs / 1000).toFixed(1) : ''}">
+    <label class="f"><input type="checkbox" id="eto" ${old.timedOut ? 'checked' : ''}> Did not finish in time (+${c.timePenalty || 0})</label>
+    <p><button class="btn pri" data-a="savescore">Save score</button> <button class="btn" data-a="cancelscore">Cancel</button> ${scoreOf(e.runId) ? '<button class="btn warn" data-a="delscore">Delete score and re-queue</button>' : ''}</p>
+    ${(old.history || []).length ? `<div class="sub">Edited ${old.history.length} time(s). Earlier totals: ${old.history.map(h => h.total).join(', ')}</div>` : ''}</div>`; return;
+  }
+  const missing = runs.filter(r => r.state === 'done' && !scoreOf(r.id));
+  body.innerHTML = (missing.length ? `<h2>Finished without a score</h2>${missing.map(r => `<div class="card row"><div class="grow">${esc(r.display)}</div><button class="btn sm" data-a="editscore" data-r="${r.id}">Enter score</button></div>`).join('')}` : '')
+  + (c.classes || []).map(k => { const rows = ST.scores.filter(s => s.classId === k.id).sort((a, b) => a.total - b.total);
+    return `<div class="sec"><b>${esc(k.name)}</b></div><div class="card">${rows.map(r => `<div class="deck row"><div class="grow">${esc(r.display)} ${r.status === 'live' ? '<span class="pill w">in progress</span>' : ''}${r.edited ? '<span class="pill w">edited</span>' : ''}</div><b>${r.total}</b><span class="sub" style="width:60px;text-align:right">${fmtTime(r.timeMs)}</span><button class="btn sm" data-a="editscore" data-r="${r.id}">Edit</button></div>`).join('') || '<div class="muted">No scores yet</div>'}</div>`; }).join('');
+}
+async function saveScore() {
+  const c = ST.c, e = ST.editing, runs = queueNow().runs, run = runs.find(r => r.id === e.runId) || {}, old = ST.scores.find(s => s.id === e.runId);
+  const counts = {}; (c.scoreButtons || []).forEach(b => { counts[b.id] = Math.max(0, Number($('#ec_' + b.id).value) || 0); });
+  const timedOut = $('#eto').checked, secs = $('#et').value, t = calcTotal({buttons: c.scoreButtons || [], counts, timedOut, timePenalty: c.timePenalty});
+  const hist = old ? [...(old.history || []), {total: old.total, timeMs: old.timeMs, counts: old.counts, timedOut: old.timedOut, at: Date.now(), by: user.email}] : [];
+  await db.set(`contests/${ST.cid}/scores/${e.runId}`, {runId: e.runId, classId: run.classId || old?.classId, courseId: run.courseId || old?.courseId, display: run.display || old?.display, counts, base: t.base, penalty: t.penalty, total: t.total, timedOut, timeMs: secs === '' ? null : Math.round(Number(secs) * 1000), status: 'final', edited: !!old, editedBy: user.email, editedAt: Date.now(), history: hist, ts: old?.ts || Date.now()}, true);
+  if (run.state !== 'done') await db.set(`contests/${ST.cid}/runs/${e.runId}`, {state: 'done', finishedAt: Date.now()});
+  ST.editing = null; scoresTab();
+}
+
+// ---------- events ----------
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'q') { ST.q = t.value; if (ST.drawn === 'checkin') { checkin(); const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); } return; }
+  if (t.dataset.p && D) { let v = t.type === 'checkbox' ? t.checked : (t.dataset.n || t.type === 'number' ? Number(t.value) : t.value); put(D, t.dataset.p, v); }
+  if (t.closest('#rf')) { if (t.name === 'first' || t.name === 'last') reg[t.name] = t.value; else if (t.dataset.cls) reg.counts[t.dataset.cls] = Number(t.value); else if (t.type === 'checkbox') reg[t.name] = t.checked; else if (t.name) reg[t.name] = t.value; }
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.closest('#rf')) { if (t.name === 'young' || t.dataset.cls) { if (t.name === 'young') reg.young = Number(t.value); register(); } }
+  if (t.dataset.a === 'jto') { J.timedOut = t.checked; judge(); }
+  if (t.dataset.a === 'addj') { if (t.value) judgeEdit(0, j => (j[t.dataset.c] = [...(j[t.dataset.c] || []), t.value])); }
+  if (t.dataset.a === 'ck') { const en = entryById(t.dataset.id), s = slotById(en, t.dataset.s); patchRun(en, s, {[t.dataset.f]: t.checked}); }
+  if (t.dataset.p && D && t.tagName === 'SELECT') put(D, t.dataset.p, t.value);
+});
+document.addEventListener('submit', e => { if (e.target.id === 'rf') { e.preventDefault(); submitReg(e.target); } });
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-a]'); if (!t || t.matches('input,select')) return;
+  const a = t.dataset.a, id = t.dataset.id, en = id && ST.entries ? entryById(id) : null;
+  if (a === 'out') { await db.signOut(); location.hash = '#/'; }
+  else if (a === 'google') { try { await db.signInGoogle(); location.hash = lastHash || '#/'; } catch (x) { signInPage('Sign-in failed: ' + x.message); } }
+  else if (a === 'elink') { const v = $('#em').value.trim(); if (!v) return; try { await db.emailLink(v); signInPage('Check your email for a sign-in link.'); } catch (x) { signInPage(x.message); } }
+  else if (a === 'newc') newContest();
+  else if (a === 'bigscreen') { e.preventDefault(); document.body.classList.toggle('big-screen'); }
+  else if (a === 'tog') { ST.open = {...(ST.open || {}), [id]: !(ST.open || {})[id]}; checkin(); }
+  else if (a === 'here') setPresent(en);
+  else if (a === 'fp') db.set(`contests/${ST.cid}/entries/${id}`, {free: Math.min((en.free || 0) + 1, slotsFor(en).length)});
+  else if (a === 'fm') db.set(`contests/${ST.cid}/entries/${id}`, {free: Math.max(0, (en.free || 0) - 1)});
+  else if (a === 'rate') { const s = slotById(en, t.dataset.s); patchRun(en, s, {young: !s.young}); }
+  else if (a === 'dp') addDriver(en, t.dataset.k, 1);
+  else if (a === 'dm') addDriver(en, t.dataset.k, -1);
+  else if (a === 'delentry') { if (confirm('Delete this registration and its run entries? This cannot be undone.')) { for (const s of slotsFor(en)) await db.del(`contests/${ST.cid}/runs/${s.id}`); await db.del(`contests/${ST.cid}/entries/${id}`); } }
+  else if (a === 'walkin') walkIn();
+  else if (a === 'st') setState(t.dataset.r, t.dataset.v);
+  else if (a === 'pin') pinSubmit();
+  else if (a === 'jc') { J = {courseId: t.dataset.c}; judge(); }
+  else if (a === 'jstart') db.set(`contests/${ST.cid}/runs/${t.dataset.r}`, {state: 'running', startedAt: Date.now()});
+  else if (a === 'jp' || a === 'jm') { const b = t.dataset.b, n = Math.max(0, (J.counts[b] || 0) + (a === 'jp' ? 1 : -1)); J.counts[b] = n; $('#n_' + b).textContent = n; const r = curRun(), c = ST.c; $('#tot').textContent = calcTotal({buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, timePenalty: c.timePenalty}).total; if (r) liveSave(r); }
+  else if (a === 'jfinish') { const r = curRun(); J.timeMs = Math.min(Date.now() - r.startedAt, (ST.c.timeLimitSec || 180) * 1000); J.finishing = true; judge(); }
+  else if (a === 'jback') { J.finishing = false; judge(); }
+  else if (a === 'jsubmit') { const r = curRun(); clearTimeout(wt); await db.set(`contests/${ST.cid}/scores/${r.id}`, scoreDoc(r, 'final')); await db.set(`contests/${ST.cid}/runs/${r.id}`, {state: 'done', finishedAt: Date.now()}); J = {courseId: J.courseId}; judge(); }
+  else if (a === 'jvoid') { if (confirm('Void this run and put the contestant back at the line? Their score so far is discarded.')) { await db.del(`contests/${ST.cid}/scores/${t.dataset.r}`).catch(() => {}); await db.set(`contests/${ST.cid}/runs/${t.dataset.r}`, {state: 'called', startedAt: null}); J = {courseId: J.courseId}; } }
+  else if (a === 'editscore') { ST.editing = {runId: t.dataset.r}; scoresTab(); }
+  else if (a === 'cancelscore') { ST.editing = null; scoresTab(); }
+  else if (a === 'savescore') saveScore();
+  else if (a === 'delscore') { if (confirm('Delete this score and put the run back in the queue?')) { const id = ST.editing.runId; await db.del(`contests/${ST.cid}/scores/${id}`); await db.set(`contests/${ST.cid}/runs/${id}`, {state: 'waiting', seq: Date.now(), startedAt: null}); ST.editing = null; scoresTab(); } }
+
+  else if (a === 'relieve') judgeEdit(0, j => (j[t.dataset.c] = (j[t.dataset.c] || []).filter(u => u !== t.dataset.u)));
+  else if (a === 'swap') judgeEdit(0, j => (j[t.dataset.c] = (j[t.dataset.c] || []).filter(u => u !== t.dataset.u).concat(t.dataset.n)));
+  else if (D && ['adddate', 'deldate', 'addcourse', 'delcourse', 'addclass', 'delclass', 'addbtn', 'delbtn', 'genpin'].includes(a)) {
+    const i = Number(t.dataset.i);
+    if (a === 'adddate') D.dates.push({date: '', label: ''}); if (a === 'deldate') D.dates.splice(i, 1);
+    if (a === 'addcourse') D.courses.push({id: 'c' + uid8(), name: 'Course ' + (D.courses.length + 1)}); if (a === 'delcourse') D.courses.splice(i, 1);
+    if (a === 'addclass') D.classes.push({id: 'k' + uid8(), name: 'New class', courseId: D.courses[0]?.id || '', feeAdult: 10, feeYoung: 5, rules: ''});
+    if (a === 'delclass' && confirm('Remove this class?')) D.classes.splice(i, 1);
+    if (a === 'addbtn') D.scoreButtons.push({id: 'b' + uid8(), label: 'New button', pts: 1}); if (a === 'delbtn') D.scoreButtons.splice(i, 1);
+    if (a === 'genpin') D._pin = String(Math.floor(100000 + Math.random() * 900000));
+    setup();
+  }
+  else if (a === 'savesetup') { const {_cid, id: _i, _pin, ...rest} = D; try { await db.set('contests/' + ST.cid, rest, false); if (_pin) await db.set(`contests/${ST.cid}/private/judging`, {pin: String(_pin)}, false); $('#ssm').textContent = 'Saved.'; } catch (x) { $('#ssm').textContent = 'Could not save: ' + x.message; } }
+});
+
+// ---------- demo seed ----------
+function seedDemo() {
+  db.seedOnce(d => {
+    const classes = [['SCX30 Box Stock', 'c1'], ['SCX30 Modified', 'c1'], ['24th Box Stock', 'c2'], ['24th Modified', 'c2'], ['1/18th Box Stock', 'c2'], ['Standard Tile Unlimited', 'c1']].map(([name, courseId], i) => ({id: 'k' + i, name, courseId, feeAdult: 10, feeYoung: 5, rules: `Demo rules for ${name}. Replace with your real class rules.`}));
+    d.set('contests/demo', {name: 'Mini Rock Rumble (demo)', location: 'Fast & Fun Toy and Hobby', about: 'Demo data. Edit it under Setup.', published: true, regOpen: true, dates: [{date: '2026-12-05', label: 'Contest day'}], courses: [{id: 'c1', name: 'Course 1'}, {id: 'c2', name: 'Course 2'}], classes, generalRules: 'Be kind. Have fun. Marshals have the final say.', playlistUrl: '', timeLimitSec: 180, timePenalty: 10, requireTech: false, deckSize: 2, scoreButtons: [{id: 'b1', label: 'Gate touch', pts: 1}, {id: 'b2', label: 'Missed gate', pts: 5}, {id: 'b3', label: 'Rescue / hand touch', pts: 3}]}, false);
+    d.set('contests/demo/private/judging', {pin: '123456'}, false);
+    [['Alex Rivers', {k0: 1, k2: 1}], ['Sam Ortega', {k1: 1, k3: 1}], ['Jo Dunn', {k0: 2}], ['Pat Lee', {k2: 1, k5: 1}], ['Chris Fox', {k4: 1, k1: 1}]].forEach(([n, counts], i) =>
+      d.set(`contests/demo/entries/demo-${i}`, {uid: 'demo-' + i, name: n, email: '', heard: 'Demo', prev: true, setup: i === 1, judge: i < 2 ? 'confident' : 'no', adult: true, young: counts.k0 === 2 ? 1 : 0, counts, ack: true, ts: Date.now() + i, present: false, free: 0}, false));
+  });
+}
+main();

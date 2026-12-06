@@ -1,0 +1,57 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+    function isJudge(cid) { return signedIn() && exists(/databases/$(database)/documents/contests/$(cid)/judges/$(request.auth.uid)); }
+    function regOpen(cid) { return get(/databases/$(database)/documents/contests/$(cid)).data.regOpen == true; }
+    function validEntry(d) {
+      return d.name is string && d.name.size() > 1 && d.name.size() <= 80
+        && d.email == request.auth.token.email
+        && d.counts is map && d.young is int && d.young >= 0 && d.young <= 6
+        && d.adult is bool && d.ack == true
+        && d.judge in ['confident', 'learn', 'no'];
+    }
+
+    match /admins/{id} {
+      allow read: if signedIn() && request.auth.uid == id;
+      allow write: if false;            // add admins by hand in the Firebase console
+    }
+    match /contests/{cid} {
+      allow read: if true;
+      allow write: if isAdmin();
+
+      match /entries/{uid} {
+        allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+        allow create: if isAdmin()
+          || (signedIn() && request.auth.uid == uid && request.auth.token.email_verified == true
+              && regOpen(cid) && validEntry(request.resource.data)
+              && request.resource.data.present == false && request.resource.data.free == 0);
+        allow update: if isAdmin()
+          || (signedIn() && request.auth.uid == uid && regOpen(cid) && validEntry(request.resource.data)
+              && request.resource.data.present == resource.data.present
+              && request.resource.data.free == resource.data.free);
+        allow delete: if isAdmin();
+      }
+      match /runs/{rid} {
+        allow read: if true;
+        allow create, delete: if isAdmin();
+        allow update: if isAdmin() || isJudge(cid);
+      }
+      match /scores/{sid} {
+        allow read: if true;
+        allow create: if isAdmin() || isJudge(cid);
+        allow update, delete: if isAdmin() || (isJudge(cid) && resource.data.status == 'live');
+      }
+      // A judge doc can only be created by someone who typed the right PIN (rules compare it to the private doc).
+      match /judges/{uid} {
+        allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+        allow create: if signedIn() && request.auth.uid == uid
+          && request.resource.data.pin == get(/databases/$(database)/documents/contests/$(cid)/private/judging).data.pin;
+        allow update, delete: if isAdmin();
+      }
+      match /private/{doc} { allow read, write: if isAdmin(); }
+      match /live/{doc}  { allow read: if true; allow write: if isAdmin(); }
+    }
+  }
+}
