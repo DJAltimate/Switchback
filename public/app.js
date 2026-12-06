@@ -26,22 +26,26 @@ function who() {
 }
 let lastHash = '';
 const THEMES = {'': 'Switchback (default)', rumble: 'Mini Rock Rumble'};
-function applyTheme(t) {
+function applyTheme(t, cid) {
   t = THEMES[t] && t ? t : '';
+  if (cid) try { localStorage.setItem('sb_theme_' + cid, t); } catch (e) {}   // remembered so the next visit paints in the right theme at once
+  if ((document.documentElement.dataset.theme || '') === t) return;
   if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
   const ic = document.querySelector('link[rel="icon"]'), ap = document.querySelector('link[rel="apple-touch-icon"]');
   if (ic) { ic.href = t === 'rumble' ? 'mrr/favicon.png' : 'favicon.svg'; ic.type = t === 'rumble' ? 'image/png' : 'image/svg+xml'; }
   if (ap) ap.href = t === 'rumble' ? 'mrr/icon-192.png' : 'icon-192.png';
-  const b = $('#brand'); if (b) b.innerHTML = t === 'rumble' ? '<img class="jeepmark" src="mrr/jeep-320.png" alt="" height="30"><img class="wm" src="mrr/wordmark.png" alt="Mini Rock Rumble">' : '<img src="logo.svg" alt="" width="34" height="34"><span>SWITCHBACK</span>';
 }
+const cachedTheme = cid => { try { return localStorage.getItem('sb_theme_' + cid) || ''; } catch (e) { return ''; } };
 // In the Mini Rock Rumble theme, the words "Mini Rock Rumble" are shown as the lettering from the logo.
 const WM = '<img class="wm" src="mrr/wordmark.png" alt="Mini Rock Rumble">';
 const titleHtml = (c) => c.theme === 'rumble' ? esc(c.name).replace(/mini\s+rock\s+rumble/i, WM) : esc(c.name);
+let ST_last = null;
 function route() {
-  clearSubs(); document.body.classList.remove('tv'); document.documentElement.style.removeProperty('--acc'); applyTheme('');
+  clearSubs(); document.body.classList.remove('tv');
   if (!location.hash.startsWith('#/signin')) lastHash = location.hash;
   const p = location.hash.replace(/^#\/?/, '').split('/');
-  if (p[0] === 'c' && p[1]) return contestPage(p[1], p[2] || 'info');
+  if (p[0] === 'c' && p[1]) { if (ST_last !== p[1]) { applyTheme(cachedTheme(p[1])); document.documentElement.style.removeProperty('--acc'); } ST_last = p[1]; return contestPage(p[1], p[2] || 'info'); }
+  ST_last = null; applyTheme(''); document.documentElement.style.removeProperty('--acc');
   if (p[0] === 'signin') return signInPage();
   if (p[0] === 'bugs') return bugsPage(app, unsubs);
   listPage();
@@ -98,12 +102,15 @@ function draw(tab) {
   if (user) tabs.push(['judge', 'Judge']);
   if (user?.admin) tabs.push(['checkin', 'Check-in'], ['run', 'Run control'], ['scores', 'Scores'], ['setup', 'Setup']);
   const acc = /^#[0-9a-f]{6}$/i.test(c.accent || '') ? c.accent : '';
-  applyTheme(c.theme);
+  applyTheme(ST.themePreview ?? c.theme, ST.cid);
   if (acc) document.documentElement.style.setProperty('--acc', acc); else document.documentElement.style.removeProperty('--acc');
   document.body.classList.toggle('tv', tab === 'tv');
   const bg = /^https:\/\//.test(c.bannerUrl || '') ? `background-image:linear-gradient(rgba(35,37,31,.6),rgba(35,37,31,.88)),url('${encodeURI(c.bannerUrl).replace(/'/g, '%27')}')` : '';
-  if (tab === 'tv') { app.innerHTML = '<div id="tabbody"></div>'; ST.drawn = tab; return tv(); }
-  app.innerHTML = `<div class="hero" style="${bg}"><div class="kicker">${dateStr(c) || 'Dates coming soon'}</div><h1>${titleHtml(c)}</h1><div class="where">${esc(c.location)}</div></div><div class="tabs">${tabs.map(t => `<a class="tab ${t[0] === tab ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div><div id="tabbody"></div>`;
+  if (tab === 'tv') { app.innerHTML = '<div id="tabbody"></div>'; ST.shell = null; ST.drawn = tab; return tv(); }
+  // Only rebuild the banner and tab bar when they actually change. Rebuilding them on every live update
+  // replaced the tab links mid-click, so a tap was sometimes lost.
+  const shell = `<div class="hero" style="${bg}"><div class="kicker">${dateStr(c) || 'Dates coming soon'}</div><h1>${titleHtml(c)}</h1><div class="where">${esc(c.location)}</div></div><div class="tabs">${tabs.map(t => `<a class="tab ${t[0] === tab ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>`;
+  if (ST.shell !== shell || !$('#tabbody')) { app.innerHTML = shell + '<div id="tabbody"></div>'; ST.shell = shell; }
   ST.drawn = tab;
   ({info, register, live, results, media, tv, judge, checkin, run: runControl, scores: scoresTab, setup}[tab] || info)();
 }
@@ -519,7 +526,7 @@ document.addEventListener('change', e => {
   if (t.dataset.a === 'jto') { J.timedOut = t.checked; judge(); }
   if (t.dataset.a === 'addj') { if (t.value) judgeEdit(0, j => (j[t.dataset.c] = [...(j[t.dataset.c] || []), t.value])); }
   if (t.dataset.a === 'ck') { const en = entryById(t.dataset.id), s = slotById(en, t.dataset.s); patchRun(en, s, {[t.dataset.f]: t.checked}); checkTick(); }
-  if (t.dataset.p && D && t.tagName === 'SELECT') { put(D, t.dataset.p, t.value); if (t.dataset.p === 'theme') applyTheme(t.value); }
+  if (t.dataset.p && D && t.tagName === 'SELECT') { put(D, t.dataset.p, t.value); if (t.dataset.p === 'theme') { applyTheme(t.value, ST.cid); db.set('contests/' + ST.cid, {theme: t.value}); } }
 });
 document.addEventListener('submit', e => { if (e.target.id === 'rf') { e.preventDefault(); submitReg(e.target); } });
 document.addEventListener('click', async e => {

@@ -153,3 +153,6 @@ body.tv main{max-width:none;padding:0;height:100vh}
 .bugrow.blocking{border-left:6px solid #b3261e}.bugrow.broken{border-left:6px solid var(--warn)}.bugrow.minor{border-left:6px solid var(--line)}
 .top{flex-wrap:wrap;gap:6px}#who{flex-wrap:wrap;justify-content:flex-end;min-width:0}
 @media(max-width:560px){#who .muted{display:none}}
+
+.b-def,.b-mrr{display:flex;align-items:center;gap:inherit}.b-mrr{display:none}
+:root[data-theme="rumble"] .b-def{display:none}:root[data-theme="rumble"] .b-mrr{display:flex}
