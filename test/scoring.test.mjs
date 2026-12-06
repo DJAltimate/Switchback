@@ -12,3 +12,6 @@ assert.deepEqual(r.map(x => x.display), ['B','C','E','A']);
 assert.deepEqual(r.map(x => x.rank), [1,2,2,4]);
 assert.equal(fmtTime(125400), '2:05.4');
 console.log('scoring tests passed');
+import {isPointOut} from '../public/lib/scoring.js';
+assert.equal(isPointOut(5, 5), true); assert.equal(isPointOut(4, 5), false); assert.equal(isPointOut(99, 0), false);
+console.log('point-out tests passed');

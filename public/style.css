@@ -77,3 +77,4 @@ body.tv .course,body.tv .card{background:#2d3027;border-color:#3f4336;color:var(
 .tv .pod b{font-size:clamp(30px,4vw,56px)}.tv .pod .nm{font-size:clamp(16px,2vw,28px)}
 @media(max-width:520px){#who .muted{display:none}}
 body.tv .sub,body.tv .muted{color:#bdb59f}
+.note.out{background:#9b2c1c;color:#fff;font-size:15px;text-align:center}.pill.out{background:#9b2c1c;color:#fff}

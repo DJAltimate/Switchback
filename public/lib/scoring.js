@@ -15,3 +15,4 @@ export function rankClass(scores) {
   return out;
 }
 export const fmtTime = ms => ms == null ? '—' : `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}.${Math.floor(ms / 100) % 10}`;
+export const isPointOut = (total, limit) => Number(limit) > 0 && total >= Number(limit);

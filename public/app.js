@@ -5,7 +5,7 @@ const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid8 = () => Math.random().toString(36).slice(2, 8);
 const slug = n => n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
-let db, user = null, unsubs = [], ST = {}, tmr = null, wt = null, tvt = null, tvi = 0, J = {}; // ST = live data for the current contest
+let db, user = null, unsubs = [], ST = {}, tmr = null, wt = null, tvt = null, tvi = 0, J = {}, actx = null; // ST = live data for the current contest
 const HEARD = ['Facebook (Post/Event/Group)', 'Word of Mouth/Friend', 'In Store at Fast & Fun Toy and Hobby', 'YouTube', 'Searched online', 'Other'];
 
 function clearSubs() { unsubs.forEach(u => u()); unsubs = []; ST = {}; clearInterval(tmr); clearTimeout(wt); clearInterval(tvt); tvt = null; }
@@ -72,6 +72,7 @@ function draw(tab) {
   if (['checkin', 'run', 'scores', 'setup'].includes(tab) && !user?.admin) tab = 'info';
   if (tab === 'judge' && !user) tab = 'info';
   if (tab === 'scores' && ST.editing && ST.drawn === 'scores') return;
+  if (tab === 'judge' && J.counting) return;
   if (tab === 'judge' && ST.drawn === 'judge' && J.runId && !J.finishing) { const r = curRun(); if (r && r.state === 'running') return; }
   // Do not redraw a form the person is typing in.
   if (tab === 'register' && ST.mine && !ST.mineApplied) { ST.mineApplied = true; reg.init = false; ST.drawn = null; }
@@ -253,12 +254,12 @@ function results() { $('#tabbody').innerHTML = '<p class="sub">Lowest score wins
 function podium(rows) {
   const t = rows.slice(0, 3); if (!t.length) return '';
   const order = [t[1], t[0], t[2]], pc = ['p2', 'p1', 'p3'];
-  return `<div class="podium">${order.map((r, i) => r ? `<div class="pod ${pc[i]}"><b>${r.rank}</b><div class="nm">${esc(r.display)}</div><div class="sc">${r.total} pts · ${fmtTime(r.timeMs)}</div></div>` : '<div></div>').join('')}</div>`;
+  return `<div class="podium">${order.map((r, i) => r ? `<div class="pod ${pc[i]}"><b>${r.rank}</b><div class="nm">${esc(r.display)}</div><div class="sc">${r.total} pts · ${fmtTime(r.timeMs)}${r.pointOut ? ' · OUT' : ''}</div></div>` : '<div></div>').join('')}</div>`;
 }
 function boardHTML(limit = 99) {
   const c = ST.c, out = (c.classes || []).map(k => {
     const rows = rankClass(ST.scores.filter(s => s.classId === k.id));
-    return `<div class="sec">${esc(k.name)}</div>${rows.length ? podium(rows) + (rows.length > 3 ? '<div class="card">' + rows.slice(3, limit).map(r => `<div class="deck row"><b style="width:28px">${r.rank}</b><div class="grow">${esc(r.display)}${r.timedOut ? ' <span class="pill w">time</span>' : ''}</div><b>${r.total}</b><span class="sub" style="width:64px;text-align:right">${fmtTime(r.timeMs)}</span></div>`).join('') + '</div>' : '') : '<div class="card empty">No scores yet</div>'}`;
+    return `<div class="sec">${esc(k.name)}</div>${rows.length ? podium(rows) + (rows.length > 3 ? '<div class="card">' + rows.slice(3, limit).map(r => `<div class="deck row"><b style="width:28px">${r.rank}</b><div class="grow">${esc(r.display)}${r.pointOut ? ' <span class="pill out">OUT</span>' : ''}${r.timedOut ? ' <span class="pill w">time</span>' : ''}</div><b>${r.total}</b><span class="sub" style="width:64px;text-align:right">${fmtTime(r.timeMs)}</span></div>`).join('') + '</div>' : '') : '<div class="card empty">No scores yet</div>'}`;
   }).join('');
   return out || '<div class="empty">No classes yet.</div>';
 }
@@ -282,7 +283,7 @@ function media() {
 // ---------- setup / builder (admin) ----------
 let D = null;
 function setup() {
-  if (!D || ST.cid !== D._cid) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
+  if (!D || ST.cid !== D._cid) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; D.pointOut = D.pointOut ?? 0; db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
   const t = (path, label, type = 'text') => `<label class="f">${label}</label><input type="${type}" data-p="${path}" value="${esc(get(D, path))}">`;
   $('#tabbody').innerHTML = `<div class="card"><h3>Basics</h3>${t('name', 'Contest name')}${t('location', 'Location')}${t('bannerUrl', 'Banner image link (optional, https://)', 'url')}<label class="f">Accent color</label><input type="color" data-p="accent" value="${esc(D.accent || '#c4501b')}">
   <label class="f">About</label><textarea data-p="about">${esc(D.about)}</textarea>
@@ -294,7 +295,7 @@ function setup() {
    <span class="sub">18+ $</span><input type="number" style="width:80px" data-p="classes.${i}.feeAdult" data-n="1" value="${k.feeAdult}"><span class="sub">17 &amp; under $</span><input type="number" style="width:80px" data-p="classes.${i}.feeYoung" data-n="1" value="${k.feeYoung}"></div>
    <label class="f">Rules for this class (shown on the sign-up page and in the confirmation email)</label><textarea data-p="classes.${i}.rules">${esc(k.rules)}</textarea></div>`).join('')}<button class="btn sm" data-a="addclass">+ Add class</button></div>
   <div class="card"><h3>Scoring (lowest total wins)</h3><p class="sub">Each button adds its points per tap; the judge can also tap minus. Use negative points for bonuses.</p>${(D.scoreButtons || []).map((b, i) => `<div class="row"><input type="text" class="grow" data-p="scoreButtons.${i}.label" value="${esc(b.label)}"><span class="sub">pts</span><input type="number" style="width:80px" data-p="scoreButtons.${i}.pts" data-n="1" value="${b.pts}"><button class="rm" data-a="delbtn" data-i="${i}">remove</button></div>`).join('')}<button class="btn sm" data-a="addbtn">+ Add scoring button</button>
-  ${t('timeLimitSec', 'Run time limit (seconds)', 'number')}${t('timePenalty', 'Penalty points for running out of time', 'number')}
+  ${t('timeLimitSec', 'Run time limit (seconds)', 'number')}${t('timePenalty', 'Penalty points for running out of time', 'number')}${t('pointOut', 'Point OUT: stop the run when the score reaches this many points (0 = off)', 'number')}
   <label class="f">Judge PIN (judges enter this once to unlock scoring; use 6 digits)</label><div class="row"><input type="text" inputmode="numeric" class="grow" data-p="_pin" value="${esc(D._pin || '')}"><button class="btn sm" data-a="genpin">Generate</button></div></div>
   <div class="card"><h3>Rules, run settings, videos</h3><label class="f">General rules (everyone sees these)</label><textarea data-p="generalRules">${esc(D.generalRules)}</textarea>
   ${t('deckSize', 'People on deck per course', 'number')}
@@ -314,7 +315,7 @@ function judge() {
   const courses = c.courses || [];
   if (!courses.find(x => x.id === J.courseId)) J.courseId = courses[0]?.id;
   const {q} = queueNow(), o = q.courses[J.courseId] || {onDeck: []}, run = o.running || o.called, cls = id => (c.classes.find(k => k.id === id) || {}).name || '';
-  const head = `<div class="tabs">${courses.map(co => `<button class="tab ${co.id === J.courseId ? 'on' : ''}" data-a="jc" data-c="${co.id}">${esc(co.name)}</button>`).join('')}</div>`;
+  const head = `<div class="tabs">${courses.map(co => `<button class="tab ${co.id === J.courseId ? 'on' : ''}" data-a="jc" data-c="${co.id}">${esc(co.name)}</button>`).join('')}<button class="tab" data-a="mute" style="margin-left:auto">Sound: ${muted() ? 'off' : 'on'}</button></div>`;
   if (!run) {
     const nx = o.onDeck[0];
     body.innerHTML = head + `<div class="course"><div class="muted">No one is at the line.</div>${nx ? `<p>Next up: <b>${esc(nx.display)}</b> <span class="sub">${esc(cls(nx.classId))}</span></p><button class="btn pri big" data-a="st" data-r="${nx.id}" data-v="called">Call ${esc(nx.display)}</button>` : '<p class="muted">Nobody is ready. Check-in and tech must be done first.</p>'}</div>`; return;
@@ -328,10 +329,10 @@ function judge() {
   if (J.finishing) {
     const t = tot();
     body.innerHTML = head + `<div class="course"><div class="now">${esc(run.display)}</div><div class="sub">${esc(cls(run.classId))}</div>
-    <h2>Confirm score</h2>${(c.scoreButtons || []).map(b => `<div class="row" style="justify-content:space-between"><span>${esc(b.label)} × ${J.counts[b.id] || 0}</span><b>${(J.counts[b.id] || 0) * b.pts}</b></div>`).join('')}
+    ${J.pointOut ? `<div class="note out"><b>POINT OUT</b> at ${ST.c.pointOut} points. The run is stopped.</div>` : ''}<h2>Confirm score</h2>${(c.scoreButtons || []).map(b => `<div class="row" style="justify-content:space-between"><span>${esc(b.label)} × ${J.counts[b.id] || 0}</span><b>${(J.counts[b.id] || 0) * b.pts}</b></div>`).join('')}
     <label class="f"><input type="checkbox" data-a="jto" ${J.timedOut ? 'checked' : ''}> Did not finish in time (+${c.timePenalty || 0})</label>
     <div class="row" style="justify-content:space-between"><b>Total</b><b class="now">${t.total}</b></div><div class="sub">Time ${fmtTime(J.timeMs)}</div>
-    <p><button class="btn ok big" data-a="jsubmit">Submit score</button> <button class="btn" data-a="jback">Back</button></p></div>`; return;
+    <p><button class="btn ok big" data-a="jsubmit">Submit score</button> ${J.pointOut ? '<button class="btn" data-a="jundo">Undo last tap</button>' : '<button class="btn" data-a="jback">Back</button>'}</p></div>`; return;
   }
   body.innerHTML = head + `<div class="course"><div class="sub">${esc(cls(run.classId))}</div><div class="now">${esc(run.display)}</div>
   <div class="timer" id="tm">--:--</div>
@@ -345,9 +346,43 @@ function judge() {
   };
   tick(); tmr = setInterval(tick, 250);
 }
+
+// ---------- sounds, countdown, point out ----------
+const muted = () => { try { return localStorage.getItem('sb_mute') === '1'; } catch (e) { return false; } };
+function audio() { try { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; if (!actx) actx = new AC(); if (actx.state === 'suspended') actx.resume(); return actx; } catch (e) { return null; } }
+function tone(freq, dur, vol, type = 'sine', slide = 0) {
+  if (muted()) return; const a = audio(); if (!a) return;
+  const o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
+  o.type = type; o.frequency.setValueAtTime(freq, t); if (slide) o.frequency.exponentialRampToValueAtTime(freq * slide, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+const beepLow = () => tone(440, 0.16, 0.3), beepHigh = () => tone(880, 0.32, 0.3);
+function clink(low) { const f = low ? 1500 : 2100; tone(f, 0.09, 0.22, 'triangle'); tone(f * 1.5, 0.07, 0.12, 'sine'); }
+const buzz = () => { tone(180, 0.7, 0.3, 'sawtooth', 0.6); tone(120, 0.7, 0.2, 'square', 0.6); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function startCountdown(rid) {
+  if (J.counting) return; audio(); J.counting = true; J.cancel = false;
+  const body = $('#tabbody');
+  for (const n of [3, 2, 1]) {
+    if (J.cancel) break;
+    body.innerHTML = `<div class="course" style="text-align:center"><div class="sub">Get ready</div><div class="timer" style="font-size:150px">${n}</div><button class="btn warn" data-a="cdcancel">Cancel</button></div>`; beepLow(); await sleep(1000);
+  }
+  if (J.cancel) { J.counting = false; return judge(); }
+  body.innerHTML = `<div class="course" style="text-align:center"><div class="timer" style="font-size:150px;color:var(--moss)">GO!</div></div>`; beepHigh();
+  await db.set(`contests/${ST.cid}/runs/${rid}`, {state: 'running', startedAt: Date.now()});
+  J.counting = false; setTimeout(() => { if (ST.drawn === 'judge') judge(); }, 400);
+}
+function checkPointOut() {
+  const c = ST.c, thr = Number(c.pointOut) || 0; if (!thr || J.finishing) return false;
+  const t = calcTotal({buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, timePenalty: c.timePenalty}); if (t.total < thr) return false;
+  const r = curRun(); if (!r) return false;
+  J.timeMs = Math.min(Date.now() - r.startedAt, (c.timeLimitSec || 180) * 1000); J.finishing = true; J.pointOut = true;
+  buzz(); liveSave(r); judge(); return true;
+}
 function scoreDoc(run, status) {
   const c = ST.c, t = calcTotal({buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, timePenalty: c.timePenalty});
-  return {runId: run.id, classId: run.classId, courseId: run.courseId, display: run.display, counts: J.counts, base: t.base, penalty: t.penalty, total: t.total, timedOut: J.timedOut, timeMs: J.timeMs ?? null, status, judgeUid: user.uid, judgeName: user.name || user.email, ts: Date.now()};
+  return {runId: run.id, classId: run.classId, courseId: run.courseId, display: run.display, counts: J.counts, base: t.base, penalty: t.penalty, total: t.total, timedOut: J.timedOut, pointOut: !!J.pointOut, timeMs: J.timeMs ?? null, status, judgeUid: user.uid, judgeName: user.name || user.email, ts: Date.now()};
 }
 function curRun() { return queueNow().runs.find(r => r.id === J.runId); }
 function liveSave(run) { clearTimeout(wt); wt = setTimeout(() => db.set(`contests/${ST.cid}/scores/${run.id}`, scoreDoc(run, 'live')).catch(() => {}), 300); }
@@ -368,6 +403,7 @@ function scoresTab() {
     ${(c.scoreButtons || []).map(b => `<div class="row" style="justify-content:space-between;margin-top:8px"><span>${esc(b.label)} <span class="sub">(${b.pts} each)</span></span><input type="number" min="0" id="ec_${b.id}" style="width:90px" value="${old.counts?.[b.id] || 0}"></div>`).join('')}
     <label class="f">Time (seconds, decimals ok)</label><input type="number" step="0.1" id="et" value="${old.timeMs != null ? (old.timeMs / 1000).toFixed(1) : ''}">
     <label class="f"><input type="checkbox" id="eto" ${old.timedOut ? 'checked' : ''}> Did not finish in time (+${c.timePenalty || 0})</label>
+    <label class="f"><input type="checkbox" id="epo" ${old.pointOut ? 'checked' : ''}> Point out (run was stopped at the point limit)</label>
     <p><button class="btn pri" data-a="savescore">Save score</button> <button class="btn" data-a="cancelscore">Cancel</button> ${scoreOf(e.runId) ? '<button class="btn warn" data-a="delscore">Delete score and re-queue</button>' : ''}</p>
     ${(old.history || []).length ? `<div class="sub">Edited ${old.history.length} time(s). Earlier totals: ${old.history.map(h => h.total).join(', ')}</div>` : ''}</div>`; return;
   }
@@ -381,7 +417,7 @@ async function saveScore() {
   const counts = {}; (c.scoreButtons || []).forEach(b => { counts[b.id] = Math.max(0, Number($('#ec_' + b.id).value) || 0); });
   const timedOut = $('#eto').checked, secs = $('#et').value, t = calcTotal({buttons: c.scoreButtons || [], counts, timedOut, timePenalty: c.timePenalty});
   const hist = old ? [...(old.history || []), {total: old.total, timeMs: old.timeMs, counts: old.counts, timedOut: old.timedOut, at: Date.now(), by: user.email}] : [];
-  await db.set(`contests/${ST.cid}/scores/${e.runId}`, {runId: e.runId, classId: run.classId || old?.classId, courseId: run.courseId || old?.courseId, display: run.display || old?.display, counts, base: t.base, penalty: t.penalty, total: t.total, timedOut, timeMs: secs === '' ? null : Math.round(Number(secs) * 1000), status: 'final', edited: !!old, editedBy: user.email, editedAt: Date.now(), history: hist, ts: old?.ts || Date.now()}, true);
+  await db.set(`contests/${ST.cid}/scores/${e.runId}`, {runId: e.runId, classId: run.classId || old?.classId, courseId: run.courseId || old?.courseId, display: run.display || old?.display, counts, base: t.base, penalty: t.penalty, total: t.total, timedOut, pointOut: $('#epo').checked, timeMs: secs === '' ? null : Math.round(Number(secs) * 1000), status: 'final', edited: !!old, editedBy: user.email, editedAt: Date.now(), history: hist, ts: old?.ts || Date.now()}, true);
   if (run.state !== 'done') await db.set(`contests/${ST.cid}/runs/${e.runId}`, {state: 'done', finishedAt: Date.now()});
   ST.editing = null; scoresTab();
 }
@@ -423,8 +459,11 @@ document.addEventListener('click', async e => {
   else if (a === 'st') setState(t.dataset.r, t.dataset.v);
   else if (a === 'pin') pinSubmit();
   else if (a === 'jc') { J = {courseId: t.dataset.c}; judge(); }
-  else if (a === 'jstart') db.set(`contests/${ST.cid}/runs/${t.dataset.r}`, {state: 'running', startedAt: Date.now()});
-  else if (a === 'jp' || a === 'jm') { const b = t.dataset.b, n = Math.max(0, (J.counts[b] || 0) + (a === 'jp' ? 1 : -1)); J.counts[b] = n; $('#n_' + b).textContent = n; const r = curRun(), c = ST.c; $('#tot').textContent = calcTotal({buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, timePenalty: c.timePenalty}).total; if (r) liveSave(r); }
+  else if (a === 'jstart') startCountdown(t.dataset.r);
+  else if (a === 'cdcancel') J.cancel = true;
+  else if (a === 'mute') { try { localStorage.setItem('sb_mute', muted() ? '0' : '1'); } catch (x) {} audio(); clink(); judge(); }
+  else if (a === 'jundo') { const b = (J.last || []).pop(); if (b) J.counts[b] = Math.max(0, (J.counts[b] || 0) - 1); J.pointOut = false; J.finishing = false; const r = curRun(); if (r) liveSave(r); judge(); }
+  else if (a === 'jp' || a === 'jm') { const b = t.dataset.b, n = Math.max(0, (J.counts[b] || 0) + (a === 'jp' ? 1 : -1)); J.last = J.last || []; if (a === 'jp') J.last.push(b); else { const ix = J.last.lastIndexOf(b); if (ix >= 0) J.last.splice(ix, 1); } clink(a === 'jm'); J.counts[b] = n; $('#n_' + b).textContent = n; const r = curRun(), c = ST.c; $('#tot').textContent = calcTotal({buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, timePenalty: c.timePenalty}).total; if (r) liveSave(r); if (a === 'jp') checkPointOut(); }
   else if (a === 'jfinish') { const r = curRun(); J.timeMs = Math.min(Date.now() - r.startedAt, (ST.c.timeLimitSec || 180) * 1000); J.finishing = true; judge(); }
   else if (a === 'jback') { J.finishing = false; judge(); }
   else if (a === 'jsubmit') { const r = curRun(); clearTimeout(wt); await db.set(`contests/${ST.cid}/scores/${r.id}`, scoreDoc(r, 'final')); await db.set(`contests/${ST.cid}/runs/${r.id}`, {state: 'done', finishedAt: Date.now()}); J = {courseId: J.courseId}; judge(); }
