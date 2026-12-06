@@ -62,7 +62,7 @@ function route() {
 
 // ---------- contest list ----------
 function listPage() {
-  app.innerHTML = '<h1>Events</h1><div id="list"><p class="muted">Loading…</p></div>' + (user?.admin ? '<button class="btn pri" data-a="newc">+ New contest</button>' : '');
+  app.innerHTML = '<h1>Events</h1><div id="list">' + skLines(3) + '</div>' + (user?.admin ? '<button class="btn pri" data-a="newc">+ New contest</button>' : '');
   unsubs.push(db.watch('contests', cs => {
     const vis = cs.filter(c => c.published || user?.admin).sort((a, b) => (a.dates?.[0]?.date || '').localeCompare(b.dates?.[0]?.date || ''));
     $('#list').innerHTML = vis.length ? vis.map(c => `<a class="card ev" href="#/c/${c.id}/info"><div class="band"></div><div class="in"><h3>${esc(c.name)} ${c.published ? '' : '<span class="pill w">draft</span>'}${c.regOpen ? '<span class="pill">registration open</span>' : ''}</h3><div class="sub">${esc((c.dates || []).map(d => d.date).filter(Boolean).join(', '))} · ${esc(c.location)}</div></div></a>`).join('') : '<div class="empty">No events yet.<br>Check back soon.</div>';
@@ -93,12 +93,12 @@ function contestPage(cid, tab) {
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/scores`, r => { ST.scores = r; ST.loaded.scores = true; resultSounds(ST.tab); draw(ST.tab); }));
   if (user && !user.admin) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { ST.judgeDoc = j; draw(ST.tab); }));
-  if (user?.admin) unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; ST.entries = e; draw(ST.tab); }));
+  if (user?.admin) unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; ST.entries = e; ST.loaded.entries = true; draw(ST.tab); }));
   else if (user) unsubs.push(db.watch(`contests/${cid}/entries/${user.uid}`, e => { ST.mine = e; draw(ST.tab); }));
 }
 let drawLock = false;
 function draw(tab) {
-  const c = ST.c; if (!c) { app.innerHTML = '<p class="muted">Loading…</p>'; return; }
+  const c = ST.c; if (!c) { if (!app.querySelector('.sk-hero')) app.innerHTML = skPage(); return; }
   if (['dash', 'checkin', 'run', 'scores', 'setup'].includes(tab) && !user?.admin) tab = 'info';
   if (tab === 'judge' && !user) tab = 'info';
   if (tab === 'scores' && ST.editing && ST.drawn === 'scores') return;
@@ -124,8 +124,13 @@ function draw(tab) {
   const shell = `<div class="hero" style="${bg}"><div class="kicker">${dateStr(c) || 'Dates coming soon'}</div><h1>${titleHtml(c)}</h1><div class="where">${esc(c.location)}</div></div><div class="tabs">${tabs.map(t => `<a class="tab ${t[2] ? 'mg' : ''} ${(t[2] ? inAdm : t[0] === tab) ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>${user?.admin && inAdm ? `<div class="tabs subtabs">${ADM.map(t => `<a class="tab ${t[0] === tab ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>` : ''}`;
   if (ST.shell !== shell || !$('#tabbody')) { app.innerHTML = shell + '<div id="tabbody"></div>'; ST.shell = shell; }
   ST.drawn = tab;
+  if ((NEEDS[tab] || []).some(k => k === 'entries' ? user?.admin && !ST.loaded.entries : !ST.loaded[k])) { $('#tabbody').innerHTML = skLines(4); ST.drawn = null; return; }
   ({info, register, live, results, media, tv, judge, dash, checkin, run: runControl, scores: scoresTab, setup}[tab] || info)();
 }
+// ---------- loading skeletons ----------
+const skLines = (n = 3) => Array.from({length: n}, (_, i) => `<div class="sk sk-card"><i class="sk-l w${60 + (i * 13) % 35}"></i><i class="sk-l s w${30 + (i * 17) % 40}"></i></div>`).join('');
+const skPage = () => `<div class="sk sk-hero"><i class="sk-l w40 s"></i><i class="sk-l w70 big"></i><i class="sk-l w30 s"></i></div><div class="tabs">${'<span class="sk sk-pill"></span>'.repeat(5)}</div>${skLines(4)}`;
+const NEEDS = {checkin: ['entries', 'runs'], dash: ['entries', 'runs', 'scores'], live: ['runs', 'scores'], run: ['runs'], judge: ['runs', 'scores'], results: ['runs', 'scores'], scores: ['runs', 'scores']};
 const dateStr = c => (c.dates || []).filter(d => d.date).map(d => `${esc(d.label || '')} ${esc(d.date)}`).join(' · ');
 
 function info() {

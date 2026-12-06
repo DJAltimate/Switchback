@@ -82,3 +82,14 @@ The `*.workers.dev` address keeps working as a backup.
   - `RESEND_API_KEY`: type **Secret**, value from Resend > API Keys.
   - `BUG_EMAIL`: type **Text**, the address that should receive bug reports.
 - Click **Deploy** after adding them. `keep_vars` in `wrangler.jsonc` keeps them from being wiped by later deploys from GitHub.
+
+## Contest-day features (Dec 2026)
+
+- **Check-in:** search by first or last name, plus filters for Not here yet, Owes money and Needs tech. One match opens automatically.
+- **Judge screen:** large buttons, screen stays on (judge and TV), banner hidden on phones.
+- **Offline:** a red banner shows when there's no signal. Changes are kept on the device and sync when the signal returns. Don't close the page while offline.
+- **Dashboard** (Manage > Dashboard): check-ins, money, tech, runs done, judges. Tap a box to jump to that list.
+- **Undo:** marking paid, sending to the back, ending a run, voiding a run, deleting a score or a registration all show an Undo button for a few seconds.
+- **Results export:** Results tab > Download CSV or Copy as text. Admins also get full registrant names in the CSV.
+- **Your runs:** signed-in racers see where they are in line on Info and Live, and their phone beeps and vibrates when they're on deck or called (only while the page is open).
+- **Setup:** drag the ☰ handle (or use arrow keys) to reorder scoring buttons, then Save.
