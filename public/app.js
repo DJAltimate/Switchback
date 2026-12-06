@@ -723,13 +723,27 @@ function unlockAudio() {
 ['touchend', 'click', 'keydown'].forEach(t => document.addEventListener(t, unlockAudio, {capture: true, passive: true}));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && actx && actx.state !== 'running') actx.resume().catch(() => {}); if (silentEl && document.visibilityState === 'visible') silentEl.play().catch(() => {}); });
 // notes: [freq, startSec, durSec, volume, waveType, slideRatio]
+// All sounds go through one booster: a gain stage that makes them about 3x louder, then a limiter so loud
+// sounds don't distort. Low notes also get a quiet copy an octave up, because phone speakers can barely play low tones.
+let master = null;
+function out(a) {
+  if (master && master.context === a) return master;
+  const boost = a.createGain(), lim = a.createDynamicsCompressor();
+  boost.gain.value = 3.2; lim.threshold.value = -10; lim.knee.value = 6; lim.ratio.value = 12; lim.attack.value = 0.002; lim.release.value = 0.12;
+  boost.connect(lim); lim.connect(a.destination); master = boost; return master;
+}
 function play(cat, notes) {
-  if (!sset.master || !sset[cat]) return; const a = audio(); if (!a) return; const t0 = a.currentTime;
-  notes.forEach(([f, t, d, v, type, slide]) => {
-    const o = a.createOscillator(), g = a.createGain(), st = t0 + t;
+  if (!sset.master || !sset[cat]) return; const a = audio(); if (!a) return; const t0 = a.currentTime, dest = out(a);
+  const tone = (f, st, d, vol, type, slide) => {
+    const o = a.createOscillator(), g = a.createGain();
     o.type = type || 'sine'; o.frequency.setValueAtTime(f, st); if (slide) o.frequency.exponentialRampToValueAtTime(f * slide, st + d);
-    const vol = (v || 0.25) * sset.vol; g.gain.setValueAtTime(vol, st); g.gain.exponentialRampToValueAtTime(0.0001, st + d);
-    o.connect(g); g.connect(a.destination); o.start(st); o.stop(st + d + 0.02);
+    g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(vol, st + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, st + d);
+    o.connect(g); g.connect(dest); o.start(st); o.stop(st + d + 0.02);
+  };
+  notes.forEach(([f, t, d, v, type, slide]) => {
+    const st = t0 + t, vol = Math.max(0.0002, (v || 0.25) * sset.vol);
+    tone(f, st, d, vol, type, slide);
+    if (f < 520) tone(f * 2, st, d, vol * 0.55, type, slide);
   });
 }
 const PENTA = [1760, 1976, 2349, 2637, 3136];
