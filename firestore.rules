@@ -64,6 +64,17 @@ service cloud.firestore {
           && request.resource.data.pin == get(/databases/$(database)/documents/contests/$(cid)/private/judging).data.pin;
         allow update, delete: if isAdmin();
       }
+      // Two-judge scoring: which judge holds the lead and second seat on each course.
+      match /seats/{course} {
+        allow read, write: if isAdmin() || isJudge(cid);
+      }
+      // Each judge's own scorecard for a run ({runId}_{uid}). A judge can only write their own card.
+      match /cards/{id} {
+        allow read: if isAdmin() || isJudge(cid);
+        allow create, update: if isAdmin()
+          || (isJudge(cid) && request.resource.data.uid == request.auth.uid && id == request.resource.data.runId + '_' + request.auth.uid);
+        allow delete: if isAdmin() || isJudge(cid);
+      }
       match /private/{doc} { allow read, write: if isAdmin(); }
       match /live/{doc}  { allow read: if true; allow write: if isAdmin(); }
     }

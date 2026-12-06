@@ -44,6 +44,8 @@ async function firebase() {
     async get(p) { const s = await F.getDoc(F.doc(db, p)); return s.exists() ? {id: s.id, ...s.data()} : null; },
     set: (p, d, merge = true) => soft(F.setDoc(F.doc(db, p), d, {merge})),
     del: p => soft(F.deleteDoc(F.doc(db, p))),
+    // For writes another device may already have made (two judges finalizing the same run): failures are expected, so stay quiet.
+    setQuiet: (p, d, merge = true) => Promise.race([F.setDoc(F.doc(db, p), d, {merge}).catch(() => {}), new Promise(r => setTimeout(r, 1500))]),
     async add(p, d) { const r = await F.addDoc(F.collection(db, p), d); return r.id; }
   };
 }
@@ -67,6 +69,7 @@ function demo() {
     async get(p) { return data[p] ? {id: p.split('/').pop(), ...data[p]} : null; },
     async set(p, d, merge = true) { data[p] = merge ? {...(data[p] || {}), ...d} : d; save(); },
     async del(p) { delete data[p]; save(); },
+    async setQuiet(p, d, merge = true) { data[p] = merge ? {...(data[p] || {}), ...d} : d; save(); },
     async add(p, d) { const id = 'd' + Math.random().toString(36).slice(2, 9); data[p + '/' + id] = d; save(); return id; },
     seedOnce(fn) { if (data.__seeded) return; data.__seeded = true; fn(api); }
   };

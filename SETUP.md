@@ -93,3 +93,12 @@ The `*.workers.dev` address keeps working as a backup.
 - **Results export:** Results tab > Download CSV or Copy as text. Admins also get full registrant names in the CSV.
 - **Your runs:** signed-in racers see where they are in line on Info and Live, and their phone beeps and vibrates when they're on deck or called (only while the page is open).
 - **Setup:** drag the ☰ handle (or use arrow keys) to reorder scoring buttons, then Save.
+
+## Two-judge scoring
+
+- Turn it on per contest: Setup > Scoring > **Judges per run: 2 judges**, then Save. New contests start with 2.
+- **Re-paste `firestore.rules`** into Firebase and publish (adds `seats` and `cards`). Without it, judges can't take seats or save cards.
+- On the Judge tab each judge picks a course and takes the **Lead** or **Second** seat. Runs can't start until both seats on that course are filled.
+- Each judge keeps their own card. During the run each line shows the partner's count with ✓ or ⚠.
+- The lead's "Stop clock & compare" sets the official time. Both judges then see the cards side by side, fix their own numbers until every line matches, and press **Confirm score**. The score is final only when both have confirmed identical cards.
+- Organizers can clear seats in Run control. In Scores, two-judge runs are tagged "2 judges", plus "reconciled" if the judges' cards differed at the finish; the edit view shows each judge's card at the finish.

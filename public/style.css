@@ -218,3 +218,16 @@ body.nosel{user-select:none;-webkit-user-select:none}
 .sk-l{display:block;height:14px;border-radius:7px;background:color-mix(in srgb,var(--line) 55%,transparent)}.sk-l.s{height:10px}.sk-l.big{height:30px}
 .w30{width:30%}.w31{width:31%}.w32{width:32%}.w33{width:33%}.w34{width:34%}.w35{width:35%}.w36{width:36%}.w37{width:37%}.w38{width:38%}.w39{width:39%}.w40{width:40%}.w41{width:41%}.w42{width:42%}.w43{width:43%}.w44{width:44%}.w45{width:45%}.w46{width:46%}.w47{width:47%}.w48{width:48%}.w49{width:49%}.w50{width:50%}.w51{width:51%}.w52{width:52%}.w53{width:53%}.w54{width:54%}.w55{width:55%}.w56{width:56%}.w57{width:57%}.w58{width:58%}.w59{width:59%}.w60{width:60%}.w61{width:61%}.w62{width:62%}.w63{width:63%}.w64{width:64%}.w65{width:65%}.w66{width:66%}.w67{width:67%}.w68{width:68%}.w69{width:69%}.w70{width:70%}.w71{width:71%}.w72{width:72%}.w73{width:73%}.w74{width:74%}.w75{width:75%}.w76{width:76%}.w77{width:77%}.w78{width:78%}.w79{width:79%}.w80{width:80%}.w81{width:81%}.w82{width:82%}.w83{width:83%}.w84{width:84%}.w85{width:85%}.w86{width:86%}.w87{width:87%}.w88{width:88%}.w89{width:89%}.w90{width:90%}.w91{width:91%}.w92{width:92%}.w93{width:93%}.w94{width:94%}.w95{width:95%}.w96{width:96%}.w97{width:97%}.w98{width:98%}.w99{width:99%}
 :root[data-theme="rumble"] main a:not(.btn):not(.tab):not(.dtile){color:#1f7a14}
+
+/* two-judge scoring */
+.seatbar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:0 0 10px;font-size:14px}
+.judgev .pc{font-size:14px;font-weight:700;margin-top:4px;color:var(--mut)}.judgev .pc.ok{color:var(--ok)}.judgev .pc.bad{color:#b3261e}
+.cmp{display:flex;flex-direction:column;gap:2px;margin-top:6px}
+.cmph,.cmpr{display:grid;grid-template-columns:minmax(0,1fr) auto 64px 28px;gap:10px;align-items:center;padding:8px 6px;border-radius:10px}
+.cmph{font-size:13px;font-weight:700;color:var(--mut);padding-bottom:0}.cmph span:nth-child(2),.cmph span:nth-child(3),.cmpr>b{text-align:center}
+.cmpr{border-top:1px dashed var(--line)}.cmpr.bad{background:color-mix(in srgb,#b3261e 12%,transparent)}
+.cmpr .step button{width:48px;height:48px;font-size:24px}.cmpr .step b{min-width:28px;text-align:center;font:800 24px var(--head)}.cmpr>b{font:800 24px var(--head)}
+.cmpr input[type=checkbox]{width:28px;height:28px}
+.okm{color:var(--ok);font-weight:900;font-size:20px}.badm{color:#b3261e;font-weight:900;font-size:20px}
+.cmpst{margin:10px 0;font-size:16px}
+.btn[disabled]{opacity:.5;cursor:not-allowed}

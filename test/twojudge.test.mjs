@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {cardSig, compareCards, canFinalize} from '../public/lib/twojudge.js';
+const B = [{id: 'g', label: 'Gate', pts: 1}, {id: 'r', label: 'Rescue', pts: 3}];
+const L = {counts: {g: 2, r: 1}, timedOut: false, timeMs: 61000};
+const S = {counts: {g: 2, r: 1}, timedOut: false};
+let c = compareCards(B, L, S); assert.equal(c.allMatch, true); assert.equal(c.lines[0].match, true);
+c = compareCards(B, L, {counts: {g: 3, r: 1}}); assert.equal(c.allMatch, false); assert.equal(c.lines[0].match, false); assert.equal(c.lines[1].match, true);
+c = compareCards(B, L, {...S, timedOut: true}); assert.equal(c.allMatch, false); assert.equal(c.timedOut.match, false);
+c = compareCards(B, L, null); assert.equal(c.allMatch, false); assert.equal(c.lines[0].partner, null);
+assert.equal(cardSig(B, {g: 2}), cardSig(B, {g: 2, r: 0}));
+const sig = cardSig(B, L.counts, false);
+assert.equal(canFinalize(B, {...L, confirmed: true, sig}, {...S, confirmed: true, sig}), true);
+assert.equal(canFinalize(B, {...L, confirmed: true, sig}, {...S, confirmed: false, sig}), false, 'second not confirmed');
+assert.equal(canFinalize(B, {...L, confirmed: true, sig}, {counts: {g: 3, r: 1}, confirmed: true, sig: cardSig(B, {g: 3, r: 1})}), false, 'numbers differ');
+assert.equal(canFinalize(B, {...L, confirmed: true, sig, counts: {g: 5, r: 1}}, {...S, confirmed: true, sig}), false, 'changed after confirming');
+assert.equal(canFinalize(B, {...L, timeMs: null, confirmed: true, sig}, {...S, confirmed: true, sig}), false, 'lead clock not stopped');
+console.log('two-judge tests passed');
