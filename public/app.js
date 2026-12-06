@@ -693,7 +693,35 @@ addEventListener('sb-write-error', e => { const n = $('#net'); if (!n) return; n
 const SK = 'sb_sound', sset = {master: true, vol: 0.8, judging: true, queue: true, checkin: true, results: true};
 try { Object.assign(sset, JSON.parse(localStorage.getItem(SK) || '{}')); } catch (e) {}
 const saveSnd = () => { try { localStorage.setItem(SK, JSON.stringify(sset)); } catch (e) {} };
-function audio() { try { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; if (!actx) actx = new AC(); if (actx.state === 'suspended') actx.resume(); return actx; } catch (e) { return null; } }
+// iPhone/iPad Safari needs three things before Web Audio makes a sound: the sound engine must be unlocked inside a
+// real tap (touchend/click, not pointerdown), it must be told to play like media so the side silent switch doesn't mute
+// it, and it must be resumed after the phone locks or switches apps.
+function audio() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+    if (!actx) { try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {} actx = new AC(); }
+    if (actx.state !== 'running') actx.resume().catch(() => {});
+    return actx;
+  } catch (e) { return null; }
+}
+let unlocked = false, silentEl = null;
+function silentWav() {   // 0.1 s of silence, built here so no file is needed
+  const n = 4410, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, t) => [...t].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 44100, true); v.setUint32(28, 88200, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  return URL.createObjectURL(new Blob([b], {type: 'audio/wav'}));
+}
+function unlockAudio() {
+  const a = audio(); if (!a) return;
+  try { const src = a.createBufferSource(); src.buffer = a.createBuffer(1, 1, 22050); src.connect(a.destination); src.start(0); } catch (e) {}
+  // Older iPhones (before iOS 17) ignore audioSession: a looping silent media clip switches them to "playback" so the silent switch doesn't mute the beeps.
+  if (!navigator.audioSession && /iP(hone|ad|od)|Macintosh.*Mobile/.test(navigator.userAgent) && !silentEl) {
+    try { silentEl = new Audio(silentWav()); silentEl.loop = true; silentEl.setAttribute('playsinline', ''); silentEl.volume = 0.01; silentEl.play().catch(() => { silentEl = null; }); } catch (e) {}
+  }
+  if (a.state === 'running') unlocked = true;
+}
+['touchend', 'click', 'keydown'].forEach(t => document.addEventListener(t, unlockAudio, {capture: true, passive: true}));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && actx && actx.state !== 'running') actx.resume().catch(() => {}); if (silentEl && document.visibilityState === 'visible') silentEl.play().catch(() => {}); });
 // notes: [freq, startSec, durSec, volume, waveType, slideRatio]
 function play(cat, notes) {
   if (!sset.master || !sset[cat]) return; const a = audio(); if (!a) return; const t0 = a.currentTime;
@@ -723,12 +751,13 @@ const presentTick = () => play('checkin', [[1900, 0, 0.04, 0.14, 'triangle'], [2
 const popNew = () => play('checkin', [[600, 0, 0.14, 0.2, 'sine', 1.7]]);
 const leaderFanfare = () => play('results', [[523, 0, 0.12, 0.28, 'square'], [659, 0.12, 0.12, 0.28, 'square'], [784, 0.24, 0.12, 0.28, 'square'], [1047, 0.36, 0.45, 0.28, 'square']]);
 const classSting = () => play('results', [[392, 0, 0.16, 0.3, 'triangle'], [523, 0.16, 0.16, 0.3, 'triangle'], [659, 0.32, 0.16, 0.3, 'triangle'], [784, 0.48, 0.16, 0.3, 'triangle'], [1047, 0.64, 0.8, 0.3, 'triangle']]);
-document.addEventListener('pointerdown', () => audio());
+
 function sndPanel() {
   const p = $('#snd'), cats = [['judging', 'Judging'], ['queue', 'Queue and run control'], ['checkin', 'Check-in and admin'], ['results', 'TV and results']];
   p.innerHTML = `<label class="f" style="margin-top:0"><input type="checkbox" data-sn="master" ${sset.master ? 'checked' : ''}> Sound on</label>
   <label class="f">Volume</label><input type="range" min="0" max="1" step="0.05" data-sn="vol" value="${sset.vol}" style="width:100%">
   <div style="margin-top:8px">${cats.map(([k, l]) => `<label style="display:block;margin:6px 0"><input type="checkbox" data-sn="${k}" ${sset[k] ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+  ${/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)) ? '<p class="sub">iPhone or iPad: tap Test sounds once to switch sound on, and use the side volume buttons. Sound only plays while this page is open on screen.</p>' : ''}
   <div class="row" style="margin-top:8px"><button class="btn sm" data-a="sndtest">Test sounds</button><button class="btn sm" data-a="sndpanel">Close</button></div>`;
   p.hidden = !p.hidden;
 }
