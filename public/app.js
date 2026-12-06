@@ -89,7 +89,7 @@ function signInPage(msg = '') {
 function contestPage(cid, tab) {
   clearSubs(); ST = {cid, tab, runs: [], entries: [], scores: [], live: null, c: null, loaded: {}};
   unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } draw(ST.tab); }));
-  unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; resultSounds(ST.tab); draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; resultSounds(ST.tab); myAlerts(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/scores`, r => { ST.scores = r; ST.loaded.scores = true; resultSounds(ST.tab); draw(ST.tab); }));
   if (user && !user.admin) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { ST.judgeDoc = j; draw(ST.tab); }));
@@ -110,7 +110,9 @@ function draw(tab) {
   $('#tabbody')?.classList.remove('judgev'); wake(tab === 'judge' || tab === 'tv'); document.body.dataset.tab = tab;
   const tabs = [['info', 'Info'], ['register', 'Register'], ['live', 'Live'], ['results', 'Results'], ['media', 'Videos'], ['tv', 'TV']];
   if (user) tabs.push(['judge', 'Judge']);
-  if (user?.admin) tabs.push(['dash', 'Dashboard'], ['checkin', 'Check-in'], ['run', 'Run control'], ['scores', 'Scores'], ['setup', 'Setup']);
+  const ADM = [['dash', 'Dashboard'], ['checkin', 'Check-in'], ['run', 'Run control'], ['scores', 'Scores'], ['setup', 'Setup']], inAdm = ADM.some(x => x[0] === tab);
+  if (inAdm) ST.lastAdm = tab;
+  if (user?.admin) tabs.push([ST.lastAdm || 'dash', 'Manage \u25be', 'manage']);
   const acc = /^#[0-9a-f]{6}$/i.test(c.accent || '') ? c.accent : '';
   applyTheme(ST.themePreview ?? c.theme, ST.cid);
   if (acc) document.documentElement.style.setProperty('--acc', acc); else document.documentElement.style.removeProperty('--acc');
@@ -119,7 +121,7 @@ function draw(tab) {
   if (tab === 'tv') { app.innerHTML = '<div id="tabbody"></div>'; ST.shell = null; ST.drawn = tab; return tv(); }
   // Only rebuild the banner and tab bar when they actually change. Rebuilding them on every live update
   // replaced the tab links mid-click, so a tap was sometimes lost.
-  const shell = `<div class="hero" style="${bg}"><div class="kicker">${dateStr(c) || 'Dates coming soon'}</div><h1>${titleHtml(c)}</h1><div class="where">${esc(c.location)}</div></div><div class="tabs">${tabs.map(t => `<a class="tab ${t[0] === tab ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>`;
+  const shell = `<div class="hero" style="${bg}"><div class="kicker">${dateStr(c) || 'Dates coming soon'}</div><h1>${titleHtml(c)}</h1><div class="where">${esc(c.location)}</div></div><div class="tabs">${tabs.map(t => `<a class="tab ${t[2] ? 'mg' : ''} ${(t[2] ? inAdm : t[0] === tab) ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>${user?.admin && inAdm ? `<div class="tabs subtabs">${ADM.map(t => `<a class="tab ${t[0] === tab ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>` : ''}`;
   if (ST.shell !== shell || !$('#tabbody')) { app.innerHTML = shell + '<div id="tabbody"></div>'; ST.shell = shell; }
   ST.drawn = tab;
   ({info, register, live, results, media, tv, judge, dash, checkin, run: runControl, scores: scoresTab, setup}[tab] || info)();
@@ -128,7 +130,7 @@ const dateStr = c => (c.dates || []).filter(d => d.date).map(d => `${esc(d.label
 
 function info() {
   const c = ST.c;
-  $('#tabbody').innerHTML = `${c.theme === 'rumble' ? '<div class="mrrlogo"><img src="mrr/logo-full.jpg" alt="Mini Rock Rumble"></div>' : ''}<div class="card"><div>${dateStr(c)}</div><div class="sub">${esc(c.location)}</div><p class="rules">${esc(c.about)}</p>
+  $('#tabbody').innerHTML = `${myCard()}${c.theme === 'rumble' ? '<div class="mrrlogo"><img src="mrr/logo-full.jpg" alt="Mini Rock Rumble"></div>' : ''}<div class="card"><div>${dateStr(c)}</div><div class="sub">${esc(c.location)}</div><p class="rules">${esc(c.about)}</p>
    ${c.regOpen ? `<a class="btn pri" href="#/c/${ST.cid}/register">Register</a>` : '<span class="pill w">Registration closed</span>'}</div>
    ${c.generalRules ? `<h2>General rules</h2><div class="card rules">${esc(c.generalRules)}</div>` : ''}
    <h2>Classes</h2>${(c.classes || []).map(k => `<details class="card"><summary>${esc(k.name)} <span class="sub">· $${k.feeAdult} (18+) / $${k.feeYoung} (17 &amp; under)</span></summary><div class="rules">${esc(k.rules || 'No class rules posted.')}</div></details>`).join('') || '<p class="muted">Classes coming soon.</p>'}`;
@@ -295,13 +297,53 @@ async function judgeEdit(cid, fn) { const j = JSON.parse(JSON.stringify(ST.live?
 // ---------- live (public) ----------
 function live() {
   const c = ST.c, {q} = queueNow(), cls = id => (c.classes.find(k => k.id === id) || {}).name || '';
-  $('#tabbody').innerHTML = `<p class="sub">Updates automatically. Use <a href="#/c/${ST.cid}/live" data-a="bigscreen">big screen mode</a> on a TV.</p>` + c.courses.map(co => { const o = q.courses[co.id];
+  $('#tabbody').innerHTML = myCard() + `<p class="sub">Updates automatically. Use <a href="#/c/${ST.cid}/live" data-a="bigscreen">big screen mode</a> on a TV.</p>` + c.courses.map(co => { const o = q.courses[co.id];
     return `<div class="course"><h3>${esc(co.name)}</h3><div class="sub">Running now</div><div class="now">${o.running ? esc(o.running.display) : '—'}</div><div class="sub">${o.running ? esc(cls(o.running.classId)) : ''}</div>
     ${o.called ? `<div class="sub" style="margin-top:8px">At the line</div><div class="now" style="font-size:20px">${esc(o.called.display)}</div>` : ''}
     <div class="sub" style="margin-top:8px">On deck</div>${o.onDeck.map(r => `<div class="deck"><b>${esc(r.display)}</b> <span class="sub">${esc(cls(r.classId))}</span></div>`).join('') || '<div class="muted">—</div>'}</div>`; }).join('')
     + '<h2>Leaderboard</h2>' + boardHTML();
 }
 function results() { $('#tabbody').innerHTML = `<div class="row exrow"><span class="sub grow">Lowest score wins. Ties are broken by the faster time.</span>${ST.scores.some(s => s.status === 'final') ? '<button class="btn sm" data-a="excopy">Copy as text</button><button class="btn sm" data-a="excsv">Download CSV</button>' : ''}</div>` + boardHTML(); }
+// ---------- my runs (signed-in racer) ----------
+const ord = n => { const x = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (x[(v - 20) % 10] || x[v] || x[0]); };
+function myRuns() {
+  if (!user || !ST.c) return [];
+  const c = ST.c, {q, runs} = queueNow(), mine = runs.filter(r => r.uid === user.uid);
+  const course = id => (c.courses || []).find(x => x.id === id)?.name || 'the course', cls = id => (c.classes || []).find(k => k.id === id)?.name || '';
+  return mine.map(r => {
+    const o = q.courses[r.courseId] || {onDeck: [], line: []}, deck = o.onDeck.findIndex(x => x.id === r.id), pos = (o.line || []).findIndex(x => x.id === r.id);
+    let lvl = 0, text;
+    if (r.state === 'running') { lvl = 4; text = `Running now on ${course(r.courseId)}. Good luck!`; }
+    else if (r.state === 'called') { lvl = 3; text = `You\u2019re up! Go to ${course(r.courseId)} now.`; }
+    else if (deck >= 0) { lvl = 2; text = deck === 0 ? `On deck: you\u2019re next on ${course(r.courseId)}. Head to the start.` : `On deck on ${course(r.courseId)} (${deck + 1} away). Get your rig ready.`; }
+    else if (r.state === 'done') { const sc = ST.scores.find(s => s.id === r.id && s.status === 'final'), rk = sc && rankClass(ST.scores.filter(s => s.classId === r.classId)).find(x => x.id === r.id);
+      text = sc ? `Done: ${sc.total} pts, ${fmtTime(sc.timeMs)}${rk ? ` \u00b7 ${ord(rk.rank)} place so far` : ''}` : 'Done. Waiting for the score.'; }
+    else if (!r.present) text = 'Check in at the front table first.';
+    else if (c.requireTech && !r.tech) text = 'Get your tech inspection done to join the line.';
+    else if (pos >= 0) { lvl = 1; text = `In line on ${course(r.courseId)}: ${pos + 1}${pos ? ` (${pos} ahead of you)` : ''}.`; }
+    else text = 'Waiting to be placed in line.';
+    return {r, lvl, text, cls: cls(r.classId), driver: r.k > 0 ? `Driver ${r.k + 1}` : ''};
+  });
+}
+function myCard() {
+  const m = myRuns(); if (!m.length) return '';
+  return `<div class="card mine ${m.some(x => x.lvl >= 2) ? 'hot' : ''}"><h3>Your runs</h3>${m.map(x => `<div class="mrow lv${x.lvl}"><b>${esc(x.cls)}${x.driver ? ` <span class="sub">${x.driver}</span>` : ''}</b><span>${esc(x.text)}</span></div>`).join('')}
+  ${'Notification' in window || navigator.vibrate ? '<p class="sub">Keep this page open: your phone will beep when you\u2019re on deck.</p>' : ''}</div>`;
+}
+function myAlerts() {
+  if (!user || !ST.c || !ST.loaded?.runs) return;
+  const now = {}; myRuns().forEach(x => { now[x.r.id] = x; });
+  if (ST.myPrev) Object.values(now).forEach(x => {
+    const was = ST.myPrev[x.r.id] || 0;
+    if (x.lvl > was && x.lvl >= 2 && x.lvl <= 3) {
+      if (x.lvl === 3) dingDong(); else onDeckChime();
+      try { navigator.vibrate?.(x.lvl === 3 ? [300, 120, 300, 120, 300] : [200, 100, 200]); } catch (e) {}
+      toast(`${x.cls}: ${x.text}`, null, 12000);
+    }
+  });
+  ST.myPrev = Object.fromEntries(Object.values(now).map(x => [x.r.id, x.lvl]));
+}
+
 // ---------- contest-day dashboard (admin) ----------
 function dash() {
   const c = ST.c, {q, runs} = queueNow(), es = ST.entries;

@@ -189,3 +189,14 @@ a.dtile:hover{border-color:var(--acc)}.dtile b{font:800 30px/1 var(--head)}.dtil
 .dcls .bar{height:8px;border-radius:6px;background:var(--line);overflow:hidden;margin-top:8px;opacity:.9}.dcls .bar i{display:block;height:100%;background:var(--acc)}
 @media(max-width:480px){.drow{grid-template-columns:1fr;gap:2px}}
 .toast{width:max-content}
+
+/* Manage sub-tabs */
+.subtabs{margin-top:-4px;padding:6px;border-radius:12px;background:color-mix(in srgb,var(--line) 25%,transparent)}
+.subtabs .tab{font-size:14px;padding:7px 12px}
+.tab.mg{font-weight:800}
+/* your runs */
+.mine h3{margin:0 0 6px}.mine .mrow{display:flex;flex-direction:column;gap:2px;padding:8px 0;border-top:1px dashed var(--line)}
+.mine .mrow:first-of-type{border-top:0}.mine .lv2 span,.mine .lv3 span{font-weight:800;color:var(--ok)}.mine .lv3 span{font-size:18px}
+.mine.hot{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc);animation:minepulse 1.6s ease-in-out 3}
+@keyframes minepulse{50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--acc) 40%,transparent)}}
+.tabs{flex-wrap:wrap;overflow:visible}.subtabs{margin-bottom:10px}

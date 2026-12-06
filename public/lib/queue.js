@@ -13,7 +13,7 @@ export function deriveQueue({runs, courses, judges = {}, volunteers = [], deckSi
   courses.forEach(c => out[c.id] = {
     running: runs.find(r => r.courseId === c.id && r.state === 'running') || null,
     called: runs.find(r => r.courseId === c.id && r.state === 'called') || null,
-    onDeck: [], waitingCount: cand[c.id].length
+    onDeck: [], waitingCount: cand[c.id].length, line: cand[c.id]
   });
   const claimed = new Set(busy);
   for (let pos = 0; pos < deckSize; pos++) {
