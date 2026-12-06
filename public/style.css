@@ -78,3 +78,4 @@ body.tv .course,body.tv .card{background:#2d3027;border-color:#3f4336;color:var(
 @media(max-width:520px){#who .muted{display:none}}
 body.tv .sub,body.tv .muted{color:#bdb59f}
 .note.out{background:#9b2c1c;color:#fff;font-size:15px;text-align:center}.pill.out{background:#9b2c1c;color:#fff}
+.sndpanel{position:fixed;top:54px;right:10px;z-index:30;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:0 10px 28px rgba(0,0,0,.3);width:min(300px,92vw)}.sndpanel[hidden]{display:none}

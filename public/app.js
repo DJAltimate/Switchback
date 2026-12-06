@@ -18,7 +18,8 @@ async function main() {
   addEventListener('hashchange', route);
 }
 function who() {
-  $('#who').innerHTML = user ? `<span class="muted">${esc(user.email)}${user.admin ? ' · admin' : ''}</span> <button class="btn sm" data-a="out">Sign out</button>` : `<a class="btn sm" href="#/signin">Sign in</a>`;
+  const snd = '<button class="btn sm" data-a="sndpanel">♪ Sound</button> ';
+  $('#who').innerHTML = snd + (user ? `<span class="muted">${esc(user.email)}${user.admin ? ' · admin' : ''}</span> <button class="btn sm" data-a="out">Sign out</button>` : `<a class="btn sm" href="#/signin">Sign in</a>`);
 }
 let lastHash = '';
 function route() {
@@ -57,13 +58,13 @@ function signInPage(msg = '') {
 
 // ---------- contest page ----------
 function contestPage(cid, tab) {
-  clearSubs(); ST = {cid, runs: [], entries: [], scores: [], live: null, c: null};
+  clearSubs(); ST = {cid, runs: [], entries: [], scores: [], live: null, c: null, loaded: {}};
   unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } draw(tab); }));
-  unsubs.push(db.watch(`contests/${cid}/runs`, r => { ST.runs = r; draw(tab); }));
+  unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; resultSounds(tab); draw(tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(tab); }));
-  unsubs.push(db.watch(`contests/${cid}/scores`, r => { ST.scores = r; draw(tab); }));
+  unsubs.push(db.watch(`contests/${cid}/scores`, r => { ST.scores = r; ST.loaded.scores = true; resultSounds(tab); draw(tab); }));
   if (user && !user.admin) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { ST.judgeDoc = j; draw(tab); }));
-  if (user?.admin) unsubs.push(db.watch(`contests/${cid}/entries`, e => { ST.entries = e; draw(tab); }));
+  if (user?.admin) unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; ST.entries = e; draw(tab); }));
   else if (user) unsubs.push(db.watch(`contests/${cid}/entries/${user.uid}`, e => { ST.mine = e; draw(tab); }));
 }
 let drawLock = false;
@@ -192,7 +193,7 @@ const ck = (eid, sid, f, l, on, dis) => `<label class="ck"><input type="checkbox
 const entryById = id => ST.entries.find(e => e.id === id);
 const slotById = (e, sid) => slotsFor(e).find(s => s.id === sid);
 async function setPresent(e) {
-  const on = !e.present; await db.set(`contests/${ST.cid}/entries/${e.id}`, {present: on});
+  const on = !e.present; presentTick(); await db.set(`contests/${ST.cid}/entries/${e.id}`, {present: on});
   const ee = {...e, present: on};
   for (const s of slotsFor(ee)) await db.set(`contests/${ST.cid}/runs/${s.id}`, s.run.uid ? {present: on} : {...baseRun(ee, s), present: on});
 }
@@ -221,6 +222,9 @@ function queueNow() {
 function runControl() {
   const c = ST.c, {q, vols} = queueNow(), nm = uid => (ST.entries.find(e => e.id === uid) || {}).name || uid, cls = id => (c.classes.find(k => k.id === id) || {}).name || '';
   const judges = ST.live?.judges || {};
+  const deckKey = (c.courses || []).map(co => q.courses[co.id].onDeck[0]?.id || '').join('|'), alertKey = q.alerts.map(a => a.courseId + a.uid).sort().join('|');
+  if (ST.rcInit) { if (deckKey !== ST.prevDeck && deckKey.replace(/\|/g, '')) onDeckChime(); if (alertKey && alertKey !== ST.prevAlert) reliefAlert(); }
+  ST.rcInit = true; ST.prevDeck = deckKey; ST.prevAlert = alertKey;
   $('#tabbody').innerHTML = (q.alerts.length ? q.alerts.map(a => `<div class="note"><b>${esc(nm(a.uid))}</b> is judging ${esc(c.courses.find(x => x.id === a.courseId).name)} but is ${a.reason}. Relieve them. Suggested: ${q.replacements.slice(0, 3).map(v => `<button class="btn sm" data-a="swap" data-c="${a.courseId}" data-u="${a.uid}" data-n="${v.uid}">${esc(v.name)}</button>`).join(' ') || 'no free volunteer present'} <button class="btn sm warn" data-a="relieve" data-c="${a.courseId}" data-u="${a.uid}">Just remove</button></div>`).join('') : '')
   + c.courses.map(co => { const o = q.courses[co.id];
     return `<div class="course"><h3>${esc(co.name)}</h3>
@@ -267,7 +271,7 @@ function tv() {
   const c = ST.c, {q} = queueNow(), cls = id => (c.classes.find(k => k.id === id) || {}).name || '', cl = c.classes || [];
   const k = cl.length ? cl[tvi % cl.length] : null, rows = k ? rankClass(ST.scores.filter(s => s.classId === k.id)) : [];
   if (!tvt) tvt = setInterval(() => { tvi++; if (ST.drawn === 'tv') tv(); }, 9000);
-  $('#tabbody').innerHTML = `<div class="tv"><div class="tvhead"><div class="t">${esc(c.name)}</div><div><button class="btn sm" data-a="fs">Full screen</button> <a class="btn sm" href="#/c/${ST.cid}/live">Exit</a></div></div>
+  $('#tabbody').innerHTML = `<div class="tv"><div class="tvhead"><div class="t">${esc(c.name)}</div><div>${actx && actx.state === 'running' ? '' : '<span class="sub">Tap anywhere once to enable sound</span> '}<button class="btn sm" data-a="fs">Full screen</button> <a class="btn sm" href="#/c/${ST.cid}/live">Exit</a></div></div>
   <div class="tvgrid"><div>${(c.courses || []).map(co => { const o = q.courses[co.id] || {onDeck: []};
     return `<div class="course"><h3>${esc(co.name)}</h3><div class="sub">Running now</div><div class="now">${o.running ? esc(o.running.display) : '—'}</div><div class="tvname">${o.running ? esc(cls(o.running.classId)) : ''}</div>
     ${o.called ? `<div class="sub" style="margin-top:8px">At the line</div><div class="tvname"><b>${esc(o.called.display)}</b></div>` : ''}
@@ -315,7 +319,7 @@ function judge() {
   const courses = c.courses || [];
   if (!courses.find(x => x.id === J.courseId)) J.courseId = courses[0]?.id;
   const {q} = queueNow(), o = q.courses[J.courseId] || {onDeck: []}, run = o.running || o.called, cls = id => (c.classes.find(k => k.id === id) || {}).name || '';
-  const head = `<div class="tabs">${courses.map(co => `<button class="tab ${co.id === J.courseId ? 'on' : ''}" data-a="jc" data-c="${co.id}">${esc(co.name)}</button>`).join('')}<button class="tab" data-a="mute" style="margin-left:auto">Sound: ${muted() ? 'off' : 'on'}</button></div>`;
+  const head = `<div class="tabs">${courses.map(co => `<button class="tab ${co.id === J.courseId ? 'on' : ''}" data-a="jc" data-c="${co.id}">${esc(co.name)}</button>`).join('')}</div>`;
   if (!run) {
     const nx = o.onDeck[0];
     body.innerHTML = head + `<div class="course"><div class="muted">No one is at the line.</div>${nx ? `<p>Next up: <b>${esc(nx.display)}</b> <span class="sub">${esc(cls(nx.classId))}</span></p><button class="btn pri big" data-a="st" data-r="${nx.id}" data-v="called">Call ${esc(nx.display)}</button>` : '<p class="muted">Nobody is ready. Check-in and tech must be done first.</p>'}</div>`; return;
@@ -341,25 +345,76 @@ function judge() {
   <p><button class="btn pri big" data-a="jfinish">Finish run</button> <button class="btn warn" data-a="jvoid" data-r="${run.id}">Void / restart</button></p></div>`;
   const tick = () => {
     const el = Date.now() - run.startedAt, rem = limit - el, s = Math.max(0, Math.ceil(rem / 1000)), tm = $('#tm'); if (!tm) return;
+    if (J.lastS !== s) { J.lastS = s; if (rem > 0 && (s === 30 || s === 10)) doubleBeep(); else if (rem > 0 && s < 10 && s > 0) warnTick(); else if (rem <= 0 && !J.buzzed) { J.buzzed = true; buzzerEnd(); } }
     tm.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; tm.style.color = rem < 15000 ? 'var(--warn)' : '';
     if (rem <= 0 && !J.timedOut) { J.timedOut = true; $('#tot').textContent = tot().total; liveSave(run); }
   };
   tick(); tmr = setInterval(tick, 250);
 }
 
-// ---------- sounds, countdown, point out ----------
-const muted = () => { try { return localStorage.getItem('sb_mute') === '1'; } catch (e) { return false; } };
+// ---------- sounds ----------
+const SK = 'sb_sound', sset = {master: true, vol: 0.8, judging: true, queue: true, checkin: true, results: true};
+try { Object.assign(sset, JSON.parse(localStorage.getItem(SK) || '{}')); } catch (e) {}
+const saveSnd = () => { try { localStorage.setItem(SK, JSON.stringify(sset)); } catch (e) {} };
 function audio() { try { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; if (!actx) actx = new AC(); if (actx.state === 'suspended') actx.resume(); return actx; } catch (e) { return null; } }
-function tone(freq, dur, vol, type = 'sine', slide = 0) {
-  if (muted()) return; const a = audio(); if (!a) return;
-  const o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
-  o.type = type; o.frequency.setValueAtTime(freq, t); if (slide) o.frequency.exponentialRampToValueAtTime(freq * slide, t + dur);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+// notes: [freq, startSec, durSec, volume, waveType, slideRatio]
+function play(cat, notes) {
+  if (!sset.master || !sset[cat]) return; const a = audio(); if (!a) return; const t0 = a.currentTime;
+  notes.forEach(([f, t, d, v, type, slide]) => {
+    const o = a.createOscillator(), g = a.createGain(), st = t0 + t;
+    o.type = type || 'sine'; o.frequency.setValueAtTime(f, st); if (slide) o.frequency.exponentialRampToValueAtTime(f * slide, st + d);
+    const vol = (v || 0.25) * sset.vol; g.gain.setValueAtTime(vol, st); g.gain.exponentialRampToValueAtTime(0.0001, st + d);
+    o.connect(g); g.connect(a.destination); o.start(st); o.stop(st + d + 0.02);
+  });
 }
-const beepLow = () => tone(440, 0.16, 0.3), beepHigh = () => tone(880, 0.9, 0.3);
-function clink(low) { const f = low ? 1500 : 2100; tone(f, 0.09, 0.22, 'triangle'); tone(f * 1.5, 0.07, 0.12, 'sine'); }
-const buzz = () => { tone(180, 0.7, 0.3, 'sawtooth', 0.6); tone(120, 0.7, 0.2, 'square', 0.6); };
+const PENTA = [1760, 1976, 2349, 2637, 3136];
+const beepLow = () => play('judging', [[440, 0, 0.16, 0.3]]);
+const beepHigh = () => play('judging', [[880, 0, 0.9, 0.36]]);
+const clink = (i, low) => { const f = PENTA[(i < 0 ? 0 : i) % PENTA.length] * (low ? 0.72 : 1); play('judging', [[f, 0, 0.09, 0.22, 'triangle'], [f * 1.5, 0, 0.07, 0.12]]); };
+const warnTick = () => play('judging', [[1000, 0, 0.05, 0.16, 'triangle']]);
+const doubleBeep = () => play('judging', [[880, 0, 0.1, 0.28], [880, 0.16, 0.1, 0.28]]);
+const buzzerEnd = () => play('judging', [[220, 0, 1.3, 0.35, 'sawtooth'], [110, 0, 1.3, 0.25, 'square']]);
+const pointOutSnd = () => play('judging', [[180, 0, 0.5, 0.3, 'sawtooth', 0.6], [392, 0.55, 0.25, 0.28, 'triangle', 0.9], [330, 0.85, 0.25, 0.28, 'triangle', 0.9], [262, 1.15, 0.55, 0.28, 'triangle', 0.8]]);
+const submitChime = () => play('judging', [[784, 0, 0.18, 0.25], [1047, 0.12, 0.35, 0.25]]);
+const undoBloop = () => play('judging', [[500, 0, 0.16, 0.25, 'sine', 0.6]]);
+const dingDong = () => play('queue', [[784, 0, 0.4, 0.3], [587, 0.4, 0.7, 0.3]]);
+const onDeckChime = () => play('queue', [[660, 0, 0.3, 0.12]]);
+const thunk = () => play('queue', [[110, 0, 0.28, 0.4, 'sine', 0.5]]);
+const reliefAlert = () => play('queue', [[988, 0, 0.12, 0.3, 'square'], [988, 0.2, 0.12, 0.3, 'square'], [988, 0.4, 0.12, 0.3, 'square']]);
+const checkTick = () => play('checkin', [[1500, 0, 0.035, 0.14, 'triangle']]);
+const presentTick = () => play('checkin', [[1900, 0, 0.04, 0.14, 'triangle'], [2400, 0.05, 0.04, 0.1, 'triangle']]);
+const popNew = () => play('checkin', [[600, 0, 0.14, 0.2, 'sine', 1.7]]);
+const leaderFanfare = () => play('results', [[523, 0, 0.12, 0.28, 'square'], [659, 0.12, 0.12, 0.28, 'square'], [784, 0.24, 0.12, 0.28, 'square'], [1047, 0.36, 0.45, 0.28, 'square']]);
+const classSting = () => play('results', [[392, 0, 0.16, 0.3, 'triangle'], [523, 0.16, 0.16, 0.3, 'triangle'], [659, 0.32, 0.16, 0.3, 'triangle'], [784, 0.48, 0.16, 0.3, 'triangle'], [1047, 0.64, 0.8, 0.3, 'triangle']]);
+document.addEventListener('pointerdown', () => audio());
+function sndPanel() {
+  const p = $('#snd'), cats = [['judging', 'Judging'], ['queue', 'Queue and run control'], ['checkin', 'Check-in and admin'], ['results', 'TV and results']];
+  p.innerHTML = `<label class="f" style="margin-top:0"><input type="checkbox" data-sn="master" ${sset.master ? 'checked' : ''}> Sound on</label>
+  <label class="f">Volume</label><input type="range" min="0" max="1" step="0.05" data-sn="vol" value="${sset.vol}" style="width:100%">
+  <div style="margin-top:8px">${cats.map(([k, l]) => `<label style="display:block;margin:6px 0"><input type="checkbox" data-sn="${k}" ${sset[k] ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+  <div class="row" style="margin-top:8px"><button class="btn sm" data-a="sndtest">Test sounds</button><button class="btn sm" data-a="sndpanel">Close</button></div>`;
+  p.hidden = !p.hidden;
+}
+function runSounds(prev, now, tab) {
+  now.forEach(r => { const p = prev[r.id]; if (!p) return;
+    if (r.state === 'called' && p.state !== 'called' && ['judge', 'tv', 'run', 'live'].includes(tab)) dingDong();
+    if ((r.skips || 0) > (p.skips || 0) && ['run', 'tv', 'judge'].includes(tab)) thunk(); });
+}
+function resultSounds(tab) {
+  if (!(ST.loaded?.runs && ST.loaded?.scores) || !ST.c) return;
+  const leaders = {}, done = {};
+  (ST.c.classes || []).forEach(k => { const rows = rankClass(ST.scores.filter(s => s.classId === k.id)); leaders[k.id] = rows[0]?.id || '';
+    const rs = ST.runs.filter(r => r.classId === k.id); done[k.id] = rs.length > 0 && rows.length > 0 && rs.every(r => r.state === 'done'); });
+  if (ST.prevLeaders && ['tv', 'results', 'live'].includes(tab)) {
+    let fin = false, lead = false;
+    for (const k in leaders) { if (leaders[k] && leaders[k] !== ST.prevLeaders[k]) lead = true; if (done[k] && !ST.prevDone[k]) fin = true; }
+    ST.pFin = ST.pFin || fin; ST.pLead = ST.pLead || lead;
+    if (ST.pFin || ST.pLead) { clearTimeout(ST.rsT); ST.rsT = setTimeout(() => { if (ST.pFin) classSting(); else if (ST.pLead) leaderFanfare(); ST.pFin = ST.pLead = false; }, 800); }
+  }
+  ST.prevLeaders = leaders; ST.prevDone = done;
+}
+
+// ---------- countdown, point out ----------
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function startCountdown(rid) {
   if (J.counting) return; audio(); J.counting = true; J.cancel = false;
@@ -378,7 +433,7 @@ function checkPointOut() {
   const t = calcTotal({buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, timePenalty: c.timePenalty}); if (t.total < thr) return false;
   const r = curRun(); if (!r) return false;
   J.timeMs = Math.min(Date.now() - r.startedAt, (c.timeLimitSec || 180) * 1000); J.finishing = true; J.pointOut = true;
-  buzz(); liveSave(r); judge(); return true;
+  pointOutSnd(); liveSave(r); judge(); return true;
 }
 function scoreDoc(run, status) {
   const c = ST.c, t = calcTotal({buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, timePenalty: c.timePenalty});
@@ -425,6 +480,7 @@ async function saveScore() {
 // ---------- events ----------
 document.addEventListener('input', e => {
   const t = e.target;
+  if (t.dataset.sn) { sset[t.dataset.sn] = t.type === 'range' ? Number(t.value) : t.checked; saveSnd(); return; }
   if (t.id === 'q') { ST.q = t.value; if (ST.drawn === 'checkin') { checkin(); const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); } return; }
   if (t.dataset.p && D) { let v = t.type === 'checkbox' ? t.checked : (t.dataset.n || t.type === 'number' ? Number(t.value) : t.value); put(D, t.dataset.p, v); }
   if (t.closest('#rf')) { if (t.name === 'first' || t.name === 'last') reg[t.name] = t.value; else if (t.dataset.cls) reg.counts[t.dataset.cls] = Number(t.value); else if (t.type === 'checkbox') reg[t.name] = t.checked; else if (t.name) reg[t.name] = t.value; }
@@ -434,7 +490,7 @@ document.addEventListener('change', e => {
   if (t.closest('#rf')) { if (t.name === 'young' || t.dataset.cls) { if (t.name === 'young') reg.young = Number(t.value); register(); } }
   if (t.dataset.a === 'jto') { J.timedOut = t.checked; judge(); }
   if (t.dataset.a === 'addj') { if (t.value) judgeEdit(0, j => (j[t.dataset.c] = [...(j[t.dataset.c] || []), t.value])); }
-  if (t.dataset.a === 'ck') { const en = entryById(t.dataset.id), s = slotById(en, t.dataset.s); patchRun(en, s, {[t.dataset.f]: t.checked}); }
+  if (t.dataset.a === 'ck') { const en = entryById(t.dataset.id), s = slotById(en, t.dataset.s); patchRun(en, s, {[t.dataset.f]: t.checked}); checkTick(); }
   if (t.dataset.p && D && t.tagName === 'SELECT') put(D, t.dataset.p, t.value);
 });
 document.addEventListener('submit', e => { if (e.target.id === 'rf') { e.preventDefault(); submitReg(e.target); } });
@@ -461,12 +517,13 @@ document.addEventListener('click', async e => {
   else if (a === 'jc') { J = {courseId: t.dataset.c}; judge(); }
   else if (a === 'jstart') startCountdown(t.dataset.r);
   else if (a === 'cdcancel') J.cancel = true;
-  else if (a === 'mute') { try { localStorage.setItem('sb_mute', muted() ? '0' : '1'); } catch (x) {} audio(); clink(); judge(); }
-  else if (a === 'jundo') { const b = (J.last || []).pop(); if (b) J.counts[b] = Math.max(0, (J.counts[b] || 0) - 1); J.pointOut = false; J.finishing = false; const r = curRun(); if (r) liveSave(r); judge(); }
-  else if (a === 'jp' || a === 'jm') { const b = t.dataset.b, n = Math.max(0, (J.counts[b] || 0) + (a === 'jp' ? 1 : -1)); J.last = J.last || []; if (a === 'jp') J.last.push(b); else { const ix = J.last.lastIndexOf(b); if (ix >= 0) J.last.splice(ix, 1); } clink(a === 'jm'); J.counts[b] = n; $('#n_' + b).textContent = n; const r = curRun(), c = ST.c; $('#tot').textContent = calcTotal({buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, timePenalty: c.timePenalty}).total; if (r) liveSave(r); if (a === 'jp') checkPointOut(); }
+  else if (a === 'sndpanel') sndPanel();
+  else if (a === 'sndtest') { dingDong(); setTimeout(() => clink(0), 1100); setTimeout(submitChime, 1400); }
+  else if (a === 'jundo') { const b = (J.last || []).pop(); if (b) J.counts[b] = Math.max(0, (J.counts[b] || 0) - 1); J.pointOut = false; J.finishing = false; undoBloop(); const r = curRun(); if (r) liveSave(r); judge(); }
+  else if (a === 'jp' || a === 'jm') { const b = t.dataset.b, n = Math.max(0, (J.counts[b] || 0) + (a === 'jp' ? 1 : -1)); J.last = J.last || []; if (a === 'jp') J.last.push(b); else { const ix = J.last.lastIndexOf(b); if (ix >= 0) J.last.splice(ix, 1); } clink((ST.c.scoreButtons || []).findIndex(x => x.id === b), a === 'jm'); J.counts[b] = n; $('#n_' + b).textContent = n; const r = curRun(), c = ST.c; $('#tot').textContent = calcTotal({buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, timePenalty: c.timePenalty}).total; if (r) liveSave(r); if (a === 'jp') checkPointOut(); }
   else if (a === 'jfinish') { const r = curRun(); J.timeMs = Math.min(Date.now() - r.startedAt, (ST.c.timeLimitSec || 180) * 1000); J.finishing = true; judge(); }
   else if (a === 'jback') { J.finishing = false; judge(); }
-  else if (a === 'jsubmit') { const r = curRun(); clearTimeout(wt); await db.set(`contests/${ST.cid}/scores/${r.id}`, scoreDoc(r, 'final')); await db.set(`contests/${ST.cid}/runs/${r.id}`, {state: 'done', finishedAt: Date.now()}); J = {courseId: J.courseId}; judge(); }
+  else if (a === 'jsubmit') { const r = curRun(); clearTimeout(wt); await db.set(`contests/${ST.cid}/scores/${r.id}`, scoreDoc(r, 'final')); await db.set(`contests/${ST.cid}/runs/${r.id}`, {state: 'done', finishedAt: Date.now()}); submitChime(); J = {courseId: J.courseId}; judge(); }
   else if (a === 'jvoid') { if (confirm('Void this run and put the contestant back at the line? Their score so far is discarded.')) { await db.del(`contests/${ST.cid}/scores/${t.dataset.r}`).catch(() => {}); await db.set(`contests/${ST.cid}/runs/${t.dataset.r}`, {state: 'called', startedAt: null}); J = {courseId: J.courseId}; } }
   else if (a === 'editscore') { ST.editing = {runId: t.dataset.r}; scoresTab(); }
   else if (a === 'cancelscore') { ST.editing = null; scoresTab(); }

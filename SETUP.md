@@ -48,5 +48,6 @@ This repo deploys as a Cloudflare Worker with static assets (see `wrangler.jsonc
   The PIN is checked by the database rules, not by the page. Use 6 digits and change it per event; rotate it in Setup and delete a judge under Firestore > contests > judges if needed.
 - Starting a run plays a 3-2-1-GO countdown with beeps; each +/- tap makes a short clink. Judges can switch sound off on their screen.
 - **Point OUT:** set a point limit in Setup (0 = off). When a run reaches it, the timer stops, a buzzer sounds, and the judge confirms the score (or undoes the last tap if it was a mistake). Results show an OUT badge.
+- **Sounds** (♪ Sound button in the header): master switch, volume, and separate switches for Judging, Queue, Check-in and TV/results. Browsers only allow sound after one tap on the page, so tap the TV screen once.
 - Admin can fix any score under the Scores tab (edits keep a history of earlier totals).
 - Tests: `node test/queue.test.mjs`, `node test/email.test.mjs` and `node test/scoring.test.mjs`.
