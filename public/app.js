@@ -357,7 +357,7 @@ function tone(freq, dur, vol, type = 'sine', slide = 0) {
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
 }
-const beepLow = () => tone(440, 0.16, 0.3), beepHigh = () => tone(880, 0.32, 0.3);
+const beepLow = () => tone(440, 0.16, 0.3), beepHigh = () => tone(880, 0.9, 0.3);
 function clink(low) { const f = low ? 1500 : 2100; tone(f, 0.09, 0.22, 'triangle'); tone(f * 1.5, 0.07, 0.12, 'sine'); }
 const buzz = () => { tone(180, 0.7, 0.3, 'sawtooth', 0.6); tone(120, 0.7, 0.2, 'square', 0.6); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
