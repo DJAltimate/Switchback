@@ -1,7 +1,7 @@
 # RC Crawl Events: setup guide (about 45 minutes, all free tiers)
 
-The app works right now in DEMO MODE with no accounts: open index.html through any web server
-(for example `python3 -m http.server`) and click around. Follow these steps to make it real.
+The app works right now in DEMO MODE with no accounts: open public/index.html through any web server
+(for example `cd public && python3 -m http.server`) and click around. Follow these steps to make it real.
 
 ## 1. Firebase (database + login)
 1. Go to console.firebase.google.com > Add project (turn Google Analytics off).
@@ -18,15 +18,18 @@ The app works right now in DEMO MODE with no accounts: open index.html through a
 2. To send from your own domain, add the domain in Resend and add the DNS records it shows (Cloudflare DNS makes this easy).
    Without a domain, Resend can only send to your own email address, so do this before real registration.
 
-## 3. Cloudflare Pages (hosting + the email function)
-1. Put this folder in a GitHub repo (or use Wrangler direct upload).
-2. dash.cloudflare.com > Workers & Pages > Create > Pages > connect the repo. Build command: none. Output directory: `/`.
-3. Settings > Environment variables (Production), add:
-   - `FIREBASE_API_KEY` (same apiKey as config.js)
-   - `FIREBASE_PROJECT_ID`
-   - `RESEND_API_KEY`
-   - `MAIL_FROM` (for example `Mini Rock Rumble <events@yourdomain.com>`)
-4. Redeploy. Add the new `*.pages.dev` domain (or your own) to Firebase Authorized domains.
+## 3. Cloudflare (hosting + the email function)
+This repo deploys as a Cloudflare Worker with static assets (see `wrangler.jsonc`). Static files live in `public/`, the email code in `src/`.
+1. dash.cloudflare.com > Workers & Pages > Create > **Import a repository** > pick this repo.
+2. Leave the build command empty. Deploy command: `npx wrangler deploy`.
+3. The Worker name in the dashboard must match `"name"` in `wrangler.jsonc` (default `switchback`). Edit the file if yours differs.
+4. After the first deploy: the Worker > Settings > **Variables and Secrets**. Add:
+   - `FIREBASE_API_KEY` (same apiKey as config.js) as plain text
+   - `FIREBASE_PROJECT_ID` as plain text
+   - `RESEND_API_KEY` as a **Secret**
+   - `MAIL_FROM` (for example `Mini Rock Rumble <events@yourdomain.com>`) as plain text
+5. Add your `*.workers.dev` address (or custom domain) to Firebase > Authentication > Settings > Authorized domains.
+6. Edit `public/config.js` with your Firebase keys (you can do this on GitHub); Cloudflare redeploys automatically.
 
 ## 4. First run
 1. Sign in with your admin account > **+ New contest** > Setup tab: fill in dates, courses, classes, rules, playlist link > check Published and Registration open > Save.

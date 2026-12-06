@@ -1,4 +1,4 @@
-import {calcTotal, rankClass, fmtTime} from '../lib/scoring.js';
+import {calcTotal, rankClass, fmtTime} from '../public/lib/scoring.js';
 import assert from 'node:assert/strict';
 const buttons = [{id:'t', pts:1}, {id:'m', pts:5}];
 assert.deepEqual(calcTotal({buttons, counts:{t:3, m:1}}), {base:8, penalty:0, total:8});

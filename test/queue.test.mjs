@@ -1,4 +1,4 @@
-import {deriveQueue, applyFree} from '../lib/queue.js';
+import {deriveQueue, applyFree} from '../public/lib/queue.js';
 import assert from 'node:assert/strict';
 const courses = [{id:'c1'}, {id:'c2'}];
 const R = (id, uid, courseId, seq, o = {}) => ({id, uid, classId: courseId, courseId, state: 'waiting', present: true, tech: true, seq, display: uid, ...o});

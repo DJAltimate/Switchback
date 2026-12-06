@@ -1,6 +1,6 @@
-// Cloudflare Pages Function: POST /api/confirm
+// POST /api/confirm (called from src/worker.js)
 // Emails the signed-in person a confirmation with the rules for the classes they entered.
-// Env vars (Cloudflare Pages > Settings > Environment variables): FIREBASE_API_KEY, FIREBASE_PROJECT_ID, RESEND_API_KEY, MAIL_FROM
+// Variables and secrets (Cloudflare Worker > Settings > Variables and Secrets): FIREBASE_API_KEY, FIREBASE_PROJECT_ID, RESEND_API_KEY, MAIL_FROM
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function fromFS(v) {
   if (v == null) return null;
