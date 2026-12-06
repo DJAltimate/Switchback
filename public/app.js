@@ -26,7 +26,10 @@ const THEMES = {'': 'Switchback (default)', rumble: 'Mini Rock Rumble'};
 function applyTheme(t) {
   t = THEMES[t] && t ? t : '';
   if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
-  const b = $('#brand'); if (b) b.innerHTML = t === 'rumble' ? '<i class="hexmark"></i><span>MINI ROCK <em>RUMBLE</em></span>' : '<img src="logo.svg" alt="" width="34" height="34"><span>SWITCHBACK</span>';
+  const ic = document.querySelector('link[rel="icon"]'), ap = document.querySelector('link[rel="apple-touch-icon"]');
+  if (ic) { ic.href = t === 'rumble' ? 'mrr/favicon.png' : 'favicon.svg'; ic.type = t === 'rumble' ? 'image/png' : 'image/svg+xml'; }
+  if (ap) ap.href = t === 'rumble' ? 'mrr/icon-192.png' : 'icon-192.png';
+  const b = $('#brand'); if (b) b.innerHTML = t === 'rumble' ? '<img class="jeepmark" src="mrr/jeep-320.png" alt="" height="30"><span class="mrrname">Mini Rock <em>Rumble</em></span>' : '<img src="logo.svg" alt="" width="34" height="34"><span>SWITCHBACK</span>';
 }
 function route() {
   clearSubs(); document.body.classList.remove('tv'); document.documentElement.style.removeProperty('--acc'); applyTheme('');
@@ -101,7 +104,7 @@ const dateStr = c => (c.dates || []).filter(d => d.date).map(d => `${esc(d.label
 
 function info() {
   const c = ST.c;
-  $('#tabbody').innerHTML = `<div class="card"><div>${dateStr(c)}</div><div class="sub">${esc(c.location)}</div><p class="rules">${esc(c.about)}</p>
+  $('#tabbody').innerHTML = `${c.theme === 'rumble' ? '<div class="mrrlogo"><img src="mrr/logo-full.jpg" alt="Mini Rock Rumble"></div>' : ''}<div class="card"><div>${dateStr(c)}</div><div class="sub">${esc(c.location)}</div><p class="rules">${esc(c.about)}</p>
    ${c.regOpen ? `<a class="btn pri" href="#/c/${ST.cid}/register">Register</a>` : '<span class="pill w">Registration closed</span>'}</div>
    ${c.generalRules ? `<h2>General rules</h2><div class="card rules">${esc(c.generalRules)}</div>` : ''}
    <h2>Classes</h2>${(c.classes || []).map(k => `<details class="card"><summary>${esc(k.name)} <span class="sub">· $${k.feeAdult} (18+) / $${k.feeYoung} (17 &amp; under)</span></summary><div class="rules">${esc(k.rules || 'No class rules posted.')}</div></details>`).join('') || '<p class="muted">Classes coming soon.</p>'}`;
@@ -290,7 +293,7 @@ function tv() {
   const board = shown.map(k => { const rows = rankClass(ST.scores.filter(s => s.classId === k.id));
     return `<div class="tvk ${active.has(k.id) ? 'live' : ''}"><div class="tvk-h"><span>${esc(k.name)}</span>${active.has(k.id) ? '<span class="onair">LIVE</span>' : ''}</div>
     ${rows.length ? rows.slice(0, rowsN).map(r => `<div class="tvr"><b class="rk r${Math.min(r.rank, 4)}">${r.rank}</b><span class="nm">${esc(r.display)}${r.pointOut ? ' <i class="out">OUT</i>' : ''}</span><b class="sc">${r.total}</b><span class="tm">${fmtTime(r.timeMs)}</span></div>`).join('') + (rows.length > rowsN ? `<div class="more">+${rows.length - rowsN} more</div>` : '') : '<div class="none">No scores yet</div>'}</div>`; }).join('');
-  $('#tabbody').innerHTML = `<div class="tvroot"><div class="tvhead"><div class="t">${esc(c.name)}</div><div class="prog">Runs done ${done} / ${total}${pages > 1 ? ` · page ${pg + 1}/${pages}` : ''}</div><div>${actx && actx.state === 'running' ? '' : '<span class="sub">Tap anywhere once to enable sound</span> '}<button class="btn sm" data-a="fs">Full screen</button> <a class="btn sm" href="#/c/${ST.cid}/live">Exit</a></div></div>
+  $('#tabbody').innerHTML = `<div class="tvroot"><div class="tvhead"><div class="t">${c.theme === 'rumble' ? '<img class="jeepmark" src="mrr/jeep-320.png" alt="">' : ''}${esc(c.name)}</div><div class="prog">Runs done ${done} / ${total}${pages > 1 ? ` · page ${pg + 1}/${pages}` : ''}</div><div>${actx && actx.state === 'running' ? '' : '<span class="sub">Tap anywhere once to enable sound</span> '}<button class="btn sm" data-a="fs">Full screen</button> <a class="btn sm" href="#/c/${ST.cid}/live">Exit</a></div></div>
   <div class="tvmain"><div class="tvleft">${left}</div><div class="tvboard">${board || '<div class="none">No classes yet</div>'}</div></div></div>`;
   clearInterval(tmr);
   const tick = () => document.querySelectorAll('.tvtimer').forEach(el => { const st = Number(el.dataset.st); if (!st) return; const rem = Number(el.dataset.lim) - (Date.now() - st), sec = Math.max(0, Math.ceil(rem / 1000)); el.textContent = rem <= 0 ? 'TIME' : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; el.style.color = rem < 15000 ? 'var(--acc)' : ''; });

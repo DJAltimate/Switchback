@@ -98,15 +98,31 @@ body.tv main{max-width:none;padding:0;height:100vh}
 .tvk .none,.tvboard>.none{color:#8a8672;margin:auto;font-size:calc(var(--u)*1.5)}.more{color:#a79f8a;font-size:calc(var(--u)*1.2);padding-top:.4vh}
 @media(max-width:900px){.tvmain{grid-template-columns:1fr;overflow:auto}body.tv{overflow:auto}.tvboard{grid-template-columns:1fr 1fr}}
 
-/* Theme: Mini Rock Rumble (warm charcoal + orange, hex mark; matches the Crawlagon builder) */
-:root[data-theme="rumble"]{--bg:#15120f;--card:#1f1b17;--ink:#efe6da;--mut:#a8998a;--line:#3a3129;--acc:#ff7a1a;--acc-ink:#1a0d02;--moss:#7fc77a;--ok:#7fc77a;--warn:#ffb347;--okbg:#22301f;--wbg:#3a2a12;--dark:#0d0b09;--rock:#2a241e;--sand:#efe6da;color-scheme:dark}
-:root[data-theme="rumble"] body{background-image:radial-gradient(ellipse at 20% -10%,#2a1a0e,transparent 60%)}
-:root[data-theme="rumble"] .btn.ok{color:#10200e}
-:root[data-theme="rumble"] .btn.pri{background:linear-gradient(180deg,#ff8a2b,#e8630a);border-color:#ff8a2b;font-weight:700}
-:root[data-theme="rumble"] .brand{letter-spacing:.06em}
-:root[data-theme="rumble"] .brand em{font-style:normal;color:var(--acc)}
-:root[data-theme="rumble"] .hero::after{display:none}
-.hexmark{display:none;width:28px;height:28px;background:linear-gradient(135deg,#ff7a1a,#c2410c);clip-path:polygon(25% 5%,75% 5%,100% 50%,75% 95%,25% 95%,0 50%)}
-:root[data-theme="rumble"] .hexmark{display:inline-block}
-:root[data-theme="rumble"] h3{color:#ffb347}
-@media(max-width:480px){:root[data-theme="rumble"] .brand{font-size:18px;white-space:nowrap}}
+/* Theme: Mini Rock Rumble. CoEx3D PLA palette (Neon Green #44d62c, Chocolate Brown #402000, Desert Tan #c5a977, Black),
+   logo + jeep cutout in /mrr. Display font: Beaufort Pro Heavy (add mrr/fonts/BeaufortPro-Heavy.woff2 to use it; Playfair Display is the fallback). */
+@font-face{font-family:'Beaufort Pro Heavy';src:local('Beaufort Pro Heavy'),local('BeaufortPro-Heavy'),url(mrr/fonts/BeaufortPro-Heavy.woff2) format('woff2');font-weight:800;font-display:swap}
+:root[data-theme="rumble"]{--bg:#0c0804;--card:#1c1107;--ink:#f3e8d0;--mut:#c5a977;--line:#553416;--acc:#44d62c;--acc-ink:#07140a;--moss:#44d62c;--ok:#44d62c;--warn:#c5a977;--okbg:#10260c;--wbg:#2a1a08;--dark:#000;--rock:#402000;--sand:#f3e8d0;--mrr:'Beaufort Pro Heavy','Beaufort Pro','Playfair Display',Georgia,serif;color-scheme:dark}
+:root[data-theme="rumble"] body{background-image:radial-gradient(ellipse at 15% -10%,#402000,transparent 55%)}
+:root[data-theme="rumble"] .btn.ok{color:#07140a}
+:root[data-theme="rumble"] .btn.pri{background:#44d62c;border-color:#44d62c;font-weight:800}
+:root[data-theme="rumble"] .stripe{background:repeating-linear-gradient(135deg,#44d62c 0 12px,#402000 12px 24px)}
+:root[data-theme="rumble"] .mrrname,:root[data-theme="rumble"] .hero h1,:root[data-theme="rumble"] .tvhead .t{font-family:var(--mrr);font-weight:900;font-style:italic;text-transform:none;letter-spacing:0}
+:root[data-theme="rumble"] .brand{letter-spacing:0;font-size:24px;gap:8px}
+:root[data-theme="rumble"] .brand em{font-style:italic;color:var(--acc)}
+:root[data-theme="rumble"] .hero{background:linear-gradient(135deg,#000,#402000)}
+:root[data-theme="rumble"] .hero::after{display:block;background:url(mrr/jeep-320.png) no-repeat center/contain;opacity:.22;width:230px;height:150px;right:-10px;bottom:-6px}
+:root[data-theme="rumble"] .hero .kicker{color:var(--mut)}
+:root[data-theme="rumble"] h3,:root[data-theme="rumble"] h2{color:var(--mut)}
+:root[data-theme="rumble"] .tvhead .t{display:flex;align-items:center;gap:1vw;color:#44d62c}
+:root[data-theme="rumble"] .tvk .none::before,:root[data-theme="rumble"] .empty::before{content:"";display:block;height:56px;margin:0 auto 8px;background:url(mrr/jeep-320.png) no-repeat center/contain;opacity:.35}
+.jeepmark{height:30px;width:auto;display:inline-block;vertical-align:middle}
+.tvhead .jeepmark{height:calc(var(--u,.7vw)*5)}
+.mrrlogo{display:none}
+:root[data-theme="rumble"] .mrrlogo{display:block;margin:4px 0 12px}
+.mrrlogo img{display:block;width:100%;max-width:420px;margin:0 auto;border-radius:16px;border:2px solid #402000}
+@media(max-width:480px){:root[data-theme="rumble"] .brand{font-size:19px;white-space:nowrap}}
+:root[data-theme="rumble"] .tvc,:root[data-theme="rumble"] .tvk{background:#1c1107;border-color:#553416}
+:root[data-theme="rumble"] .tvk.live{border-color:#44d62c;box-shadow:0 0 0 .25vh #44d62c}
+:root[data-theme="rumble"] .tvr,:root[data-theme="rumble"] .tvdeck{border-top-color:#402000}
+:root[data-theme="rumble"] .rk.r1{background:#44d62c;color:#07140a}:root[data-theme="rumble"] .rk.r2{background:#c5a977;color:#1c1107}:root[data-theme="rumble"] .rk.r3{background:#8a5a2b;color:#fff}
+:root[data-theme="rumble"] .onair{background:#44d62c;color:#07140a}:root[data-theme="rumble"] .tvscore{color:#44d62c}
