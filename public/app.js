@@ -5,10 +5,10 @@ const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid8 = () => Math.random().toString(36).slice(2, 8);
 const slug = n => n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
-let db, user = null, unsubs = [], ST = {}, tmr = null, wt = null, J = {}; // ST = live data for the current contest
+let db, user = null, unsubs = [], ST = {}, tmr = null, wt = null, tvt = null, tvi = 0, J = {}; // ST = live data for the current contest
 const HEARD = ['Facebook (Post/Event/Group)', 'Word of Mouth/Friend', 'In Store at Fast & Fun Toy and Hobby', 'YouTube', 'Searched online', 'Other'];
 
-function clearSubs() { unsubs.forEach(u => u()); unsubs = []; ST = {}; clearInterval(tmr); clearTimeout(wt); }
+function clearSubs() { unsubs.forEach(u => u()); unsubs = []; ST = {}; clearInterval(tmr); clearTimeout(wt); clearInterval(tvt); tvt = null; }
 function disp(name) { const p = String(name).trim().split(/\s+/); return p.length > 1 ? p[0] + ' ' + p[p.length - 1][0] + '.' : p[0]; }
 
 async function main() {
@@ -22,7 +22,7 @@ function who() {
 }
 let lastHash = '';
 function route() {
-  clearSubs();
+  clearSubs(); document.body.classList.remove('tv'); document.documentElement.style.removeProperty('--acc');
   if (!location.hash.startsWith('#/signin')) lastHash = location.hash;
   const p = location.hash.replace(/^#\/?/, '').split('/');
   if (p[0] === 'c' && p[1]) return contestPage(p[1], p[2] || 'info');
@@ -35,7 +35,7 @@ function listPage() {
   app.innerHTML = '<h1>Events</h1><div id="list"><p class="muted">Loading…</p></div>' + (user?.admin ? '<button class="btn pri" data-a="newc">+ New contest</button>' : '');
   unsubs.push(db.watch('contests', cs => {
     const vis = cs.filter(c => c.published || user?.admin).sort((a, b) => (a.dates?.[0]?.date || '').localeCompare(b.dates?.[0]?.date || ''));
-    $('#list').innerHTML = vis.length ? vis.map(c => `<a class="card" style="display:block;color:inherit;text-decoration:none" href="#/c/${c.id}/info"><h3>${esc(c.name)} ${c.published ? '' : '<span class="pill w">draft</span>'}${c.regOpen ? '<span class="pill">registration open</span>' : ''}</h3><div class="sub">${esc((c.dates || []).map(d => d.date).filter(Boolean).join(', '))} · ${esc(c.location)}</div></a>`).join('') : '<p class="muted">No events yet.</p>';
+    $('#list').innerHTML = vis.length ? vis.map(c => `<a class="card ev" href="#/c/${c.id}/info"><div class="band"></div><div class="in"><h3>${esc(c.name)} ${c.published ? '' : '<span class="pill w">draft</span>'}${c.regOpen ? '<span class="pill">registration open</span>' : ''}</h3><div class="sub">${esc((c.dates || []).map(d => d.date).filter(Boolean).join(', '))} · ${esc(c.location)}</div></div></a>`).join('') : '<div class="empty">No events yet.<br>Check back soon.</div>';
   }));
 }
 async function newContest() {
@@ -76,12 +76,17 @@ function draw(tab) {
   // Do not redraw a form the person is typing in.
   if (tab === 'register' && ST.mine && !ST.mineApplied) { ST.mineApplied = true; reg.init = false; ST.drawn = null; }
   if (['setup', 'register'].includes(tab) && ST.drawn === tab) return;
-  const tabs = [['info', 'Info'], ['register', 'Register'], ['live', 'Live'], ['results', 'Results'], ['media', 'Videos']];
+  const tabs = [['info', 'Info'], ['register', 'Register'], ['live', 'Live'], ['results', 'Results'], ['media', 'Videos'], ['tv', 'TV']];
   if (user) tabs.push(['judge', 'Judge']);
   if (user?.admin) tabs.push(['checkin', 'Check-in'], ['run', 'Run control'], ['scores', 'Scores'], ['setup', 'Setup']);
-  app.innerHTML = `<h1>${esc(c.name)}</h1><div class="tabs">${tabs.map(t => `<a class="tab ${t[0] === tab ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div><div id="tabbody"></div>`;
+  const acc = /^#[0-9a-f]{6}$/i.test(c.accent || '') ? c.accent : '';
+  if (acc) document.documentElement.style.setProperty('--acc', acc); else document.documentElement.style.removeProperty('--acc');
+  document.body.classList.toggle('tv', tab === 'tv');
+  const bg = /^https:\/\//.test(c.bannerUrl || '') ? `background-image:linear-gradient(rgba(35,37,31,.6),rgba(35,37,31,.88)),url('${encodeURI(c.bannerUrl).replace(/'/g, '%27')}')` : '';
+  if (tab === 'tv') { app.innerHTML = '<div id="tabbody"></div>'; ST.drawn = tab; return tv(); }
+  app.innerHTML = `<div class="hero" style="${bg}"><div class="kicker">${dateStr(c) || 'Dates coming soon'}</div><h1>${esc(c.name)}</h1><div class="where">${esc(c.location)}</div></div><div class="tabs">${tabs.map(t => `<a class="tab ${t[0] === tab ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div><div id="tabbody"></div>`;
   ST.drawn = tab;
-  ({info, register, live, results, media, judge, checkin, run: runControl, scores: scoresTab, setup}[tab] || info)();
+  ({info, register, live, results, media, tv, judge, checkin, run: runControl, scores: scoresTab, setup}[tab] || info)();
 }
 const dateStr = c => (c.dates || []).filter(d => d.date).map(d => `${esc(d.label || '')} ${esc(d.date)}`).join(' · ');
 
@@ -147,7 +152,7 @@ async function submitReg(form) {
     await db.set(`contests/${ST.cid}/entries/${user.uid}`, entry, false);
     let emailed = false;
     if (!DEMO) { try { const res = await fetch('/api/confirm', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({contestId: ST.cid, idToken: await db.idToken()})}); emailed = res.ok; } catch (e) {} }
-    msg.innerHTML = `<div class="good">You're registered! ${emailed ? 'A confirmation email with your class rules is on its way.' : DEMO ? '(Demo: an email would be sent here.)' : 'We could not send the confirmation email, but your entry is saved.'}</div>`;
+    msg.innerHTML = `<div class="good"><h3>You're in!</h3>${emailed ? 'A confirmation email with your class rules is on its way.' : DEMO ? '(Demo: an email would be sent here.)' : 'We could not send the confirmation email, but your entry is saved.'}</div>`;
   } catch (e) { bad('Could not save: ' + e.message); }
 }
 
@@ -245,14 +250,29 @@ function live() {
     + '<h2>Leaderboard</h2>' + boardHTML();
 }
 function results() { $('#tabbody').innerHTML = '<p class="sub">Lowest score wins. Ties are broken by the faster time.</p>' + boardHTML(); }
-function boardHTML() {
+function podium(rows) {
+  const t = rows.slice(0, 3); if (!t.length) return '';
+  const order = [t[1], t[0], t[2]], pc = ['p2', 'p1', 'p3'];
+  return `<div class="podium">${order.map((r, i) => r ? `<div class="pod ${pc[i]}"><b>${r.rank}</b><div class="nm">${esc(r.display)}</div><div class="sc">${r.total} pts · ${fmtTime(r.timeMs)}</div></div>` : '<div></div>').join('')}</div>`;
+}
+function boardHTML(limit = 99) {
   const c = ST.c, out = (c.classes || []).map(k => {
     const rows = rankClass(ST.scores.filter(s => s.classId === k.id));
-    return `<div class="sec"><b>${esc(k.name)}</b></div><div class="card">${rows.length ? rows.map(r => `<div class="deck row"><b style="width:28px">${r.rank}</b><div class="grow">${esc(r.display)}${r.timedOut ? ' <span class="pill w">time</span>' : ''}</div><b>${r.total}</b><span class="sub" style="width:64px;text-align:right">${fmtTime(r.timeMs)}</span></div>`).join('') : '<div class="muted">No scores yet</div>'}</div>`;
+    return `<div class="sec">${esc(k.name)}</div>${rows.length ? podium(rows) + (rows.length > 3 ? '<div class="card">' + rows.slice(3, limit).map(r => `<div class="deck row"><b style="width:28px">${r.rank}</b><div class="grow">${esc(r.display)}${r.timedOut ? ' <span class="pill w">time</span>' : ''}</div><b>${r.total}</b><span class="sub" style="width:64px;text-align:right">${fmtTime(r.timeMs)}</span></div>`).join('') + '</div>' : '') : '<div class="card empty">No scores yet</div>'}`;
   }).join('');
-  return out || '<p class="muted">No classes yet.</p>';
+  return out || '<div class="empty">No classes yet.</div>';
 }
-
+function tv() {
+  const c = ST.c, {q} = queueNow(), cls = id => (c.classes.find(k => k.id === id) || {}).name || '', cl = c.classes || [];
+  const k = cl.length ? cl[tvi % cl.length] : null, rows = k ? rankClass(ST.scores.filter(s => s.classId === k.id)) : [];
+  if (!tvt) tvt = setInterval(() => { tvi++; if (ST.drawn === 'tv') tv(); }, 9000);
+  $('#tabbody').innerHTML = `<div class="tv"><div class="tvhead"><div class="t">${esc(c.name)}</div><div><button class="btn sm" data-a="fs">Full screen</button> <a class="btn sm" href="#/c/${ST.cid}/live">Exit</a></div></div>
+  <div class="tvgrid"><div>${(c.courses || []).map(co => { const o = q.courses[co.id] || {onDeck: []};
+    return `<div class="course"><h3>${esc(co.name)}</h3><div class="sub">Running now</div><div class="now">${o.running ? esc(o.running.display) : '—'}</div><div class="tvname">${o.running ? esc(cls(o.running.classId)) : ''}</div>
+    ${o.called ? `<div class="sub" style="margin-top:8px">At the line</div><div class="tvname"><b>${esc(o.called.display)}</b></div>` : ''}
+    <div class="sub" style="margin-top:8px">On deck</div>${o.onDeck.map(r => `<div class="deck"><b>${esc(r.display)}</b> <span class="sub">${esc(cls(r.classId))}</span></div>`).join('') || '<div class="sub">—</div>'}</div>`; }).join('')}</div>
+  <div class="course"><h3>${k ? esc(k.name) : 'Leaderboard'}</h3><div class="sub">Lowest score wins</div>${rows.length ? podium(rows) + rows.slice(3, 9).map(r => `<div class="deck row"><b style="width:36px">${r.rank}</b><div class="grow">${esc(r.display)}</div><b>${r.total}</b><span class="sub" style="width:80px;text-align:right">${fmtTime(r.timeMs)}</span></div>`).join('') : '<div class="empty">No scores yet</div>'}</div></div></div>`;
+}
 // ---------- media ----------
 function media() {
   const url = ST.c.playlistUrl || '', m = /[?&]list=([\w-]+)/.exec(url);
@@ -264,7 +284,7 @@ let D = null;
 function setup() {
   if (!D || ST.cid !== D._cid) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
   const t = (path, label, type = 'text') => `<label class="f">${label}</label><input type="${type}" data-p="${path}" value="${esc(get(D, path))}">`;
-  $('#tabbody').innerHTML = `<div class="card"><h3>Basics</h3>${t('name', 'Contest name')}${t('location', 'Location')}
+  $('#tabbody').innerHTML = `<div class="card"><h3>Basics</h3>${t('name', 'Contest name')}${t('location', 'Location')}${t('bannerUrl', 'Banner image link (optional, https://)', 'url')}<label class="f">Accent color</label><input type="color" data-p="accent" value="${esc(D.accent || '#c4501b')}">
   <label class="f">About</label><textarea data-p="about">${esc(D.about)}</textarea>
   <label class="f">Dates</label>${(D.dates || []).map((d, i) => `<div class="row"><input type="date" data-p="dates.${i}.date" value="${esc(d.date)}"><input type="text" class="grow" data-p="dates.${i}.label" value="${esc(d.label)}" placeholder="Label (e.g. Setup night)"><button class="rm" data-a="deldate" data-i="${i}">remove</button></div>`).join('')}<button class="btn sm" data-a="adddate">+ Add date</button>
   <div class="radio"><label><input type="checkbox" data-p="published" ${D.published ? 'checked' : ''}> Published (visible to the public)</label><label><input type="checkbox" data-p="regOpen" ${D.regOpen ? 'checked' : ''}> Registration open</label></div></div>
@@ -314,8 +334,8 @@ function judge() {
     <p><button class="btn ok big" data-a="jsubmit">Submit score</button> <button class="btn" data-a="jback">Back</button></p></div>`; return;
   }
   body.innerHTML = head + `<div class="course"><div class="sub">${esc(cls(run.classId))}</div><div class="now">${esc(run.display)}</div>
-  <div class="now" id="tm" style="font-size:44px">--:--</div>
-  ${(c.scoreButtons || []).map(b => `<div class="row" style="justify-content:space-between;padding:8px 0;border-top:1px dashed var(--line)"><div class="grow"><b>${esc(b.label)}</b><div class="sub">${b.pts >= 0 ? '+' : ''}${b.pts} per tap</div></div><span class="step"><button data-a="jm" data-b="${b.id}" style="width:54px;height:54px">−</button><b id="n_${b.id}" style="font-size:22px;min-width:26px;text-align:center">${J.counts[b.id] || 0}</b><button data-a="jp" data-b="${b.id}" style="width:54px;height:54px">+</button></span></div>`).join('')}
+  <div class="timer" id="tm">--:--</div>
+  ${(c.scoreButtons || []).map(b => `<div class="row" style="justify-content:space-between;padding:8px 0;border-top:1px dashed var(--line)"><div class="grow"><b>${esc(b.label)}</b><div class="sub">${b.pts >= 0 ? '+' : ''}${b.pts} per tap</div></div><span class="step"><button class="jb" data-a="jm" data-b="${b.id}">−</button><b id="n_${b.id}" style="font:800 32px var(--head);min-width:34px;text-align:center">${J.counts[b.id] || 0}</b><button class="jb plus" data-a="jp" data-b="${b.id}">+</button></span></div>`).join('')}
   <div class="row" style="justify-content:space-between;margin-top:10px"><b>Score</b><b class="now" id="tot">${tot().total}</b></div>
   <p><button class="btn pri big" data-a="jfinish">Finish run</button> <button class="btn warn" data-a="jvoid" data-r="${run.id}">Void / restart</button></p></div>`;
   const tick = () => {
@@ -389,6 +409,7 @@ document.addEventListener('click', async e => {
   else if (a === 'google') { try { await db.signInGoogle(); location.hash = lastHash || '#/'; } catch (x) { signInPage('Sign-in failed: ' + x.message); } }
   else if (a === 'elink') { const v = $('#em').value.trim(); if (!v) return; try { await db.emailLink(v); signInPage('Check your email for a sign-in link.'); } catch (x) { signInPage(x.message); } }
   else if (a === 'newc') newContest();
+  else if (a === 'fs') { try { await document.documentElement.requestFullscreen(); } catch (x) {} }
   else if (a === 'bigscreen') { e.preventDefault(); document.body.classList.toggle('big-screen'); }
   else if (a === 'tog') { ST.open = {...(ST.open || {}), [id]: !(ST.open || {})[id]}; checkin(); }
   else if (a === 'here') setPresent(en);

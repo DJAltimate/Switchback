@@ -36,6 +36,11 @@ This repo deploys as a Cloudflare Worker with static assets (see `wrangler.jsonc
 2. Register as a test contestant from another account and confirm the email arrives.
 3. Day of: Check-in tab (present, paid, tech), then Run control to call people.
 
+## Look and feel
+- Per contest, Setup has an optional banner image link and an accent color.
+- **TV** tab: open it on the venue screen (use Full screen). It rotates through each class's leaderboard.
+- Brand files: `public/logo.svg`, `favicon.svg`, `icon-192.png`, `icon-512.png`.
+
 ## Notes
 - Apple sign-in is left out on purpose (it needs a paid Apple developer account). It can be added later.
 - Child privacy: the form only asks the registrant for a number of extra young drivers. Never add fields for a child's name or birthday.
