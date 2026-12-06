@@ -9,7 +9,12 @@ export const S = () => impl;
 async function firebase() {
   const [{initializeApp}, A, F] = await Promise.all([
     import(FB + 'firebase-app.js'), import(FB + 'firebase-auth.js'), import(FB + 'firebase-firestore.js')]);
-  const app = initializeApp(firebaseConfig), auth = A.getAuth(app), db = F.getFirestore(app);
+  const app = initializeApp(firebaseConfig), auth = A.getAuth(app);
+  // Keep a copy of the data on the device so judges and check-in keep working with no signal; writes sync when back online.
+  let db; try { db = F.initializeFirestore(app, {localCache: F.persistentLocalCache({tabManager: F.persistentMultipleTabManager()})}); } catch (e) { db = F.getFirestore(app); }
+  // Firestore applies a write on this device at once but only resolves it when the server confirms, which never
+  // happens with no signal. Resolve after a short wait so the screen never hangs; report real failures separately.
+  const soft = pr => { pr.catch(e => dispatchEvent(new CustomEvent('sb-write-error', {detail: e}))); return Promise.race([pr, new Promise(r => setTimeout(r, 1500))]); };
   const ref = p => { const s = p.split('/'); return s.length % 2 ? F.collection(db, p) : F.doc(db, p); };
   return {
     demo: false,
@@ -37,8 +42,8 @@ async function firebase() {
       return F.onSnapshot(r, s => cb(r.type === 'collection' || s.docs ? s.docs.map(d => ({id: d.id, ...d.data()})) : (s.exists() ? {id: s.id, ...s.data()} : null)), e => console.warn(p, e.code));
     },
     async get(p) { const s = await F.getDoc(F.doc(db, p)); return s.exists() ? {id: s.id, ...s.data()} : null; },
-    set: (p, d, merge = true) => F.setDoc(F.doc(db, p), d, {merge}),
-    del: p => F.deleteDoc(F.doc(db, p)),
+    set: (p, d, merge = true) => soft(F.setDoc(F.doc(db, p), d, {merge})),
+    del: p => soft(F.deleteDoc(F.doc(db, p))),
     async add(p, d) { const r = await F.addDoc(F.collection(db, p), d); return r.id; }
   };
 }

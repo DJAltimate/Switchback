@@ -156,3 +156,21 @@ body.tv main{max-width:none;padding:0;height:100vh}
 
 .b-def,.b-mrr{display:flex;align-items:center;gap:inherit}.b-mrr{display:none}
 :root[data-theme="rumble"] .b-def{display:none}:root[data-theme="rumble"] .b-mrr{display:flex}
+
+/* check-in search + filters */
+.ckbar{margin:8px 0}.ckbar input{font-size:17px;padding:12px}
+.ckf{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}.ckf button{border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:8px 13px;font:600 14px var(--body);cursor:pointer}
+.ckf button.on{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+/* judge: big, well-spaced targets for gloves and one-handed use */
+.judgev .jb{width:84px;height:84px;border-radius:18px;font-size:40px}
+.judgev .step{gap:14px}
+.judgev .btn.big{display:block;width:100%;min-height:64px;margin:10px 0;font-size:20px}
+.judgev .tabs .tab{min-height:48px;padding:12px 18px;font-size:16px}
+.judgev .jvoidrow{margin-top:28px;text-align:right}
+.judgev .timer{font-size:clamp(56px,16vw,96px)}
+/* connection banner */
+.net{position:sticky;top:0;z-index:40;padding:10px 14px;font-weight:600;text-align:center}
+.net.off{background:#b3261e;color:#fff}.net.on{background:#2e7d32;color:#fff}.net.err{background:#8a5a00;color:#fff}
+.judgev .jto{display:flex;align-items:center;gap:12px;font-size:17px;padding:10px 0}.judgev .jto input{width:28px;height:28px}
+/* on phones the judge screen skips the big banner so the scoring controls sit right under the tabs */
+@media(max-width:700px){body[data-tab="judge"] .hero{display:none}}

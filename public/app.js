@@ -17,6 +17,7 @@ async function main() {
   initBugs({db: () => db, user: () => user, esc});
   if (DEMO) { $('#demo').hidden = false; seedDemo(); }
   let bugSub = null;
+  netBanner();
   db.onAuth(u => { user = u; bugSub?.(); bugSub = null; clearSubs(); who(); if (u?.admin) bugSub = watchBugCount(n => { const b = $('#bugn'); if (b) { b.textContent = n || ''; b.hidden = !n; } }); route(); });
   addEventListener('hashchange', route);
 }
@@ -106,6 +107,7 @@ function draw(tab) {
   // Do not redraw a form the person is typing in.
   if (tab === 'register' && ST.mine && !ST.mineApplied) { ST.mineApplied = true; reg.init = false; ST.drawn = null; }
   if (['setup', 'register'].includes(tab) && ST.drawn === tab) return;
+  $('#tabbody')?.classList.remove('judgev'); wake(tab === 'judge' || tab === 'tv'); document.body.dataset.tab = tab;
   const tabs = [['info', 'Info'], ['register', 'Register'], ['live', 'Live'], ['results', 'Results'], ['media', 'Videos'], ['tv', 'TV']];
   if (user) tabs.push(['judge', 'Judge']);
   if (user?.admin) tabs.push(['checkin', 'Check-in'], ['run', 'Run control'], ['scores', 'Scores'], ['setup', 'Setup']);
@@ -205,13 +207,26 @@ async function patchRun(e, s, patch) { await db.set(`contests/${ST.cid}/runs/${s
 
 // ---------- check-in (admin) ----------
 function checkin() {
-  const c = ST.c, q = (ST.q || '').toLowerCase(), es = ST.entries.filter(e => e.name.toLowerCase().includes(q)).sort((a, b) => a.name.split(' ').pop().localeCompare(b.name.split(' ').pop()));
+  const c = ST.c;
   let owed = 0, coll = 0;
   ST.entries.forEach(e => slotsFor(e).forEach(s => { if (!s.free) { owed += s.fee; if (s.run.paid) coll += s.fee; } }));
-  const here = ST.entries.filter(e => e.present).length;
-  $('#tabbody').innerHTML = `<div class="row"><span class="pill">${here}/${ST.entries.length} here</span><span class="pill">Collected $${coll} of $${owed}</span></div>
-  <div class="row" style="margin:8px 0"><input type="search" id="q" class="grow" placeholder="Search name…" value="${esc(ST.q || '')}"><button class="btn" data-a="walkin">+ Walk-in</button></div>
-  ${es.map(e => { const ss = slotsFor(e), bal = ss.filter(s => !s.free && !s.run.paid).reduce((a, s) => a + s.fee, 0), open = ST.open?.[e.id];
+  const here = ST.entries.filter(e => e.present).length, f = ST.ckf || 'all';
+  // The search box and filters are drawn once, so live updates never steal the cursor while typing.
+  if (!$('#ckhead')) $('#tabbody').innerHTML = `<div id="ckhead"><div class="row" id="ckstats"></div>
+    <div class="row ckbar"><input type="search" id="q" class="grow" placeholder="Search first or last name…" autocomplete="off" enterkeyhint="search" value="${esc(ST.q || '')}"><button class="btn" data-a="walkin">+ Walk-in</button></div>
+    <div class="seg ckf">${[['all', 'All'], ['away', 'Not here yet'], ['owes', 'Owes money'], ['tech', 'Needs tech']].map(([k, l]) => `<button data-a="ckf" data-f="${k}">${l}</button>`).join('')}</div></div><div id="cklist"></div>`;
+  $('#ckstats').innerHTML = `<span class="pill">${here}/${ST.entries.length} here</span><span class="pill">Collected $${coll} of $${owed}</span>`;
+  document.querySelectorAll('.ckf button').forEach(x => x.classList.toggle('on', x.dataset.f === f));
+  ckList();
+}
+function ckList() {
+  const c = ST.c, f = ST.ckf || 'all', words = (ST.q || '').toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const owes = e => slotsFor(e).some(s => !s.free && !s.run.paid), noTech = e => slotsFor(e).some(s => !s.run.tech);
+  const es = ST.entries.filter(e => words.every(w => e.name.toLowerCase().split(/\s+/).some(p => p.startsWith(w)) || e.name.toLowerCase().includes(w)))
+    .filter(e => f === 'all' || (f === 'away' && !e.present) || (f === 'owes' && owes(e)) || (f === 'tech' && e.present && noTech(e)))
+    .sort((a, b) => a.name.split(' ').pop().localeCompare(b.name.split(' ').pop()));
+  if (es.length === 1 && words.length) ST.open = {...(ST.open || {}), [es[0].id]: true};   // one match: open it straight away
+  $('#cklist').innerHTML = (words.length || f !== 'all' ? `<div class="sub">${es.length} match${es.length === 1 ? '' : 'es'}</div>` : '') + (es.map(e => { const ss = slotsFor(e), bal = ss.filter(s => !s.free && !s.run.paid).reduce((a, s) => a + s.fee, 0), open = ST.open?.[e.id];
     return `<div class="card ${e.present ? 'here' : ''}"><div class="row" data-a="tog" data-id="${e.id}" style="cursor:pointer"><div class="grow"><b>${esc(e.name)}</b><div class="sub">${ss.length} entr${ss.length === 1 ? 'y' : 'ies'}${e.free ? ' · ' + e.free + ' free' : ''}${e.present ? ' · here' : ''}</div></div><b style="color:var(--${bal ? 'warn' : 'ok'})">${bal ? 'Owes $' + bal : 'Paid'}</b></div>
     ${open ? `<div class="row" style="margin:10px 0"><button class="btn ${e.present ? 'ok' : ''}" data-a="here" data-id="${e.id}">${e.present ? '✓ Present' : 'Mark present'}</button>
      <span class="step" style="margin-left:auto">Free <button data-a="fm" data-id="${e.id}">−</button><b>${e.free || 0}</b><button data-a="fp" data-id="${e.id}">+</button></span></div>
@@ -219,7 +234,7 @@ function checkin() {
      ${ss.map(s => `<div class="ent"><div><b>${esc(s.k.name)}</b><div class="sub">${s.i === 0 && e.adult ? esc(e.name) : 'Driver ' + (s.i + 1)} ${s.free ? '<span class="fee free">FREE</span>' : `<button class="fee" data-a="rate" data-id="${e.id}" data-s="${s.id}">${s.young ? '17 &amp; under · $' + s.k.feeYoung : '18+ · $' + s.k.feeAdult}</button>`}</div></div>
        <div class="cks">${ck(e.id, s.id, 'paid', 'Paid', s.free || s.run.paid, s.free)}${ck(e.id, s.id, 'tech', 'Tech', s.run.tech)}</div></div>`).join('')}
      <details><summary>Add / remove drivers</summary>${(c.classes || []).map(k => `<div class="row" style="justify-content:space-between;padding:4px 0"><span>${esc(k.name)}</span><span class="step"><button data-a="dm" data-id="${e.id}" data-k="${k.id}">−</button><b>${e.counts?.[k.id] || 0}</b><button data-a="dp" data-id="${e.id}" data-k="${k.id}">+</button></span></div>`).join('')}<div class="sub">Added drivers default to the $5 rate.</div></details>
-     <button class="rm" data-a="delentry" data-id="${e.id}">Delete this registration</button>` : ''}</div>`; }).join('') || '<p class="muted">No registrations yet.</p>'}`;
+     <button class="rm" data-a="delentry" data-id="${e.id}">Delete this registration</button>` : ''}</div>`; }).join('') || `<p class="muted">${ST.entries.length ? 'Nobody matches.' : 'No registrations yet.'}</p>`);
 }
 const ck = (eid, sid, f, l, on, dis) => `<label class="ck"><input type="checkbox" ${on ? 'checked' : ''} ${dis ? 'disabled' : ''} data-a="ck" data-id="${eid}" data-s="${sid}" data-f="${f}">${l}</label>`;
 const entryById = id => ST.entries.find(e => e.id === id);
@@ -241,7 +256,7 @@ async function walkIn() {
   const adult = confirm('Is this person 18 or older?\nOK = yes, Cancel = 17 or younger');
   const id = 'walk-' + uid8();
   await db.set(`contests/${ST.cid}/entries/${id}`, {uid: id, name: name.trim(), email: '', heard: 'Walk-in', prev: false, setup: false, judge: 'no', adult, young: 0, counts: {}, ack: true, ts: Date.now(), present: false, free: 0}, false);
-  ST.open = {...(ST.open || {}), [id]: true}; ST.q = name.trim(); draw('checkin');
+  ST.open = {...(ST.open || {}), [id]: true}; ST.q = name.trim(); ST.ckf = 'all'; const qi = $('#q'); if (qi) qi.value = ST.q; checkin();
 }
 
 // ---------- run control (admin) ----------
@@ -332,7 +347,7 @@ let D = null;
 function setup() {
   if (!D || ST.cid !== D._cid) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; D.pointOut = D.pointOut ?? 0; db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
   const t = (path, label, type = 'text') => `<label class="f">${label}</label><input type="${type}" data-p="${path}" value="${esc(get(D, path))}">`;
-  $('#tabbody').innerHTML = `<div class="card"><h3>Basics</h3>${t('name', 'Contest name')}${t('location', 'Location')}${t('bannerUrl', 'Banner image link (optional, https://)', 'url')}<label class="f">Theme</label><select data-p="theme">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}" ${(D.theme || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select><label class="f">Accent color</label><input type="color" data-p="accent" value="${esc(D.accent || '#c4501b')}">
+  $('#tabbody').innerHTML = `<div class="card"><h3>Basics</h3>${t('name', 'Contest name')}${t('location', 'Location')}${t('bannerUrl', 'Banner image link (optional, https://)', 'url')}<label class="f">Theme</label><select data-p="theme">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}" ${(D.theme || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select><label class="f">Accent color <span class="muted">(${D.accent ? 'custom' : 'using the theme\u2019s color'})</span></label><div class="row"><input type="color" data-p="accent" value="${esc(D.accent || (D.theme === 'rumble' ? '#44d62c' : '#c4501b'))}">${D.accent ? '<button class="btn sm" data-a="accreset">Use theme color</button>' : ''}</div>
   <label class="f">About</label><textarea data-p="about">${esc(D.about)}</textarea>
   <label class="f">Dates</label>${(D.dates || []).map((d, i) => `<div class="row"><input type="date" data-p="dates.${i}.date" value="${esc(d.date)}"><input type="text" class="grow" data-p="dates.${i}.label" value="${esc(d.label)}" placeholder="Label (e.g. Setup night)"><button class="rm" data-a="deldate" data-i="${i}">remove</button></div>`).join('')}<button class="btn sm" data-a="adddate">+ Add date</button>
   <div class="radio"><label><input type="checkbox" data-p="published" ${D.published ? 'checked' : ''}> Published (visible to the public)</label><label><input type="checkbox" data-p="regOpen" ${D.regOpen ? 'checked' : ''}> Registration open</label></div></div>
@@ -355,7 +370,7 @@ function put(o, p, v) { const ks = p.split('.'); ks.slice(0, -1).reduce((a, k) =
 
 // ---------- judging ----------
 function judge() {
-  const c = ST.c, body = $('#tabbody'); clearInterval(tmr);
+  const c = ST.c, body = $('#tabbody'); clearInterval(tmr); body.classList.add('judgev');
   if (!(user.admin || ST.judgeDoc)) {
     body.innerHTML = `<div class="card"><h3>Judge sign-in</h3><p class="sub">Enter the judge PIN from the contest organizer.</p><div class="row"><input type="text" id="pinin" inputmode="numeric" autocomplete="off" class="grow" placeholder="PIN"><button class="btn pri" data-a="pin">Unlock</button></div><div id="pinmsg" class="note" hidden></div></div>`; return;
   }
@@ -377,7 +392,7 @@ function judge() {
     const t = tot();
     body.innerHTML = head + `<div class="course"><div class="now">${esc(run.display)}</div><div class="sub">${esc(cls(run.classId))}</div>
     ${J.pointOut ? `<div class="note out"><b>POINT OUT</b> at ${ST.c.pointOut} points. The run is stopped.</div>` : ''}<h2>Confirm score</h2>${(c.scoreButtons || []).map(b => `<div class="row" style="justify-content:space-between"><span>${esc(b.label)} × ${J.counts[b.id] || 0}</span><b>${(J.counts[b.id] || 0) * b.pts}</b></div>`).join('')}
-    <label class="f"><input type="checkbox" data-a="jto" ${J.timedOut ? 'checked' : ''}> Did not finish in time (+${c.timePenalty || 0})</label>
+    <label class="f jto"><input type="checkbox" data-a="jto" ${J.timedOut ? 'checked' : ''}> Did not finish in time (+${c.timePenalty || 0})</label>
     <div class="row" style="justify-content:space-between"><b>Total</b><b class="now">${t.total}</b></div><div class="sub">Time ${fmtTime(J.timeMs)}</div>
     <p><button class="btn ok big" data-a="jsubmit">Submit score</button> ${J.pointOut ? '<button class="btn" data-a="jundo">Undo last tap</button>' : '<button class="btn" data-a="jback">Back</button>'}</p></div>`; return;
   }
@@ -385,7 +400,7 @@ function judge() {
   <div class="timer" id="tm">--:--</div>
   ${(c.scoreButtons || []).map(b => `<div class="row" style="justify-content:space-between;padding:8px 0;border-top:1px dashed var(--line)"><div class="grow"><b>${esc(b.label)}</b><div class="sub">${b.pts >= 0 ? '+' : ''}${b.pts} per tap</div></div><span class="step"><button class="jb" data-a="jm" data-b="${b.id}">−</button><b id="n_${b.id}" style="font:800 32px var(--head);min-width:34px;text-align:center">${J.counts[b.id] || 0}</b><button class="jb plus" data-a="jp" data-b="${b.id}">+</button></span></div>`).join('')}
   <div class="row" style="justify-content:space-between;margin-top:10px"><b>Score</b><b class="now" id="tot">${tot().total}</b></div>
-  <p><button class="btn pri big" data-a="jfinish">Finish run</button> <button class="btn warn" data-a="jvoid" data-r="${run.id}">Void / restart</button></p></div>`;
+  <p><button class="btn pri big" data-a="jfinish">Finish run</button></p><p class="jvoidrow"><button class="btn sm warn" data-a="jvoid" data-r="${run.id}">Void / restart</button></p></div>`;
   const tick = () => {
     const el = Date.now() - run.startedAt, rem = limit - el, s = Math.max(0, Math.ceil(rem / 1000)), tm = $('#tm'); if (!tm) return;
     if (J.lastS !== s) { J.lastS = s; if (rem > 0 && (s === 30 || s === 10)) doubleBeep(); else if (rem > 0 && s < 10 && s > 0) warnTick(); else if (rem <= 0 && !J.buzzed) { J.buzzed = true; buzzerEnd(); } }
@@ -394,6 +409,24 @@ function judge() {
   };
   tick(); tmr = setInterval(tick, 250);
 }
+
+// ---------- keep the screen on (judge and TV) ----------
+let wl = null, wlWant = false;
+async function wake(on) {
+  wlWant = on;
+  try { if (on && !wl && 'wakeLock' in navigator && document.visibilityState === 'visible') { wl = await navigator.wakeLock.request('screen'); wl.addEventListener('release', () => { wl = null; }); }
+    else if (!on && wl) { const w = wl; wl = null; await w.release(); } } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && wlWant) wake(true); });
+
+// ---------- connection banner ----------
+function netBanner() {
+  const n = $('#net'); if (!n) return;
+  if (!navigator.onLine) { n.className = 'net off'; n.hidden = false; n.textContent = 'No signal. Keep going: scores and check-ins are saved on this device and will sync when you reconnect. Don\u2019t close this page.'; }
+  else if (!n.hidden && n.classList.contains('off')) { n.className = 'net on'; n.textContent = 'Back online. Syncing your changes\u2026'; setTimeout(() => { if (navigator.onLine) n.hidden = true; }, 3500); }
+}
+addEventListener('online', netBanner); addEventListener('offline', netBanner);
+addEventListener('sb-write-error', e => { const n = $('#net'); if (!n) return; n.className = 'net err'; n.hidden = false; n.textContent = 'A change could not be saved: ' + (e.detail?.code || e.detail?.message || 'unknown error') + '. Check you are still signed in, then try again.'; setTimeout(() => { n.hidden = true; }, 8000); });
 
 // ---------- sounds ----------
 const SK = 'sb_sound', sset = {master: true, vol: 0.8, judging: true, queue: true, checkin: true, results: true};
@@ -524,7 +557,7 @@ async function saveScore() {
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.dataset.sn) { sset[t.dataset.sn] = t.type === 'range' ? Number(t.value) : t.checked; saveSnd(); return; }
-  if (t.id === 'q') { ST.q = t.value; if (ST.drawn === 'checkin') { checkin(); const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); } return; }
+  if (t.id === 'q') { ST.q = t.value; if (ST.drawn === 'checkin') ckList(); return; }
   if (t.dataset.p && D) { let v = t.type === 'checkbox' ? t.checked : (t.dataset.n || t.type === 'number' ? Number(t.value) : t.value); put(D, t.dataset.p, v); }
   if (t.closest('#rf')) { if (t.name === 'first' || t.name === 'last') reg[t.name] = t.value; else if (t.dataset.cls) reg.counts[t.dataset.cls] = Number(t.value); else if (t.type === 'checkbox') reg[t.name] = t.checked; else if (t.name) reg[t.name] = t.value; }
 });
@@ -546,6 +579,8 @@ document.addEventListener('click', async e => {
   else if (a === 'newc') newContest();
   else if (a === 'fs') { try { await document.documentElement.requestFullscreen(); } catch (x) {} }
   else if (a === 'bigscreen') { e.preventDefault(); document.body.classList.toggle('big-screen'); }
+  else if (a === 'accreset') { D.accent = ''; await db.set('contests/' + ST.cid, {accent: ''}); ST.drawn = null; setup(); }
+  else if (a === 'ckf') { ST.ckf = t.dataset.f; checkin(); }
   else if (a === 'tog') { ST.open = {...(ST.open || {}), [id]: !(ST.open || {})[id]}; checkin(); }
   else if (a === 'here') setPresent(en);
   else if (a === 'fp') db.set(`contests/${ST.cid}/entries/${id}`, {free: Math.min((en.free || 0) + 1, slotsFor(en).length)});
