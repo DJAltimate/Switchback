@@ -269,14 +269,25 @@ function boardHTML(limit = 99) {
 }
 function tv() {
   const c = ST.c, {q} = queueNow(), cls = id => (c.classes.find(k => k.id === id) || {}).name || '', cl = c.classes || [];
-  const k = cl.length ? cl[tvi % cl.length] : null, rows = k ? rankClass(ST.scores.filter(s => s.classId === k.id)) : [];
-  if (!tvt) tvt = setInterval(() => { tvi++; if (ST.drawn === 'tv') tv(); }, 9000);
-  $('#tabbody').innerHTML = `<div class="tv"><div class="tvhead"><div class="t">${esc(c.name)}</div><div>${actx && actx.state === 'running' ? '' : '<span class="sub">Tap anywhere once to enable sound</span> '}<button class="btn sm" data-a="fs">Full screen</button> <a class="btn sm" href="#/c/${ST.cid}/live">Exit</a></div></div>
-  <div class="tvgrid"><div>${(c.courses || []).map(co => { const o = q.courses[co.id] || {onDeck: []};
-    return `<div class="course"><h3>${esc(co.name)}</h3><div class="sub">Running now</div><div class="now">${o.running ? esc(o.running.display) : '—'}</div><div class="tvname">${o.running ? esc(cls(o.running.classId)) : ''}</div>
-    ${o.called ? `<div class="sub" style="margin-top:8px">At the line</div><div class="tvname"><b>${esc(o.called.display)}</b></div>` : ''}
-    <div class="sub" style="margin-top:8px">On deck</div>${o.onDeck.map(r => `<div class="deck"><b>${esc(r.display)}</b> <span class="sub">${esc(cls(r.classId))}</span></div>`).join('') || '<div class="sub">—</div>'}</div>`; }).join('')}</div>
-  <div class="course"><h3>${k ? esc(k.name) : 'Leaderboard'}</h3><div class="sub">Lowest score wins</div>${rows.length ? podium(rows) + rows.slice(3, 9).map(r => `<div class="deck row"><b style="width:36px">${r.rank}</b><div class="grow">${esc(r.display)}</div><b>${r.total}</b><span class="sub" style="width:80px;text-align:right">${fmtTime(r.timeMs)}</span></div>`).join('') : '<div class="empty">No scores yet</div>'}</div></div></div>`;
+  const PAGE = 8, pages = Math.max(1, Math.ceil(cl.length / PAGE)), pg = tvi % pages, shown = cl.slice(pg * PAGE, pg * PAGE + PAGE);
+  const rowsN = shown.length <= 4 ? 8 : (shown.length <= 6 ? 7 : 6);
+  if (!tvt) tvt = setInterval(() => { tvi++; if (ST.drawn === 'tv') tv(); }, 12000);
+  const active = new Set(); (c.courses || []).forEach(co => { const o = q.courses[co.id]; if (o?.running) active.add(o.running.classId); if (o?.called) active.add(o.called.classId); });
+  const done = ST.runs.filter(r => r.state === 'done').length, total = ST.runs.length;
+  const left = (c.courses || []).map(co => { const o = q.courses[co.id] || {onDeck: []}, r = o.running, sc = r && ST.scores.find(x => x.id === r.id);
+    return `<div class="tvc"><div class="tvc-h">${esc(co.name)}</div>
+    <div class="lbl">Running now</div>${r ? `<div class="tvbig">${esc(r.display)}</div><div class="tvcls">${esc(cls(r.classId))}</div>
+      <div class="tvlive"><span class="tvtimer" data-st="${r.startedAt || 0}" data-lim="${(c.timeLimitSec || 180) * 1000}">--:--</span><span class="tvscore">${sc ? sc.total : 0} pts${sc?.pointOut ? ' · OUT' : ''}</span></div>` : '<div class="tvbig dim">—</div>'}
+    ${o.called ? `<div class="lbl">At the line</div><div class="tvmid">${esc(o.called.display)} <span class="tvcls">${esc(cls(o.called.classId))}</span></div>` : ''}
+    <div class="lbl">On deck</div>${o.onDeck.map(x => `<div class="tvdeck"><b>${esc(x.display)}</b> <span class="tvcls">${esc(cls(x.classId))}</span></div>`).join('') || '<div class="tvdeck dim">—</div>'}</div>`; }).join('');
+  const board = shown.map(k => { const rows = rankClass(ST.scores.filter(s => s.classId === k.id));
+    return `<div class="tvk ${active.has(k.id) ? 'live' : ''}"><div class="tvk-h"><span>${esc(k.name)}</span>${active.has(k.id) ? '<span class="onair">LIVE</span>' : ''}</div>
+    ${rows.length ? rows.slice(0, rowsN).map(r => `<div class="tvr"><b class="rk r${Math.min(r.rank, 4)}">${r.rank}</b><span class="nm">${esc(r.display)}${r.pointOut ? ' <i class="out">OUT</i>' : ''}</span><b class="sc">${r.total}</b><span class="tm">${fmtTime(r.timeMs)}</span></div>`).join('') + (rows.length > rowsN ? `<div class="more">+${rows.length - rowsN} more</div>` : '') : '<div class="none">No scores yet</div>'}</div>`; }).join('');
+  $('#tabbody').innerHTML = `<div class="tvroot"><div class="tvhead"><div class="t">${esc(c.name)}</div><div class="prog">Runs done ${done} / ${total}${pages > 1 ? ` · page ${pg + 1}/${pages}` : ''}</div><div>${actx && actx.state === 'running' ? '' : '<span class="sub">Tap anywhere once to enable sound</span> '}<button class="btn sm" data-a="fs">Full screen</button> <a class="btn sm" href="#/c/${ST.cid}/live">Exit</a></div></div>
+  <div class="tvmain"><div class="tvleft">${left}</div><div class="tvboard">${board || '<div class="none">No classes yet</div>'}</div></div></div>`;
+  clearInterval(tmr);
+  const tick = () => document.querySelectorAll('.tvtimer').forEach(el => { const st = Number(el.dataset.st); if (!st) return; const rem = Number(el.dataset.lim) - (Date.now() - st), sec = Math.max(0, Math.ceil(rem / 1000)); el.textContent = rem <= 0 ? 'TIME' : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; el.style.color = rem < 15000 ? 'var(--acc)' : ''; });
+  tick(); tmr = setInterval(tick, 250);
 }
 // ---------- media ----------
 function media() {
