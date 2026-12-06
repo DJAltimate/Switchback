@@ -17,7 +17,7 @@ async function main() {
   initBugs({db: () => db, user: () => user, esc});
   if (DEMO) { $('#demo').hidden = false; seedDemo(); }
   let bugSub = null;
-  db.onAuth(u => { user = u; bugSub?.(); bugSub = null; who(); if (u?.admin) bugSub = watchBugCount(n => { const b = $('#bugn'); if (b) { b.textContent = n || ''; b.hidden = !n; } }); route(); });
+  db.onAuth(u => { user = u; bugSub?.(); bugSub = null; clearSubs(); who(); if (u?.admin) bugSub = watchBugCount(n => { const b = $('#bugn'); if (b) { b.textContent = n || ''; b.hidden = !n; } }); route(); });
   addEventListener('hashchange', route);
 }
 function who() {
@@ -41,9 +41,17 @@ const WM = '<img class="wm" src="mrr/wordmark.png" alt="Mini Rock Rumble">';
 const titleHtml = (c) => c.theme === 'rumble' ? esc(c.name).replace(/mini\s+rock\s+rumble/i, WM) : esc(c.name);
 let ST_last = null;
 function route() {
-  clearSubs(); document.body.classList.remove('tv');
   if (!location.hash.startsWith('#/signin')) lastHash = location.hash;
   const p = location.hash.replace(/^#\/?/, '').split('/');
+  // Switching tabs inside the same contest keeps the live data connections open and redraws at once from what
+  // is already loaded. Tearing them down and waiting for fresh data on every tab tap is what left the page
+  // stuck on the old tab now and then (most often in Safari).
+  if (p[0] === 'c' && p[1] && ST.cid === p[1] && ST.c) {
+    clearInterval(tmr); clearTimeout(wt); clearInterval(tvt); tvt = null;
+    document.body.classList.remove('tv'); ST.editing = false; ST.drawn = null; ST.tab = p[2] || 'info';
+    return draw(ST.tab);
+  }
+  clearSubs(); document.body.classList.remove('tv');
   if (p[0] === 'c' && p[1]) { if (ST_last !== p[1]) { applyTheme(cachedTheme(p[1])); document.documentElement.style.removeProperty('--acc'); } ST_last = p[1]; return contestPage(p[1], p[2] || 'info'); }
   ST_last = null; applyTheme(''); document.documentElement.style.removeProperty('--acc');
   if (p[0] === 'signin') return signInPage();
@@ -78,14 +86,14 @@ function signInPage(msg = '') {
 
 // ---------- contest page ----------
 function contestPage(cid, tab) {
-  clearSubs(); ST = {cid, runs: [], entries: [], scores: [], live: null, c: null, loaded: {}};
-  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } draw(tab); }));
-  unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; resultSounds(tab); draw(tab); }));
-  unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(tab); }));
-  unsubs.push(db.watch(`contests/${cid}/scores`, r => { ST.scores = r; ST.loaded.scores = true; resultSounds(tab); draw(tab); }));
-  if (user && !user.admin) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { ST.judgeDoc = j; draw(tab); }));
-  if (user?.admin) unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; ST.entries = e; draw(tab); }));
-  else if (user) unsubs.push(db.watch(`contests/${cid}/entries/${user.uid}`, e => { ST.mine = e; draw(tab); }));
+  clearSubs(); ST = {cid, tab, runs: [], entries: [], scores: [], live: null, c: null, loaded: {}};
+  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; resultSounds(ST.tab); draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/scores`, r => { ST.scores = r; ST.loaded.scores = true; resultSounds(ST.tab); draw(ST.tab); }));
+  if (user && !user.admin) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { ST.judgeDoc = j; draw(ST.tab); }));
+  if (user?.admin) unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; ST.entries = e; draw(ST.tab); }));
+  else if (user) unsubs.push(db.watch(`contests/${cid}/entries/${user.uid}`, e => { ST.mine = e; draw(ST.tab); }));
 }
 let drawLock = false;
 function draw(tab) {
