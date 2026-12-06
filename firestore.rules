@@ -75,6 +75,12 @@ service cloud.firestore {
           || (isJudge(cid) && request.resource.data.uid == request.auth.uid && id == request.resource.data.runId + '_' + request.auth.uid);
         allow delete: if isAdmin() || isJudge(cid);
       }
+      // Driver (or parent/guardian) signatures for each run. Private: only judges and organizers can see them.
+      match /sigs/{runId} {
+        allow read: if isAdmin() || isJudge(cid);
+        allow create, update: if isAdmin() || (isJudge(cid) && request.resource.data.img is string && request.resource.data.img.size() < 300000);
+        allow delete: if isAdmin();
+      }
       match /private/{doc} { allow read, write: if isAdmin(); }
       match /live/{doc}  { allow read: if true; allow write: if isAdmin(); }
     }

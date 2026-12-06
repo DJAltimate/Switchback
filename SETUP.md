@@ -102,3 +102,11 @@ The `*.workers.dev` address keeps working as a backup.
 - Each judge keeps their own card. During the run each line shows the partner's count with ✓ or ⚠.
 - The lead's "Stop clock & compare" sets the official time. Both judges then see the cards side by side, fix their own numbers until every line matches, and press **Confirm score**. The score is final only when both have confirmed identical cards.
 - Organizers can clear seats in Run control. In Scores, two-judge runs are tagged "2 judges", plus "reconciled" if the judges' cards differed at the finish; the edit view shows each judge's card at the finish.
+
+## Driver signature
+
+- The last step of every run: once the score is agreed, the lead judge's screen (or the only judge's) shows the score and a signature pad. The driver signs with a finger and taps **Done: submit score**.
+- Drivers registered as additional drivers 13 and under have a **parent or guardian** sign instead, so no child's signature is collected.
+- If the driver has left, **Driver can't sign** submits the score marked "unsigned" for the organizer.
+- Signatures are private (judges and organizers only). In Scores, runs show "signed" or "unsigned", and opening a score shows the signature.
+- **Re-paste `firestore.rules`** into Firebase and publish (adds `sigs`).

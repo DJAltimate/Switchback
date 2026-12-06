@@ -91,7 +91,7 @@ function signInPage(msg = '') {
 function judgeWatch(cid) {
   if (ST.jw) return; ST.jw = true;
   unsubs.push(db.watch(`contests/${cid}/seats`, s => { ST.seats = s; draw(ST.tab); }));
-  unsubs.push(db.watch(`contests/${cid}/cards`, c => { ST.cards = c; if (ST.c && J.runId) { if (ST.tab === 'judge' && !J.finishing) paintPartner(); tryFinalize(curRun()); } draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/cards`, c => { ST.cards = c; if (ST.c && J.runId) { if (ST.tab === 'judge' && !J.finishing) paintPartner(); } draw(ST.tab); }));
 }
 function contestPage(cid, tab) {
   clearSubs(); ST = {cid, tab, runs: [], entries: [], scores: [], live: null, c: null, loaded: {}};
@@ -111,6 +111,7 @@ function draw(tab) {
   if (tab === 'judge' && !user) tab = 'info';
   if (tab === 'scores' && ST.editing && ST.drawn === 'scores') return;
   if (tab === 'judge' && J.counting) return;
+  if (tab === 'judge' && J.signing && ST.drawn === 'judge') return;   // never wipe a signature in progress
   if (tab === 'judge' && ST.drawn === 'judge' && J.runId && !J.finishing) { const r = curRun(); if (r && r.state === 'running') return; }
   // Do not redraw a form the person is typing in.
   if (tab === 'register' && ST.mine && !ST.mineApplied) { ST.mineApplied = true; reg.init = false; ST.drawn = null; }
@@ -509,6 +510,12 @@ function paintPartner() {
     el.textContent = l.partner === null ? (p?.uid ? `${p.name}: waiting` : 'No partner yet') : `${p.name}: ${l.partner} ${l.match ? '\u2713' : '\u26a0'}`; });
 }
 function compareView(run, head) {
+  if (J.finalizing === run.id) { $('#tabbody').innerHTML = head + '<div class="course"><p class="note">Saving the score\u2026</p></div>'; return; }
+  { const s = seatDoc(run.courseId), btns = ST.c.scoreButtons || [], L = cardOf(run.id, s.lead?.uid), S2 = cardOf(run.id, s.second?.uid);
+    if (canFinalize(btns, L, S2)) {
+      if (mySeat(run.courseId) === 'lead') return signView(run, head, {counts: L.counts, timedOut: L.timedOut, timeMs: L.timeMs, pointOut: L.pointOut || S2.pointOut});
+      $('#tabbody').innerHTML = head + `<div class="course"><div class="now">${esc(run.display)}</div><p class="note">Both cards match. The driver now signs on <b>${esc(s.lead.name)}</b>\u2019s screen to finish the run.</p><button class="btn" data-a="junconf">Change my numbers</button></div>`; return;
+    } }
   const c = ST.c, btns = c.scoreButtons || [], seat = mySeat(run.courseId), p = partnerOf(run.courseId), pc = cardOf(run.id, p?.uid) || (p?.uid ? {counts: {}, timedOut: false} : null), mine = cardOf(run.id, user.uid);
   const lead = cardOf(run.id, seatDoc(run.courseId).lead?.uid), tLead = seat === 'lead' ? J.timeMs : lead?.timeMs;
   const cmp = compareCards(btns, {counts: J.counts, timedOut: J.timedOut}, pc), sigNow = cardSig(btns, J.counts, J.timedOut);
@@ -527,7 +534,45 @@ function compareView(run, head) {
   ${iConf ? `<div class="note">You confirmed. ${pConf ? 'Saving\u2026' : `Waiting for ${esc(p?.name || 'your partner')} to confirm\u2026`}</div><button class="btn" data-a="junconf">Change my numbers</button>`
     : `<button class="btn ok big" data-a="jconf" ${cmp.allMatch && tLead != null ? '' : 'disabled'}>Confirm score</button>${seat === 'lead' && tLead == null ? '' : ''}<p><button class="btn" data-a="jback">Back to scoring</button></p>`}</div>`;
 }
-async function tryFinalize(run) {
+// ---------- driver signature ----------
+// Shown on the lead judge's screen (or the only judge's) once the score is agreed. Drivers who registered as additional
+// drivers 13 and under have a parent or guardian sign instead, so no child's signature is collected.
+function signView(run, head, sc) {
+  const c = ST.c, btns = c.scoreButtons || [], t = calcTotal({buttons: btns, counts: sc.counts, timedOut: sc.timedOut, timePenalty: c.timePenalty}), guardian = run.k > 0;
+  if (J.signing === run.id && $('#sigpad')) return;
+  J.signing = run.id; ST.drawn = 'judge';
+  $('#tabbody').innerHTML = head + `<div class="course sign"><div class="sub">${esc((c.classes.find(k => k.id === run.classId) || {}).name || '')}</div><div class="now">${esc(run.display)}</div>
+  <div class="sumbox">${btns.map(b => `<div><span>${esc(b.label)}</span><b>${sc.counts?.[b.id] || 0}</b></div>`).join('')}${sc.timedOut ? `<div><span>Ran out of time</span><b>+${c.timePenalty || 0}</b></div>` : ''}${sc.pointOut ? '<div><span>Point out</span><b>yes</b></div>' : ''}
+  <div class="tot"><span>Total</span><b>${t.total} pt${t.total === 1 ? "" : "s"}</b></div><div><span>Time</span><b>${fmtTime(sc.timeMs)}</b></div></div>
+  <h2>${guardian ? 'Parent or guardian, please sign' : 'Driver, please sign'}</h2><p class="sub">${guardian ? 'Signing for this young driver confirms' : 'Signing confirms'} you have seen this score.</p>
+  <div class="padwrap"><canvas id="sigpad" aria-label="Signature pad: sign with your finger"></canvas><span class="padline">Sign here</span></div>
+  <div class="row"><button class="btn" data-a="sigclear">Clear</button><button class="btn ok big grow" data-a="sigdone" disabled>Done: submit score</button></div>
+  <p class="row" style="justify-content:space-between;margin-top:18px"><button class="btn sm" data-a="sigback">Back</button><button class="btn sm warn" data-a="signone">Driver can\u2019t sign</button></p></div>`;
+  sigPad($('#sigpad'));
+}
+function sigPad(cv) {
+  const dpr = Math.max(1, devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight; cv.width = w * dpr; cv.height = h * dpr;
+  const x = cv.getContext('2d'); x.scale(dpr, dpr); x.lineWidth = 3; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#111';
+  let down = false, last = null; J.sigInk = 0;
+  const pt = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  cv.onpointerdown = e => { e.preventDefault(); cv.setPointerCapture(e.pointerId); down = true; last = pt(e); x.beginPath(); x.arc(last[0], last[1], 1.4, 0, 7); x.fill(); };
+  cv.onpointermove = e => { if (!down) return; const p = pt(e); x.beginPath(); x.moveTo(...last); x.lineTo(...p); x.stroke(); J.sigInk += Math.hypot(p[0] - last[0], p[1] - last[1]); last = p;
+    const d = $('[data-a=sigdone]'); if (d && J.sigInk > 40) d.disabled = false; };
+  cv.onpointerup = cv.onpointercancel = () => { down = false; };
+}
+function sigImage() {   // small, white-background PNG so it stays light to store
+  const cv = $('#sigpad'), out = document.createElement('canvas'), w = 420, h = Math.round(420 * cv.height / cv.width);
+  out.width = w; out.height = h; const x = out.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(cv, 0, 0, w, h); return out.toDataURL('image/png');
+}
+async function finishSigned(signed) {
+  const run = curRun(); if (!run) return;
+  const sign = signed ? {signed: true, signer: run.k > 0 ? 'guardian' : 'driver'} : {signed: false, signer: ''};
+  if (signed) await db.setQuiet(`contests/${ST.cid}/sigs/${run.id}`, {runId: run.id, img: sigImage(), signer: sign.signer, by: user.uid, ts: Date.now()}, false);
+  J.signing = null;
+  if (TWO()) { await tryFinalize(run, sign); judge(); return; }
+  clearTimeout(wt); await db.set(`contests/${ST.cid}/scores/${run.id}`, {...scoreDoc(run, 'final'), ...sign}); await db.set(`contests/${ST.cid}/runs/${run.id}`, {state: 'done', finishedAt: Date.now()}); submitChime(); J = {courseId: J.courseId}; judge();
+}
+async function tryFinalize(run, sign = {}) {
   if (!run || !TWO() || run.state === 'done' || J.finalizing === run.id) return;
   const s = seatDoc(run.courseId), btns = ST.c.scoreButtons || [], L = cardOf(run.id, s.lead?.uid), S2 = cardOf(run.id, s.second?.uid);
   if (!canFinalize(btns, L, S2) || ST.scores.find(x => x.id === run.id)?.status === 'final') return;
@@ -536,7 +581,7 @@ async function tryFinalize(run) {
   const disagreed = cardSig(btns, L.atFinish || L.counts, L.timedOut) !== cardSig(btns, S2.atFinish || S2.counts, S2.timedOut);
   const jd = x => ({seat: x.seat, uid: x.uid, name: x.name, atFinish: x.atFinish || x.counts});
   await db.setQuiet(`contests/${ST.cid}/scores/${run.id}`, {runId: run.id, classId: run.classId, courseId: run.courseId, display: run.display, counts: L.counts, base: t.base, penalty: t.penalty, total: t.total,
-    timedOut: !!L.timedOut, pointOut: !!(L.pointOut || S2.pointOut), timeMs: L.timeMs, status: 'final', twoJudge: true, disagreed, judges: [jd(L), jd(S2)], judgeUid: L.uid, judgeName: `${L.name} & ${S2.name}`, ts: Date.now()}, false);
+    timedOut: !!L.timedOut, pointOut: !!(L.pointOut || S2.pointOut), timeMs: L.timeMs, status: 'final', twoJudge: true, disagreed, judges: [jd(L), jd(S2)], judgeUid: L.uid, judgeName: `${L.name} & ${S2.name}`, ts: Date.now(), ...sign}, false);
   await db.setQuiet(`contests/${ST.cid}/runs/${run.id}`, {state: 'done', finishedAt: Date.now()});
 }
 function judge() {
@@ -566,6 +611,7 @@ function judge() {
     J = mc ? {courseId: J.courseId, runId: run.id, counts: {...mc.counts}, timedOut: !!mc.timedOut, pointOut: !!mc.pointOut, timeMs: mc.timeMs ?? null, finishing: !!mc.atFinish}
       : {courseId: J.courseId, runId: run.id, counts: ex?.status === 'live' && !two ? {...ex.counts} : {}, timedOut: !two && !!(ex?.timedOut), finishing: false}; }
   if (two && J.finishing) return compareView(run, head);
+  if (!two && J.finishing && J.signing === run.id) return signView(run, head, {counts: J.counts, timedOut: J.timedOut, timeMs: J.timeMs, pointOut: J.pointOut});
   const limit = (c.timeLimitSec || 180) * 1000;
   const tot = () => calcTotal({buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, timePenalty: c.timePenalty});
   if (J.finishing) {
@@ -574,7 +620,7 @@ function judge() {
     ${J.pointOut ? `<div class="note out"><b>POINT OUT</b> at ${ST.c.pointOut} points. The run is stopped.</div>` : ''}<h2>Confirm score</h2>${(c.scoreButtons || []).map(b => `<div class="row" style="justify-content:space-between"><span>${esc(b.label)} × ${J.counts[b.id] || 0}</span><b>${(J.counts[b.id] || 0) * b.pts}</b></div>`).join('')}
     <label class="f jto"><input type="checkbox" data-a="jto" ${J.timedOut ? 'checked' : ''}> Did not finish in time (+${c.timePenalty || 0})</label>
     <div class="row" style="justify-content:space-between"><b>Total</b><b class="now">${t.total}</b></div><div class="sub">Time ${fmtTime(J.timeMs)}</div>
-    <p><button class="btn ok big" data-a="jsubmit">Submit score</button> ${J.pointOut ? '<button class="btn" data-a="jundo">Undo last tap</button>' : '<button class="btn" data-a="jback">Back</button>'}</p></div>`; return;
+    <p><button class="btn ok big" data-a="jsubmit">Next: driver signs</button> ${J.pointOut ? '<button class="btn" data-a="jundo">Undo last tap</button>' : '<button class="btn" data-a="jback">Back</button>'}</p></div>`; return;
   }
   body.innerHTML = head + `<div class="course"><div class="sub">${esc(cls(run.classId))}</div><div class="now">${esc(run.display)}</div>
   <div class="timer" id="tm">--:--</div>
@@ -751,13 +797,14 @@ function scoresTab() {
     <label class="f"><input type="checkbox" id="eto" ${old.timedOut ? 'checked' : ''}> Did not finish in time (+${c.timePenalty || 0})</label>
     <label class="f"><input type="checkbox" id="epo" ${old.pointOut ? 'checked' : ''}> Point out (run was stopped at the point limit)</label>
     <p><button class="btn pri" data-a="savescore">Save score</button> <button class="btn" data-a="cancelscore">Cancel</button> ${scoreOf(e.runId) ? '<button class="btn warn" data-a="delscore">Delete score and re-queue</button>' : ''}</p>
+    <div id="sigshow"></div>
     ${old.twoJudge ? `<div class="note">Scored by two judges${old.disagreed ? ', who disagreed at first and reconciled' : ', who agreed'}.${(old.judges || []).map(j => `<div class="sub">${esc(j.seat === 'lead' ? 'Lead' : 'Second')} (${esc(j.name)}) at finish: ${(c.scoreButtons || []).map(b => `${esc(b.label)} ${j.atFinish?.[b.id] || 0}`).join(', ')}</div>`).join('')}</div>` : ''}
     ${(old.history || []).length ? `<div class="sub">Edited ${old.history.length} time(s). Earlier totals: ${old.history.map(h => h.total).join(', ')}</div>` : ''}</div>`; return;
   }
   const missing = runs.filter(r => r.state === 'done' && !scoreOf(r.id));
   body.innerHTML = (missing.length ? `<h2>Finished without a score</h2>${missing.map(r => `<div class="card row"><div class="grow">${esc(r.display)}</div><button class="btn sm" data-a="editscore" data-r="${r.id}">Enter score</button></div>`).join('')}` : '')
   + (c.classes || []).map(k => { const rows = ST.scores.filter(s => s.classId === k.id).sort((a, b) => a.total - b.total);
-    return `<div class="sec"><b>${esc(k.name)}</b></div><div class="card">${rows.map(r => `<div class="deck row"><div class="grow">${esc(r.display)} ${r.status === 'live' ? '<span class="pill w">in progress</span>' : ''}${r.edited ? '<span class="pill w">edited</span>' : ''}${r.twoJudge ? `<span class="pill">2 judges</span>${r.disagreed ? '<span class="pill w">reconciled</span>' : ''}` : ''}</div><b>${r.total}</b><span class="sub" style="width:60px;text-align:right">${fmtTime(r.timeMs)}</span><button class="btn sm" data-a="editscore" data-r="${r.id}">Edit</button></div>`).join('') || '<div class="muted">No scores yet</div>'}</div>`; }).join('');
+    return `<div class="sec"><b>${esc(k.name)}</b></div><div class="card">${rows.map(r => `<div class="deck row"><div class="grow">${esc(r.display)} ${r.status === 'live' ? '<span class="pill w">in progress</span>' : ''}${r.edited ? '<span class="pill w">edited</span>' : ''}${r.status === 'final' ? (r.signed ? '<span class="pill">signed</span>' : r.signed === false ? '<span class="pill w">unsigned</span>' : '') : ''}${r.twoJudge ? `<span class="pill">2 judges</span>${r.disagreed ? '<span class="pill w">reconciled</span>' : ''}` : ''}</div><b>${r.total}</b><span class="sub" style="width:60px;text-align:right">${fmtTime(r.timeMs)}</span><button class="btn sm" data-a="editscore" data-r="${r.id}">Edit</button></div>`).join('') || '<div class="muted">No scores yet</div>'}</div>`; }).join('');
 }
 async function saveScore() {
   const c = ST.c, e = ST.editing, runs = queueNow().runs, run = runs.find(r => r.id === e.runId) || {}, old = ST.scores.find(s => s.id === e.runId);
@@ -828,11 +875,17 @@ document.addEventListener('click', async e => {
   else if (a === 'unseat') { const m = mySeat(J.courseId); if (m) db.set(`contests/${ST.cid}/seats/${J.courseId}`, {[m]: null}); }
   else if (a === 'clearseat') { const snap = snapSeat(t.dataset.c); await db.set(`contests/${ST.cid}/seats/${t.dataset.c}`, {lead: null, second: null}); toast('Judge seats cleared.', () => db.set(`contests/${ST.cid}/seats/${t.dataset.c}`, snap)); }
   else if (a === 'cp' || a === 'cm') { const b = t.dataset.b; J.counts[b] = Math.max(0, (J.counts[b] || 0) + (a === 'cp' ? 1 : -1)); clink((ST.c.scoreButtons || []).findIndex(x => x.id === b), a === 'cm'); const r = curRun(); if (r) liveSave(r); judge(); }
-  else if (a === 'jconf') { const r = curRun(); await cardSave(r, {confirmed: true, sig: cardSig(ST.c.scoreButtons || [], J.counts, J.timedOut), atFinish: cardOf(r.id, user.uid)?.atFinish || {...J.counts}, ...(J.timeMs != null && mySeat(r.courseId) === 'lead' ? {timeMs: J.timeMs} : {})}, true); checkTick(); tryFinalize(r); }
+  else if (a === 'jconf') { const r = curRun(); await cardSave(r, {confirmed: true, sig: cardSig(ST.c.scoreButtons || [], J.counts, J.timedOut), atFinish: cardOf(r.id, user.uid)?.atFinish || {...J.counts}, ...(J.timeMs != null && mySeat(r.courseId) === 'lead' ? {timeMs: J.timeMs} : {})}, true); checkTick(); judge(); }
   else if (a === 'junconf') { const r = curRun(); await cardSave(r, {confirmed: false, atFinish: cardOf(r.id, user.uid)?.atFinish || {...J.counts}}, true); judge(); }
+  else if (a === 'sigclear') sigPad($('#sigpad'));
+  else if (a === 'sigdone') { t.disabled = true; finishSigned(true); }
+  else if (a === 'signone') { if (confirm('Submit this score without a signature? It will be marked unsigned for the organizer.')) finishSigned(false); }
+  else if (a === 'sigback') { const r = curRun(); J.signing = null; ST.drawn = null; if (TWO()) await cardSave(r, {confirmed: false, atFinish: cardOf(r.id, user.uid)?.atFinish || {...J.counts}}, true); judge(); }
+  else if (a === 'jsubmit' && !J.signed) { J.signing = J.runId; ST.drawn = null; judge(); }
   else if (a === 'jsubmit') { const r = curRun(); clearTimeout(wt); await db.set(`contests/${ST.cid}/scores/${r.id}`, scoreDoc(r, 'final')); await db.set(`contests/${ST.cid}/runs/${r.id}`, {state: 'done', finishedAt: Date.now()}); submitChime(); J = {courseId: J.courseId}; judge(); }
   else if (a === 'jvoid') { const rid = t.dataset.r, snap = [...snapDocs([`contests/${ST.cid}/scores/${rid}`, `contests/${ST.cid}/runs/${rid}`]), ...(ST.cards || []).filter(x => x.runId === rid).map(x => [`contests/${ST.cid}/cards/${x.id}`, strip(x)])]; await db.del(`contests/${ST.cid}/scores/${rid}`).catch(() => {}); for (const x of (ST.cards || []).filter(x => x.runId === rid)) await db.del(`contests/${ST.cid}/cards/${x.id}`); await db.set(`contests/${ST.cid}/runs/${rid}`, {state: 'called', startedAt: null}); J = {courseId: J.courseId}; judge(); toast('Run voided. The driver is back at the line.', async () => { J = {courseId: J.courseId}; await restoreDocs(snap); }, 10000); }
-  else if (a === 'editscore') { ST.editing = {runId: t.dataset.r}; scoresTab(); }
+  else if (a === 'editscore') { ST.editing = {runId: t.dataset.r}; scoresTab(); const sg = await db.get(`contests/${ST.cid}/sigs/${t.dataset.r}`).catch(() => null), el = $('#sigshow');
+    if (el) el.innerHTML = sg?.img ? `<div class="sub">Signed by the ${sg.signer === 'guardian' ? 'parent or guardian' : 'driver'}</div><img class="sigimg" src="${esc(sg.img)}" alt="Signature">` : (ST.scores.find(x => x.id === t.dataset.r)?.signed === false ? '<p class="note">Submitted without a signature.</p>' : ''); }
   else if (a === 'cancelscore') { ST.editing = null; scoresTab(); }
   else if (a === 'savescore') saveScore();
   else if (a === 'delscore') { const id = ST.editing.runId, snap = snapDocs([`contests/${ST.cid}/scores/${id}`, `contests/${ST.cid}/runs/${id}`]); await db.del(`contests/${ST.cid}/scores/${id}`); await db.set(`contests/${ST.cid}/runs/${id}`, {state: 'waiting', seq: Date.now(), startedAt: null}); ST.editing = null; scoresTab(); toast('Score deleted and the run put back in the queue.', () => restoreDocs(snap), 10000); }

@@ -231,3 +231,11 @@ body.nosel{user-select:none;-webkit-user-select:none}
 .okm{color:var(--ok);font-weight:900;font-size:20px}.badm{color:#b3261e;font-weight:900;font-size:20px}
 .cmpst{margin:10px 0;font-size:16px}
 .btn[disabled]{opacity:.5;cursor:not-allowed}
+
+/* driver signature */
+.sign .sumbox{display:grid;gap:4px;margin:10px 0;padding:12px;border-radius:12px;background:color-mix(in srgb,var(--line) 18%,transparent)}
+.sign .sumbox div{display:flex;justify-content:space-between}.sign .sumbox .tot{font-size:20px;border-top:1px solid var(--line);padding-top:6px;margin-top:4px}
+.padwrap{position:relative;margin:8px 0 12px}
+#sigpad{display:block;width:100%;height:clamp(170px,32vh,260px);background:#fff;border:2px solid var(--ink);border-radius:12px;touch-action:none;cursor:crosshair}
+.padline{position:absolute;left:16px;right:16px;bottom:34px;border-bottom:1.5px dashed #9c8c72;color:#9c8c72;font-size:12px;pointer-events:none}
+.sigimg{display:block;max-width:100%;background:#fff;border:1px solid var(--line);border-radius:10px;margin:6px 0 10px}
