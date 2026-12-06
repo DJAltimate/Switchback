@@ -51,3 +51,10 @@ This repo deploys as a Cloudflare Worker with static assets (see `wrangler.jsonc
 - **Sounds** (♪ Sound button in the header): master switch, volume, and separate switches for Judging, Queue, Check-in and TV/results. Browsers only allow sound after one tap on the page, so tap the TV screen once.
 - Admin can fix any score under the Scores tab (edits keep a history of earlier totals).
 - Tests: `node test/queue.test.mjs`, `node test/email.test.mjs` and `node test/scoring.test.mjs`.
+
+## Bug reports
+
+- Every page has a **Report a bug** link at the bottom. Reports are saved to Firestore (`bugs`) with the page, device, theme and recent error messages. No name or registration data is included.
+- Admins see a **Bugs** button (with a count of new reports) in the header, where each report can be marked new / seen / fixed or deleted.
+- **Re-paste `firestore.rules`** into Firebase (Firestore Database > Rules > Publish) so reports can be saved.
+- Optional email for each report: in Cloudflare (Worker > Settings > Variables and Secrets) add `BUG_EMAIL` (where reports go). It reuses `RESEND_API_KEY` and `MAIL_FROM`. Without `BUG_EMAIL`, reports still land in the Bugs inbox.

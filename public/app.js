@@ -1,4 +1,5 @@
 import {init, DEMO} from './lib/store.js';
+import {initBugs, bugsPage, watchBugCount} from './bugs.js';
 import {deriveQueue, applyFree} from './lib/queue.js';
 import {calcTotal, rankClass, fmtTime} from './lib/scoring.js';
 const $ = s => document.querySelector(s), app = $('#app');
@@ -13,13 +14,15 @@ function disp(name) { const p = String(name).trim().split(/\s+/); return p.lengt
 
 async function main() {
   db = await init();
+  initBugs({db: () => db, user: () => user, esc});
   if (DEMO) { $('#demo').hidden = false; seedDemo(); }
-  db.onAuth(u => { user = u; who(); route(); });
+  let bugSub = null;
+  db.onAuth(u => { user = u; bugSub?.(); bugSub = null; who(); if (u?.admin) bugSub = watchBugCount(n => { const b = $('#bugn'); if (b) { b.textContent = n || ''; b.hidden = !n; } }); route(); });
   addEventListener('hashchange', route);
 }
 function who() {
   const snd = '<button class="btn sm" data-a="sndpanel">♪ Sound</button> ';
-  $('#who').innerHTML = snd + (user ? `<span class="muted">${esc(user.email)}${user.admin ? ' · admin' : ''}</span> <button class="btn sm" data-a="out">Sign out</button>` : `<a class="btn sm" href="#/signin">Sign in</a>`);
+  $('#who').innerHTML = snd + (user ? `<span class="muted">${esc(user.email)}${user.admin ? ' · admin' : ''}</span> ${user.admin ? '<a class="btn sm" href="#/bugs">Bugs <b id="bugn" class="bugn" hidden></b></a> ' : ''}<button class="btn sm" data-a="out">Sign out</button>` : `<a class="btn sm" href="#/signin">Sign in</a>`);
 }
 let lastHash = '';
 const THEMES = {'': 'Switchback (default)', rumble: 'Mini Rock Rumble'};
@@ -40,6 +43,7 @@ function route() {
   const p = location.hash.replace(/^#\/?/, '').split('/');
   if (p[0] === 'c' && p[1]) return contestPage(p[1], p[2] || 'info');
   if (p[0] === 'signin') return signInPage();
+  if (p[0] === 'bugs') return bugsPage(app, unsubs);
   listPage();
 }
 

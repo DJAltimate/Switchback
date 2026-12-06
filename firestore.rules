@@ -13,9 +13,23 @@ service cloud.firestore {
         && d.judge in ['confident', 'learn', 'no'];
     }
 
+    function validBug(d) {
+      return d.keys().hasOnly(['msg', 'expected', 'severity', 'email', 'ctx', 'ts', 'status', 'uid'])
+        && d.msg is string && d.msg.size() >= 5 && d.msg.size() <= 2000
+        && d.expected is string && d.expected.size() <= 1000
+        && d.severity in ['minor', 'broken', 'blocking']
+        && d.email is string && d.email.size() <= 120
+        && d.ctx is map && d.ctx.size() <= 12 && d.ts is int && d.status == 'new' && d.uid is string;
+    }
+
     match /admins/{id} {
       allow read: if signedIn() && request.auth.uid == id;
       allow write: if false;            // add admins by hand in the Firebase console
+    }
+    // Anyone can file a bug report (create only); only admins can read, triage or delete them.
+    match /bugs/{id} {
+      allow create: if validBug(request.resource.data);
+      allow read, update, delete: if isAdmin();
     }
     match /contests/{cid} {
       allow read: if true;
