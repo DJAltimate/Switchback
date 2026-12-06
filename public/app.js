@@ -99,7 +99,7 @@ function contestPage(cid, tab) {
 let drawLock = false;
 function draw(tab) {
   const c = ST.c; if (!c) { app.innerHTML = '<p class="muted">Loading…</p>'; return; }
-  if (['checkin', 'run', 'scores', 'setup'].includes(tab) && !user?.admin) tab = 'info';
+  if (['dash', 'checkin', 'run', 'scores', 'setup'].includes(tab) && !user?.admin) tab = 'info';
   if (tab === 'judge' && !user) tab = 'info';
   if (tab === 'scores' && ST.editing && ST.drawn === 'scores') return;
   if (tab === 'judge' && J.counting) return;
@@ -110,7 +110,7 @@ function draw(tab) {
   $('#tabbody')?.classList.remove('judgev'); wake(tab === 'judge' || tab === 'tv'); document.body.dataset.tab = tab;
   const tabs = [['info', 'Info'], ['register', 'Register'], ['live', 'Live'], ['results', 'Results'], ['media', 'Videos'], ['tv', 'TV']];
   if (user) tabs.push(['judge', 'Judge']);
-  if (user?.admin) tabs.push(['checkin', 'Check-in'], ['run', 'Run control'], ['scores', 'Scores'], ['setup', 'Setup']);
+  if (user?.admin) tabs.push(['dash', 'Dashboard'], ['checkin', 'Check-in'], ['run', 'Run control'], ['scores', 'Scores'], ['setup', 'Setup']);
   const acc = /^#[0-9a-f]{6}$/i.test(c.accent || '') ? c.accent : '';
   applyTheme(ST.themePreview ?? c.theme, ST.cid);
   if (acc) document.documentElement.style.setProperty('--acc', acc); else document.documentElement.style.removeProperty('--acc');
@@ -122,7 +122,7 @@ function draw(tab) {
   const shell = `<div class="hero" style="${bg}"><div class="kicker">${dateStr(c) || 'Dates coming soon'}</div><h1>${titleHtml(c)}</h1><div class="where">${esc(c.location)}</div></div><div class="tabs">${tabs.map(t => `<a class="tab ${t[0] === tab ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>`;
   if (ST.shell !== shell || !$('#tabbody')) { app.innerHTML = shell + '<div id="tabbody"></div>'; ST.shell = shell; }
   ST.drawn = tab;
-  ({info, register, live, results, media, tv, judge, checkin, run: runControl, scores: scoresTab, setup}[tab] || info)();
+  ({info, register, live, results, media, tv, judge, dash, checkin, run: runControl, scores: scoresTab, setup}[tab] || info)();
 }
 const dateStr = c => (c.dates || []).filter(d => d.date).map(d => `${esc(d.label || '')} ${esc(d.date)}`).join(' · ');
 
@@ -301,7 +301,55 @@ function live() {
     <div class="sub" style="margin-top:8px">On deck</div>${o.onDeck.map(r => `<div class="deck"><b>${esc(r.display)}</b> <span class="sub">${esc(cls(r.classId))}</span></div>`).join('') || '<div class="muted">—</div>'}</div>`; }).join('')
     + '<h2>Leaderboard</h2>' + boardHTML();
 }
-function results() { $('#tabbody').innerHTML = '<p class="sub">Lowest score wins. Ties are broken by the faster time.</p>' + boardHTML(); }
+function results() { $('#tabbody').innerHTML = `<div class="row exrow"><span class="sub grow">Lowest score wins. Ties are broken by the faster time.</span>${ST.scores.some(s => s.status === 'final') ? '<button class="btn sm" data-a="excopy">Copy as text</button><button class="btn sm" data-a="excsv">Download CSV</button>' : ''}</div>` + boardHTML(); }
+// ---------- contest-day dashboard (admin) ----------
+function dash() {
+  const c = ST.c, {q, runs} = queueNow(), es = ST.entries;
+  let owed = 0, coll = 0, freeN = 0, freeVal = 0, slots = 0;
+  es.forEach(e => slotsFor(e).forEach(s => { slots++; if (s.free) { freeN++; freeVal += s.fee; } else { owed += s.fee; if (s.run.paid) coll += s.fee; } }));
+  const here = es.filter(e => e.present), owesN = es.filter(e => slotsFor(e).some(s => !s.free && !s.run.paid)).length;
+  const techN = here.filter(e => slotsFor(e).some(s => !s.run.tech)).length, away = es.length - here.length;
+  const done = runs.filter(r => r.state === 'done').length, liveRuns = runs.filter(r => r.present !== false);
+  const vols = es.filter(e => e.present && e.judge && e.judge !== 'no').length, onDuty = Object.values(ST.live?.judges || {}).flat().length;
+  const tile = (n, l, sub = '', href = '') => `<${href ? `a href="${href}"` : 'div'} class="dtile">${''}<b>${n}</b><span>${l}</span>${sub ? `<i>${sub}</i>` : ''}</${href ? 'a' : 'div'}>`;
+  const ck = f => `#/c/${ST.cid}/checkin" data-a="ckgo" data-f="${f}`;
+  $('#tabbody').innerHTML = `<div class="dgrid">
+    ${tile(`${here.length}/${es.length}`, 'checked in', away ? `${away} not here yet` : 'everyone is here', ck('away'))}
+    ${tile('$' + coll, 'collected', `of $${owed} owed${freeN ? ` \u00b7 ${freeN} free ($${freeVal})` : ''}`, ck('owes'))}
+    ${tile(owesN, owesN === 1 ? 'person owes money' : 'people owe money', owesN ? '$' + (owed - coll) + ' outstanding' : 'all paid up', ck('owes'))}
+    ${tile(techN, 'here, need tech', techN ? 'tap to see who' : 'all teched', ck('tech'))}
+    ${tile(`${done}/${liveRuns.length}`, 'runs done', liveRuns.length ? Math.round(100 * done / liveRuns.length) + '% complete' : '', `#/c/${ST.cid}/run`)}
+    ${tile(`${onDuty}`, 'judges on duty', `${vols} volunteer${vols === 1 ? '' : 's'} here`, `#/c/${ST.cid}/run`)}
+  </div>
+  ${q.alerts.length ? `<div class="note"><b>${q.alerts.length} judge relief alert${q.alerts.length > 1 ? 's' : ''}.</b> <a href="#/c/${ST.cid}/run">Open Run control</a></div>` : ''}
+  <h2>Courses</h2>${(c.courses || []).map(co => { const o = q.courses[co.id];
+    return `<div class="card drow"><b>${esc(co.name)}</b><span>${o.running ? 'Running: ' + esc(o.running.display) : o.called ? 'At the line: ' + esc(o.called.display) : '<span class="muted">Idle</span>'}</span><span class="sub">${o.waitingCount} waiting</span></div>`; }).join('')}
+  <h2>Classes</h2>${(c.classes || []).map(k => { const rs = liveRuns.filter(r => r.classId === k.id), d = rs.filter(r => r.state === 'done').length, pct = rs.length ? Math.round(100 * d / rs.length) : 0;
+    return `<div class="card dcls"><div class="row"><b class="grow">${esc(k.name)}</b><span class="sub">${d}/${rs.length} done</span></div><div class="bar"><i style="width:${pct}%"></i></div></div>`; }).join('') || '<p class="muted">No classes yet.</p>'}
+  <p class="sub">Updates live. Tap a box to jump to that list.</p>`;
+}
+
+// ---------- export results ----------
+function exportRows() {
+  const full = rid => { const r = ST.runs.find(x => x.id === rid), e = r && ST.entries.find(x => x.id === r.uid); return user?.admin && e && r.k === 0 && e.adult ? e.name : ''; };
+  return (ST.c.classes || []).flatMap(k => rankClass(ST.scores.filter(s => s.classId === k.id)).map(r => ({cls: k.name, rank: r.rank, name: r.display, full: full(r.runId || r.id), pts: r.total, time: fmtTime(r.timeMs), out: r.pointOut ? 'yes' : '', timeout: r.timedOut ? 'yes' : ''})));
+}
+function exportCSV() {
+  const q = v => /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
+  const rows = exportRows(), adm = !!user?.admin;
+  const head = ['Class', 'Place', 'Driver', ...(adm ? ['Full name (registrant)'] : []), 'Points', 'Time', 'Point out', 'Ran out of time'];
+  const csv = [head, ...rows.map(r => [r.cls, r.rank, r.name, ...(adm ? [r.full] : []), r.pts, r.time, r.out, r.timeout])].map(l => l.map(q).join(',')).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], {type: 'text/csv'}));
+  a.download = (ST.c.name || 'results').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') + '-results.csv'; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+async function exportText() {
+  const by = {}; exportRows().forEach(r => (by[r.cls] = by[r.cls] || []).push(r));
+  const medal = n => ['\ud83e\udd47', '\ud83e\udd48', '\ud83e\udd49'][n - 1] || n + '.';
+  const txt = `\ud83c\udfc6 ${ST.c.name} results${dateStr(ST.c) ? ' (' + dateStr(ST.c).replace(/&amp;/g, '&') + ')' : ''}\n` + Object.entries(by).map(([k, rs]) => `\n${k}\n` + rs.map(r => `${medal(r.rank)} ${r.name}: ${r.pts} pts, ${r.time}${r.out ? ' (point out)' : ''}`).join('\n')).join('\n') + '\n\nLowest score wins; ties go to the faster time.';
+  try { await navigator.clipboard.writeText(txt); toast('Results copied. Paste them into a post.'); }
+  catch (e) { const w = document.createElement('textarea'); w.value = txt; document.body.appendChild(w); w.select(); try { document.execCommand('copy'); toast('Results copied.'); } catch (x) { toast('Could not copy. Use Download CSV instead.'); } w.remove(); }
+}
 function podium(rows) {
   const t = rows.slice(0, 3); if (!t.length) return '';
   const order = [t[1], t[0], t[2]], pc = ['p2', 'p1', 'p3'];
@@ -409,6 +457,21 @@ function judge() {
   };
   tick(); tmr = setInterval(tick, 250);
 }
+
+// ---------- toast with optional undo ----------
+let toastT = null;
+function toast(msg, undo, ms = 7000) {
+  let el = $('#toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.className = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  el.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button class="btn sm" id="toastundo">Undo</button>' : ''}<button class="tx" aria-label="Dismiss">\u2715</button>`;
+  el.hidden = false; el.classList.add('show'); clearTimeout(toastT);
+  const close = () => { el.classList.remove('show'); el.hidden = true; };
+  el.querySelector('.tx').onclick = close;
+  if (undo) el.querySelector('#toastundo').onclick = async () => { close(); try { await undo(); undoBloop(); toast('Undone.', null, 2500); } catch (e) { toast('Could not undo: ' + e.message); } };
+  toastT = setTimeout(close, ms);
+}
+const strip = d => { const {id, ...rest} = d || {}; return rest; };
+const snapDocs = paths => paths.map(p => { const id = p.split('/').pop(), col = p.split('/').slice(-2, -1)[0], d = (col === 'runs' ? ST.runs : col === 'scores' ? ST.scores : ST.entries).find(x => x.id === id); return [p, d ? strip(d) : null]; });
+const restoreDocs = snap => Promise.all(snap.map(([p, d]) => d ? db.set(p, d, false) : db.del(p)));
 
 // ---------- keep the screen on (judge and TV) ----------
 let wl = null, wlWant = false;
@@ -566,7 +629,8 @@ document.addEventListener('change', e => {
   if (t.closest('#rf')) { if (t.name === 'young' || t.dataset.cls) { if (t.name === 'young') reg.young = Number(t.value); register(); } }
   if (t.dataset.a === 'jto') { J.timedOut = t.checked; judge(); }
   if (t.dataset.a === 'addj') { if (t.value) judgeEdit(0, j => (j[t.dataset.c] = [...(j[t.dataset.c] || []), t.value])); }
-  if (t.dataset.a === 'ck') { const en = entryById(t.dataset.id), s = slotById(en, t.dataset.s); patchRun(en, s, {[t.dataset.f]: t.checked}); checkTick(); }
+  if (t.dataset.a === 'ck') { const en = entryById(t.dataset.id), s = slotById(en, t.dataset.s), f = t.dataset.f, v = t.checked; patchRun(en, s, {[f]: v}); checkTick();
+    if (f === 'paid') toast(`${v ? 'Paid' : 'Unpaid'}: ${en.name}, ${s.k.name} ($${s.fee}).`, () => patchRun(en, s, {paid: !v}), 5000); }
   if (t.dataset.p && D && t.tagName === 'SELECT') { put(D, t.dataset.p, t.value); if (t.dataset.p === 'theme') { applyTheme(t.value, ST.cid); db.set('contests/' + ST.cid, {theme: t.value}); } }
 });
 document.addEventListener('submit', e => { if (e.target.id === 'rf') { e.preventDefault(); submitReg(e.target); } });
@@ -580,17 +644,22 @@ document.addEventListener('click', async e => {
   else if (a === 'fs') { try { await document.documentElement.requestFullscreen(); } catch (x) {} }
   else if (a === 'bigscreen') { e.preventDefault(); document.body.classList.toggle('big-screen'); }
   else if (a === 'accreset') { D.accent = ''; await db.set('contests/' + ST.cid, {accent: ''}); ST.drawn = null; setup(); }
+  else if (a === 'ckgo') { ST.ckf = t.dataset.f; ST.q = ''; }
+  else if (a === 'excsv') exportCSV();
+  else if (a === 'excopy') exportText();
   else if (a === 'ckf') { ST.ckf = t.dataset.f; checkin(); }
   else if (a === 'tog') { ST.open = {...(ST.open || {}), [id]: !(ST.open || {})[id]}; checkin(); }
-  else if (a === 'here') setPresent(en);
+  else if (a === 'here') { const was = en.present; await setPresent(en); if (was) toast(`${en.name} marked not here.`, () => setPresent({...en, present: false})); }
   else if (a === 'fp') db.set(`contests/${ST.cid}/entries/${id}`, {free: Math.min((en.free || 0) + 1, slotsFor(en).length)});
   else if (a === 'fm') db.set(`contests/${ST.cid}/entries/${id}`, {free: Math.max(0, (en.free || 0) - 1)});
   else if (a === 'rate') { const s = slotById(en, t.dataset.s); patchRun(en, s, {young: !s.young}); }
   else if (a === 'dp') addDriver(en, t.dataset.k, 1);
   else if (a === 'dm') addDriver(en, t.dataset.k, -1);
-  else if (a === 'delentry') { if (confirm('Delete this registration and its run entries? This cannot be undone.')) { for (const s of slotsFor(en)) await db.del(`contests/${ST.cid}/runs/${s.id}`); await db.del(`contests/${ST.cid}/entries/${id}`); } }
+  else if (a === 'delentry') { const snap = snapDocs([`contests/${ST.cid}/entries/${id}`, ...slotsFor(en).map(s => `contests/${ST.cid}/runs/${s.id}`)]); for (const s of slotsFor(en)) await db.del(`contests/${ST.cid}/runs/${s.id}`); await db.del(`contests/${ST.cid}/entries/${id}`); toast(`Deleted ${en.name}\u2019s registration.`, () => restoreDocs(snap), 10000); }
   else if (a === 'walkin') walkIn();
-  else if (a === 'st') setState(t.dataset.r, t.dataset.v);
+  else if (a === 'st') { const rid = t.dataset.r, v = t.dataset.v, snap = snapDocs([`contests/${ST.cid}/runs/${rid}`]); await setState(rid, v);
+    const r = snap[0][1], msg = {back: `${r?.display || 'Driver'} sent to the back of the line.`, done: `Run ended for ${r?.display || 'driver'} (no score).`}[v];
+    if (msg) toast(msg, () => restoreDocs(snap)); }
   else if (a === 'pin') pinSubmit();
   else if (a === 'jc') { J = {courseId: t.dataset.c}; judge(); }
   else if (a === 'jstart') startCountdown(t.dataset.r);
@@ -602,11 +671,11 @@ document.addEventListener('click', async e => {
   else if (a === 'jfinish') { const r = curRun(); J.timeMs = Math.min(Date.now() - r.startedAt, (ST.c.timeLimitSec || 180) * 1000); J.finishing = true; judge(); }
   else if (a === 'jback') { J.finishing = false; judge(); }
   else if (a === 'jsubmit') { const r = curRun(); clearTimeout(wt); await db.set(`contests/${ST.cid}/scores/${r.id}`, scoreDoc(r, 'final')); await db.set(`contests/${ST.cid}/runs/${r.id}`, {state: 'done', finishedAt: Date.now()}); submitChime(); J = {courseId: J.courseId}; judge(); }
-  else if (a === 'jvoid') { if (confirm('Void this run and put the contestant back at the line? Their score so far is discarded.')) { await db.del(`contests/${ST.cid}/scores/${t.dataset.r}`).catch(() => {}); await db.set(`contests/${ST.cid}/runs/${t.dataset.r}`, {state: 'called', startedAt: null}); J = {courseId: J.courseId}; } }
+  else if (a === 'jvoid') { const rid = t.dataset.r, snap = snapDocs([`contests/${ST.cid}/scores/${rid}`, `contests/${ST.cid}/runs/${rid}`]); await db.del(`contests/${ST.cid}/scores/${rid}`).catch(() => {}); await db.set(`contests/${ST.cid}/runs/${rid}`, {state: 'called', startedAt: null}); J = {courseId: J.courseId}; judge(); toast('Run voided. The driver is back at the line.', async () => { J = {courseId: J.courseId}; await restoreDocs(snap); }, 10000); }
   else if (a === 'editscore') { ST.editing = {runId: t.dataset.r}; scoresTab(); }
   else if (a === 'cancelscore') { ST.editing = null; scoresTab(); }
   else if (a === 'savescore') saveScore();
-  else if (a === 'delscore') { if (confirm('Delete this score and put the run back in the queue?')) { const id = ST.editing.runId; await db.del(`contests/${ST.cid}/scores/${id}`); await db.set(`contests/${ST.cid}/runs/${id}`, {state: 'waiting', seq: Date.now(), startedAt: null}); ST.editing = null; scoresTab(); } }
+  else if (a === 'delscore') { const id = ST.editing.runId, snap = snapDocs([`contests/${ST.cid}/scores/${id}`, `contests/${ST.cid}/runs/${id}`]); await db.del(`contests/${ST.cid}/scores/${id}`); await db.set(`contests/${ST.cid}/runs/${id}`, {state: 'waiting', seq: Date.now(), startedAt: null}); ST.editing = null; scoresTab(); toast('Score deleted and the run put back in the queue.', () => restoreDocs(snap), 10000); }
 
   else if (a === 'relieve') judgeEdit(0, j => (j[t.dataset.c] = (j[t.dataset.c] || []).filter(u => u !== t.dataset.u)));
   else if (a === 'swap') judgeEdit(0, j => (j[t.dataset.c] = (j[t.dataset.c] || []).filter(u => u !== t.dataset.u).concat(t.dataset.n)));

@@ -174,3 +174,18 @@ body.tv main{max-width:none;padding:0;height:100vh}
 .judgev .jto{display:flex;align-items:center;gap:12px;font-size:17px;padding:10px 0}.judgev .jto input{width:28px;height:28px}
 /* on phones the judge screen skips the big banner so the scoring controls sit right under the tabs */
 @media(max-width:700px){body[data-tab="judge"] .hero{display:none}}
+
+/* toast with undo */
+.toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translate(-50%,20px);opacity:0;z-index:60;display:flex;align-items:center;gap:10px;max-width:min(560px,calc(100vw - 24px));padding:10px 10px 10px 16px;border-radius:12px;background:#1b1612;color:#f3ead6;box-shadow:0 8px 28px rgba(0,0,0,.35);transition:opacity .2s,transform .2s;font-weight:600}
+.toast.show{opacity:1;transform:translate(-50%,0)}.toast span{flex:1}.toast .btn{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:800}
+.toast .tx{background:none;border:0;color:#bfb49c;font-size:16px;cursor:pointer;padding:6px}
+.exrow{align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.toast[hidden]{display:none}
+/* dashboard */
+.dgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+.dtile{display:flex;flex-direction:column;gap:2px;padding:14px;border-radius:14px;background:var(--card);border:1.5px solid var(--line);color:var(--ink);text-decoration:none}
+a.dtile:hover{border-color:var(--acc)}.dtile b{font:800 30px/1 var(--head)}.dtile span{font-weight:600}.dtile i{font-style:normal;color:var(--mut);font-size:13px}
+.drow{display:grid;grid-template-columns:1fr 1.6fr auto;gap:8px;align-items:center}
+.dcls .bar{height:8px;border-radius:6px;background:var(--line);overflow:hidden;margin-top:8px;opacity:.9}.dcls .bar i{display:block;height:100%;background:var(--acc)}
+@media(max-width:480px){.drow{grid-template-columns:1fr;gap:2px}}
+.toast{width:max-content}
