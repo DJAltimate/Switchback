@@ -27,8 +27,8 @@ This repo deploys as a Cloudflare Worker with static assets (see `wrangler.jsonc
    - `FIREBASE_API_KEY` (same apiKey as config.js) as plain text
    - `FIREBASE_PROJECT_ID` as plain text
    - `RESEND_API_KEY` as a **Secret**
-   - `MAIL_FROM` (for example `Mini Rock Rumble <events@yourdomain.com>`) as plain text
-5. Add your `*.workers.dev` address (or custom domain) to Firebase > Authentication > Settings > Authorized domains.
+   - `MAIL_FROM` (for example `Mini Rock Rumble <events@minirockrumble.com>` (an address on the domain you verified in Resend)) as plain text
+5. Add your `*.workers.dev` address **and** `events.minirockrumble.com` to Firebase > Authentication > Settings > Authorized domains (Google and email-link sign-in only work on listed domains).
 6. Edit `public/config.js` with your Firebase keys (you can do this on GitHub); Cloudflare redeploys automatically.
 
 ## 4. First run
@@ -58,3 +58,18 @@ This repo deploys as a Cloudflare Worker with static assets (see `wrangler.jsonc
 - Admins see a **Bugs** button (with a count of new reports) in the header, where each report can be marked new / seen / fixed or deleted.
 - **Re-paste `firestore.rules`** into Firebase (Firestore Database > Rules > Publish) so reports can be saved.
 - Optional email for each report: in Cloudflare (Worker > Settings > Variables and Secrets) add `BUG_EMAIL` (where reports go). It reuses `RESEND_API_KEY` and `MAIL_FROM`. Without `BUG_EMAIL`, reports still land in the Bugs inbox.
+
+
+## Custom domain: events.minirockrumble.com (registrar: GoDaddy)
+
+A Cloudflare Worker can only be attached to a hostname whose DNS zone is on Cloudflare, and a plain CNAME at GoDaddy pointing to the `workers.dev` address will not work. So the one-time setup is to let Cloudflare (free plan) run the DNS for `minirockrumble.com`, and keep GoDaddy as the registrar.
+
+1. **Add the domain to Cloudflare.** Cloudflare dashboard > Domains > Onboard a domain > `minirockrumble.com` > Free plan. Cloudflare scans and imports the existing DNS records.
+2. **Check the imported records before switching.** Compare them with GoDaddy > DNS. Make sure everything is there: the records for the main minirockrumble.com website (A / `www` CNAME; set these to "DNS only" if the host asks for it) and the **Resend records** (the `send` MX and SPF TXT, and the `resend._domainkey` DKIM TXT). Email records must be "DNS only" (grey cloud).
+3. **Switch the nameservers at GoDaddy.** If DNSSEC is on at GoDaddy, turn it off first. Then GoDaddy > My Products > minirockrumble.com > DNS > Nameservers > Change > "I'll use my own nameservers", and enter the two Cloudflare nameservers shown on the Cloudflare page. This can take from minutes up to a day. Cloudflare emails you when the zone is active.
+4. **Attach the app.** Cloudflare > Workers & Pages > `switchback` > Settings > Domains & Routes > Add > Custom domain > `events.minirockrumble.com`. Cloudflare creates the DNS record and the HTTPS certificate itself. There is no CNAME to create by hand. Do this only after step 3 shows the zone as Active. (If you later want it kept in code, add `"routes": [{"pattern": "events.minirockrumble.com", "custom_domain": true}]` to `wrangler.jsonc`. Do not add it before the zone is active, because the deploy will fail.)
+5. **Firebase.** Authentication > Settings > Authorized domains > add `events.minirockrumble.com`.
+6. **Resend.** Resend > Domains: `minirockrumble.com` should show Verified. If it still shows pending after step 3, click Verify again.
+7. **Cloudflare variables.** Set `MAIL_FROM` to `Mini Rock Rumble <events@minirockrumble.com>`, and `BUG_EMAIL` to wherever bug reports should go. Redeploy, then use Bugs > Send test email.
+
+The `*.workers.dev` address keeps working as a backup.
