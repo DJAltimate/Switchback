@@ -139,3 +139,13 @@ The `*.workers.dev` address keeps working as a backup.
 - **Registration form builder** (Setup > Registration form): name, email, the 13-or-older confirmation, the 18+ fee question and the class picker are always included. Organizers choose whether to ask about young drivers, judging, setup help and a custom free-entry question, and add their own questions (short or long answer, number, dropdown, multiple choice, checkboxes). Forms can be saved as templates. Answers show on Check-in.
 - **Emails:** new applications email `ADMIN_EMAIL` (add it in Cloudflare; falls back to `BUG_EMAIL`), and decisions email the applicant. Both reuse `RESEND_API_KEY` and `MAIL_FROM`.
 - **Re-paste `firestore.rules`** into Firebase and publish (adds competitions, applications, forms and moderator access).
+
+## Run timing
+
+- **Who controls the clock:** with two judges, only the **lead** can start, cancel and stop the run. With one judge, the seated judge does. Other screens show "The lead judge starts the run."
+- **Start:** pressing Start sets GO three seconds ahead on the server's clock. Both judges' phones and the TV count down 3-2-1 together and beep, then time from that moment. Cancel during the countdown resets it on every screen.
+- **Stop:** the official time is when the **lead** presses Stop clock (or hits Point OUT). That time is saved on the run and freezes every screen's timer. The second judge's Finish only moves them to the compare screen.
+- **Shared clock:** each signed-in device measures the difference between its clock and the server's once, so phones with slightly wrong clocks still agree.
+- **Sync badge:** the Judge tab shows ✓ Synced, Saving N…, or Offline.
+- **Re-paste `firestore.rules`** into Firebase and publish (adds `clocks`).
+- **Testing tip:** browsers slow down background windows (timers fire about once a second, or once a minute after a while, and live updates arrive late). When testing several accounts on one computer, keep every window visible side by side, or use separate devices.

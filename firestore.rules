@@ -65,6 +65,10 @@ service cloud.firestore {
       allow create: if isAdmin() || isMod(request.resource.data.get('compId', ''));
       allow update, delete: if isAdmin() || isMod(resource.data.get('compId', ''));
     }
+    // Each device writes a server timestamp here to measure its clock offset.
+    match /clocks/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
     // Anyone can file a bug report (create only); only admins can read, triage or delete them.
     match /bugs/{id} {
       allow create: if validBug(request.resource.data);

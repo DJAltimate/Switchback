@@ -14,7 +14,9 @@ async function firebase() {
   let db; try { db = F.initializeFirestore(app, {localCache: F.persistentLocalCache({tabManager: F.persistentMultipleTabManager()})}); } catch (e) { db = F.getFirestore(app); }
   // Firestore applies a write on this device at once but only resolves it when the server confirms, which never
   // happens with no signal. Resolve after a short wait so the screen never hangs; report real failures separately.
-  const soft = pr => { pr.catch(e => dispatchEvent(new CustomEvent('sb-write-error', {detail: e}))); return Promise.race([pr, new Promise(r => setTimeout(r, 1500))]); };
+  // Counts writes the server hasn't confirmed yet, so screens can show "Saving..." vs "Synced".
+  let pending = 0; const ping = () => dispatchEvent(new CustomEvent('sb-sync', {detail: pending}));
+  const soft = pr => { pending++; ping(); pr.catch(e => dispatchEvent(new CustomEvent('sb-write-error', {detail: e}))).finally(() => { pending--; ping(); }); return Promise.race([pr, new Promise(r => setTimeout(r, 1500))]); };
   const ref = p => { const s = p.split('/'); return s.length % 2 ? F.collection(db, p) : F.doc(db, p); };
   return {
     demo: false,
@@ -46,6 +48,13 @@ async function firebase() {
       return F.onSnapshot(F.query(F.collection(db, p), F.where(field, '==', value)), s => cb(s.docs.map(d => ({id: d.id, ...d.data()}))), e => console.warn(p, e.code));
     },
     async get(p) { const s = await F.getDoc(F.doc(db, p)); return s.exists() ? {id: s.id, ...s.data()} : null; },
+    pending: () => pending,
+    // Server time minus this device's clock, so every phone times runs from the same clock.
+    async clockOffset(uid) {
+      const ref = F.doc(db, 'clocks/' + uid), t0 = Date.now();
+      await F.setDoc(ref, {t: F.serverTimestamp()}); const s = await F.getDocFromServer(ref), t1 = Date.now();
+      const srv = s.data()?.t?.toMillis?.(); return srv ? Math.round(srv - (t0 + t1) / 2) : 0;
+    },
     async list(p) { const s = await F.getDocs(F.collection(db, p)); return s.docs.map(d => ({id: d.id, ...d.data()})); },
     set: (p, d, merge = true) => soft(F.setDoc(F.doc(db, p), d, {merge})),
     del: p => soft(F.deleteDoc(F.doc(db, p))),
@@ -70,6 +79,7 @@ function demo() {
     async emailLink() { alert('Demo mode: no email is sent. Use the Google button to sign in.'); },
     async signOut() { user = null; authCb(null); },
     async idToken() { return 'demo'; },
+    pending: () => 0, async clockOffset() { return 0; },
     async list(p) { return Object.keys(data).filter(k => k.startsWith(p + '/') && !k.slice(p.length + 1).includes('/')).map(k => ({id: k.split('/').pop(), ...data[k]})); },
     watchWhere(p, field, value, cb) { return this.watch(p, l => cb(l.filter(x => x[field] === value))); },
     watch(p, cb) { const f = () => cb(isCol(p) ? kids(p) : (data[p] ? {id: p.split('/').pop(), ...data[p]} : null)); subs.add(f); f(); return () => subs.delete(f); },
