@@ -20,7 +20,8 @@ service cloud.firestore {
         && d.email == request.auth.token.email
         && d.counts is map && d.young is int && d.young >= 0 && d.young <= 6
         && d.adult is bool && d.ack == true
-        && d.judge in ['confident', 'learn', 'no'];
+        && d.judge in ['confident', 'learn', 'no']
+        && (!('answers' in d) || (d.answers is map && d.answers.size() <= 40));
     }
 
     function validBug(d) {
@@ -51,6 +52,12 @@ service cloud.firestore {
         && request.resource.data.compName is string && request.resource.data.compName.size() > 1 && request.resource.data.compName.size() <= 80;
       allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
       allow update, delete: if isAdmin();
+    }
+    // Saved registration form templates. Admins can save any; moderators save them for their own competition.
+    match /forms/{id} {
+      allow read: if signedIn();
+      allow create: if isAdmin() || isMod(request.resource.data.get('compId', ''));
+      allow update, delete: if isAdmin() || isMod(resource.data.get('compId', ''));
     }
     // Saved scoring rulesets. Admins can save any; moderators save them for their own competition.
     match /rulesets/{id} {

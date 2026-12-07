@@ -127,3 +127,15 @@ The `*.workers.dev` address keeps working as a backup.
 - Not automated: SORRCA scale points, W.E. R.C. Rock realism bonuses, WRCCA tie-breaks by best course. Add those by editing scores.
 - **Re-paste `firestore.rules`** into Firebase and publish (adds `rulesets`).
 - Point values were checked on 2026-12-06 from the sources linked in `public/lib/rulesets.js`. Rules change: re-check before a sanctioned event.
+
+## Competitions, moderators and registration forms
+
+- **Roles.** Admins (the `admins` collection) can do everything. Moderators run one or more competitions: they create that competition's events, edit setup, check-in, scoring and forms. Everyone else registers, competes and watches.
+- **Competitions** are series of events (for example Mini Rock Rumble). Each event belongs to one competition: an admin sets it in Setup > Competition. Events with no competition are admin-only, as before.
+- **Your existing Mini Rock Rumble event:** go to Admin > Competitions > New competition, name it "Mini Rock Rumble", then open the event's Setup and choose it under Competition. Save.
+- **Applications.** Organizers apply at `#/apply` (linked from the home page). Admins review them under Admin > Applications. Approving creates the competition and makes the applicant its moderator.
+- **Moderators are matched by the email they sign in with.** On a competition's page, moderators can add co-moderators by email.
+- **New events** made from a competition page copy the classes, courses, scoring, rules, theme and registration form of its latest event.
+- **Registration form builder** (Setup > Registration form): name, email, the 13-or-older confirmation, the 18+ fee question and the class picker are always included. Organizers choose whether to ask about young drivers, judging, setup help and a custom free-entry question, and add their own questions (short or long answer, number, dropdown, multiple choice, checkboxes). Forms can be saved as templates. Answers show on Check-in.
+- **Emails:** new applications email `ADMIN_EMAIL` (add it in Cloudflare; falls back to `BUG_EMAIL`), and decisions email the applicant. Both reuse `RESEND_API_KEY` and `MAIL_FROM`.
+- **Re-paste `firestore.rules`** into Firebase and publish (adds competitions, applications, forms and moderator access).

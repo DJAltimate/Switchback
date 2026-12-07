@@ -4,13 +4,13 @@ import {initOrgs, watchComps, onComps, compById, myComps, isStaffOf, applyPage, 
 import {deriveQueue, applyFree} from './lib/queue.js';
 import {calcTotal, rankClass, fmtTime} from './lib/scoring.js';
 import {RULESETS} from './lib/rulesets.js';
+import {formOf, fieldsHTML, readAnswer, missingAnswers, cleanAnswers, answersText, builderHTML, BUILT_IN_FORMS, newFieldId} from './forms.js';
 import {cardSig, compareCards, canFinalize} from './lib/twojudge.js';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid8 = () => Math.random().toString(36).slice(2, 8);
 const slug = n => n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
 let db, user = null, unsubs = [], ST = {}, tmr = null, wt = null, tvt = null, tvi = 0, J = {}, actx = null; // ST = live data for the current contest
-const HEARD = ['Facebook (Post/Event/Group)', 'Word of Mouth/Friend', 'In Store at Fast & Fun Toy and Hobby', 'YouTube', 'Searched online', 'Other'];
 
 function clearSubs() { unsubs.forEach(u => u()); unsubs = []; ST = {}; clearInterval(tmr); clearTimeout(wt); clearInterval(tvt); tvt = null; }
 function disp(name) { const p = String(name).trim().split(/\s+/); return p.length > 1 ? p[0] + ' ' + p[p.length - 1][0] + '.' : p[0]; }
@@ -117,6 +117,7 @@ function staffSubs() {
   const cid = ST.cid; if (!cid || ST.staffOn || !STAFF()) return; ST.staffOn = true;
   judgeWatch(cid);
   unsubs.push(db.watch('rulesets', r => { ST.rulesets = r.sort((a, b) => a.name.localeCompare(b.name)); const sel = $('#rssel'); if (sel) { const v = sel.value; sel.innerHTML = rsOptions(); sel.value = v; } }));
+  unsubs.push(db.watch('forms', f => { ST.forms = f.sort((a, b) => a.name.localeCompare(b.name)); }));
   unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; ST.entries = e; ST.loaded.entries = true; draw(ST.tab); }));
 }
 // Two-judge data (seats and each judge's scorecard) is only readable by judges and admins, so it is watched once the person is one.
@@ -189,24 +190,26 @@ function register() {
   const mine = ST.mine;
   if (!c.regOpen && !mine) { body.innerHTML = '<div class="card"><span class="pill w">Registration is closed.</span></div>'; return; }
   if (!reg.init || reg.cid !== ST.cid) {
-    Object.assign(reg, {init: true, cid: ST.cid, first: (user.name || '').split(' ')[0] || '', last: (user.name || '').split(' ').slice(1).join(' '), heard: '', prev: '', setup: '', judge: '', adult: '', young: 0, counts: {}, ack: false, age13: false}, mine ? mine.form || {} : {});
+    Object.assign(reg, {init: true, cid: ST.cid, first: (user.name || '').split(' ')[0] || '', last: (user.name || '').split(' ').slice(1).join(' '), heard: '', prev: '', setup: '', judge: '', adult: '', young: 0, counts: {}, ack: false, age13: false, freeAsk: false, answers: {}}, mine ? mine.form || {} : {});
+    // Older entries kept these two answers as their own fields.
+    reg.answers = {...(reg.heard ? {heard: reg.heard} : {}), ...(reg.prev ? {prev: reg.prev} : {}), ...(reg.answers || {})};
   }
-  const maxD = 1 + Number(reg.young || 0);
+  const F = formOf(c);
+  const maxD = 1 + (F.askYoung ? Number(reg.young || 0) : 0);
   body.innerHTML = `${mine ? '<div class="good">You are registered. You can update your entries below until registration closes.</div>' : ''}
   <form id="rf">
   <label class="f">First name</label><input type="text" name="first" value="${esc(reg.first)}" required maxlength="40">
   <label class="f">Last name</label><input type="text" name="last" value="${esc(reg.last)}" required maxlength="40">
   <label class="f">Email</label><input type="email" value="${esc(user.email)}" disabled>
-  <label class="f">How did you hear about this event?</label><select name="heard">${['', ...HEARD].map(h => `<option ${reg.heard === h ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select>
-  <label class="f">Have you attended a previous event?</label>${radio('prev', ['Yes', 'No'])}
+  ${fieldsHTML(F, reg.answers, esc)}
   <label class="f">Are you 18 or older? (sets your entry fee)</label>${radio('adult', ['Yes, 18 or older', 'No, 17 or younger'])}
   <label class="f"><input type="checkbox" name="age13" ${reg.age13 ? 'checked' : ''}> I am 13 or older, OR I am a parent or guardian registering for myself and/or my child 12 or younger.</label>
-  <div class="note">Children 12 and under cannot register online. A parent registers and only enters a <b>number</b> below. Please do not type any child's name, age or other details here. We will collect those in person.</div>
-  <label class="f">Additional drivers 13 and younger you are bringing</label><select name="young">${[0, 1, 2, 3, 4, 5].map(n => `<option ${Number(reg.young) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
-  <label class="f">Can you help with setup the day or evening before? (Volunteers can earn a free entry)</label>${radio('setup', ['Yes, happy to help', 'No'])}
-  <label class="f">Would you be a fair, impartial judge? (Volunteers can earn a free entry)</label>
-  ${radio('judge', [['confident', 'Yes, I feel confident judging'], ['learn', "I haven't judged before but I'm willing to learn"], ['no', 'No']])}
-  <h2>Classes</h2><p class="sub">Choose how many drivers you will enter in each class (0 for none). You can enter up to ${maxD}.</p>
+  <div class="note">Children 12 and under cannot register online. ${F.askYoung ? 'A parent registers and only enters a <b>number</b> below. ' : 'A parent or guardian registers. '}Please do not type any child's name, age or other details here. We will collect those in person.</div>
+  ${F.askYoung ? `<label class="f">Additional drivers 13 and younger you are bringing</label><select name="young">${Array.from({length: (Number(F.maxYoung) || 5) + 1}, (_, n) => `<option ${Number(reg.young) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>` : ''}
+  ${F.setup ? `<label class="f">${esc(F.setupLabel)}</label>${radio('setup', ['Yes, happy to help', 'No'])}` : ''}
+  ${F.judge ? `<label class="f">${esc(F.judgeLabel)}</label>${radio('judge', [['confident', 'Yes, I feel confident judging'], ['learn', "I haven't judged before but I'm willing to learn"], ['no', 'No']])}` : ''}
+  ${F.freeAsk && F.freeAskLabel ? `<label class="f"><input type="checkbox" name="freeAsk" ${reg.freeAsk ? 'checked' : ''}> ${esc(F.freeAskLabel)}</label>` : ''}
+  <h2>Classes</h2>${F.classIntro ? `<p>${esc(F.classIntro)}</p>` : ''}<p class="sub">${maxD > 1 ? `Choose how many drivers you will enter in each class (0 for none). You can enter up to ${maxD}.` : 'Choose the classes you will enter.'}</p>
   ${(c.classes || []).map(k => `<label class="f">${esc(k.name)} <span class="sub">$${k.feeAdult} / $${k.feeYoung}</span></label>
     <select data-cls="${k.id}">${Array.from({length: maxD + 1}, (_, n) => `<option ${Number(reg.counts[k.id] || 0) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
     ${Number(reg.counts[k.id] || 0) > 0 && k.rules ? `<details><summary>Rules for ${esc(k.name)}</summary><div class="rules">${esc(k.rules)}</div></details>` : ''}`).join('')}
@@ -220,16 +223,20 @@ async function submitReg(form) {
   const c = ST.c, msg = $('#rmsg'), r = reg;
   const bad = t => { msg.innerHTML = `<div class="note">${esc(t)}</div>`; };
   if (!r.first || !r.last) return bad('Please enter your name.');
-  if (!r.prev || !r.adult || !r.setup || !r.judge) return bad('Please answer every question.');
+  const F = formOf(c), miss = missingAnswers(F, r.answers);
+  if (!r.adult || (F.setup && !r.setup) || (F.judge && !r.judge)) return bad('Please answer every question.');
+  if (miss.length) return bad('Please answer: ' + miss.join(', '));
   if (!r.age13) return bad('Please confirm the 13-or-older statement.');
   const counts = {}; let total = 0;
   (c.classes || []).forEach(k => { const n = Number(r.counts[k.id] || 0); if (n) { counts[k.id] = n; total += n; } });
   if (!total) return bad('Choose at least one class.');
   if (!r.ack) return bad('Please confirm you read the rules.');
-  const entry = {uid: user.uid, name: `${r.first.trim()} ${r.last.trim()}`, email: user.email, heard: r.heard || '', prev: r.prev === 'Yes',
-    setup: r.setup.startsWith('Yes'), judge: r.judge, adult: r.adult.startsWith('Yes'), young: Number(r.young), counts, ack: true,
+  const answers = cleanAnswers(F, r.answers);
+  const entry = {uid: user.uid, name: `${r.first.trim()} ${r.last.trim()}`, email: user.email, heard: String(answers.heard || ''), prev: answers.prev === 'Yes',
+    setup: F.setup ? String(r.setup).startsWith('Yes') : false, judge: F.judge ? r.judge : 'no', adult: r.adult.startsWith('Yes'), young: F.askYoung ? Number(r.young) : 0, counts, ack: true,
+    freeAsk: !!(F.freeAsk && r.freeAsk), answers,
     ts: Date.now(), present: ST.mine ? !!ST.mine.present : false, free: ST.mine ? ST.mine.free || 0 : 0,
-    form: {first: r.first, last: r.last, heard: r.heard, prev: r.prev, setup: r.setup, judge: r.judge, adult: r.adult, young: r.young, counts, ack: true, age13: true}};
+    form: {first: r.first, last: r.last, setup: r.setup, judge: r.judge, adult: r.adult, young: r.young, counts, ack: true, age13: true, freeAsk: !!r.freeAsk, answers}};
   msg.innerHTML = '<p class="muted">Saving…</p>';
   try {
     await db.set(`contests/${ST.cid}/entries/${user.uid}`, entry, false);
@@ -277,10 +284,10 @@ function ckList() {
     return `<div class="card ${e.present ? 'here' : ''}"><div class="row" data-a="tog" data-id="${e.id}" style="cursor:pointer"><div class="grow"><b>${esc(e.name)}</b><div class="sub">${ss.length} entr${ss.length === 1 ? 'y' : 'ies'}${e.free ? ' · ' + e.free + ' free' : ''}${e.present ? ' · here' : ''}</div></div><b style="color:var(--${bal ? 'warn' : 'ok'})">${bal ? 'Owes $' + bal : 'Paid'}</b></div>
     ${open ? `<div class="row" style="margin:10px 0"><button class="btn ${e.present ? 'ok' : 'herebtn'}" data-a="here" data-id="${e.id}">${e.present ? '✓ Present' : 'Mark present'}</button>
      <span class="step" style="margin-left:auto">Free <button data-a="fm" data-id="${e.id}">−</button><b>${e.free || 0}</b><button data-a="fp" data-id="${e.id}">+</button></span></div>
-     <div>${e.setup ? '<span class="pill">setup help</span>' : ''}${e.judge !== 'no' ? '<span class="pill">judge</span>' : ''}${e.young ? `<span class="pill">${e.young} young driver${e.young > 1 ? 's' : ''}</span>` : ''}</div>
+     <div>${e.freeAsk ? `<span class="pill">${esc(formOf(c).freeAskLabel || 'free entry question')}</span>` : ''}${e.setup ? '<span class="pill">setup help</span>' : ''}${e.judge !== 'no' ? '<span class="pill">judge</span>' : ''}${e.young ? `<span class="pill">${e.young} young driver${e.young > 1 ? 's' : ''}</span>` : ''}</div>
      ${ss.map(s => `<div class="ent"><div><b>${esc(s.k.name)}</b><div class="sub">${s.i === 0 && e.adult ? esc(e.name) : 'Driver ' + (s.i + 1)} ${s.free ? '<span class="fee free">FREE</span>' : `<button class="fee" data-a="rate" data-id="${e.id}" data-s="${s.id}">${s.young ? '17 &amp; under · $' + s.k.feeYoung : '18+ · $' + s.k.feeAdult}</button>`}</div></div>
        <div class="cks">${ck(e.id, s.id, 'paid', 'Paid', s.free || s.run.paid, s.free)}${ck(e.id, s.id, 'tech', 'Tech', s.run.tech)}</div></div>`).join('')}
-     <details class="drv" data-id="${e.id}" ${ST.drvOpen?.[e.id] ? 'open' : ''}><summary>Add / remove drivers</summary>${(c.classes || []).map(k => `<div class="row" style="justify-content:space-between;padding:4px 0"><span>${esc(k.name)}</span><span class="step"><button data-a="dm" data-id="${e.id}" data-k="${k.id}">−</button><b>${e.counts?.[k.id] || 0}</b><button data-a="dp" data-id="${e.id}" data-k="${k.id}">+</button></span></div>`).join('')}<div class="sub">Added drivers default to the $5 rate.</div></details>
+     ${(t => t ? `<details class="ans"><summary>Form answers</summary>${t}</details>` : '')(answersText(formOf(c), e.answers || (e.heard ? {heard: e.heard, prev: e.prev ? 'Yes' : 'No'} : {}), esc))}<details class="drv" data-id="${e.id}" ${ST.drvOpen?.[e.id] ? 'open' : ''}><summary>Add / remove drivers</summary>${(c.classes || []).map(k => `<div class="row" style="justify-content:space-between;padding:4px 0"><span>${esc(k.name)}</span><span class="step"><button data-a="dm" data-id="${e.id}" data-k="${k.id}">−</button><b>${e.counts?.[k.id] || 0}</b><button data-a="dp" data-id="${e.id}" data-k="${k.id}">+</button></span></div>`).join('')}<div class="sub">Added drivers default to the $5 rate.</div></details>
      <button class="rm" data-a="delentry" data-id="${e.id}">Delete this registration</button>` : ''}</div>`; }).join('') || `<p class="muted">${ST.entries.length ? 'Nobody matches.' : 'No registrations yet.'}</p>`);
 }
 const ck = (eid, sid, f, l, on, dis) => `<label class="ck"><input type="checkbox" ${on ? 'checked' : ''} ${dis ? 'disabled' : ''} data-a="ck" data-id="${eid}" data-s="${sid}" data-f="${f}">${l}</label>`;
@@ -480,11 +487,25 @@ function media() {
 
 // ---------- setup / builder (admin) ----------
 let D = null;
+const formTemplates = () => (ST.forms || []).filter(f => user?.admin || !f.compId || f.compId === ST.c?.compId);
+async function formAction(t) {
+  const a = t.dataset.fb, F = D.regForm, i = Number(t.dataset.i);
+  if (a === 'add') F.fields.push({id: newFieldId(), type: 'text', label: 'New question', required: false, options: []});
+  else if (a === 'del') { if (!confirm(`Remove "${F.fields[i].label}"? Answers already given stay on those registrations.`)) return; F.fields.splice(i, 1); }
+  else if (a === 'up' && i > 0) [F.fields[i - 1], F.fields[i]] = [F.fields[i], F.fields[i - 1]];
+  else if (a === 'down' && i < F.fields.length - 1) [F.fields[i + 1], F.fields[i]] = [F.fields[i], F.fields[i + 1]];
+  else if (a === 'load') { const v = $('#fbsel')?.value; if (!v) return toast('Choose a form first.');
+    const src = v.startsWith('b:') ? BUILT_IN_FORMS.find(f => f.id === v)?.regForm : (ST.forms || []).find(f => f.id === v.slice(2))?.regForm; if (!src) return;
+    if (!confirm('Replace this event\u2019s registration form? Press Save afterwards to keep it.')) return; D.regForm = JSON.parse(JSON.stringify(formOf({regForm: src}))); }
+  else if (a === 'save') { const name = prompt('Name for this form template:', (compById(ST.c.compId)?.name || D.name || 'Registration') + ' form'); if (!name?.trim()) return;
+    await db.add('forms', {name: name.trim(), regForm: JSON.parse(JSON.stringify(F)), compId: ST.c.compId || '', createdBy: user.uid, ts: Date.now()}); toast(`Saved "${name.trim()}".`); return; }
+  ST.drawn = null; setup();
+}
 const rsOptions = () => `<option value="">Choose a ruleset\u2026</option>
   <optgroup label="Standard rulesets">${RULESETS.map(r => `<option value="b:${r.id}">${esc(r.name)} \u00b7 ${esc(r.version)}</option>`).join('')}</optgroup>
   ${(ST.rulesets || []).length ? `<optgroup label="Saved rulesets">${ST.rulesets.map(r => `<option value="s:${r.id}">${esc(r.name)}</option>`).join('')}</optgroup>` : ''}`;
 function setup() {
-  if (!D || ST.cid !== D._cid) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; D.pointOut = D.pointOut ?? 0; db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
+  if (!D || ST.cid !== D._cid) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.regForm = JSON.parse(JSON.stringify(formOf(D))); D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; D.pointOut = D.pointOut ?? 0; db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
   const t = (path, label, type = 'text') => `<label class="f">${label}</label><input type="${type}" data-p="${path}" value="${esc(get(D, path))}">`;
   $('#tabbody').innerHTML = `<div class="card"><h3>Basics</h3>${t('name', 'Contest name')}${t('location', 'Location')}${t('bannerUrl', 'Banner image link (optional, https://)', 'url')}<label class="f">Theme</label><select data-p="theme">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}" ${(D.theme || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select><label class="f">Accent color <span class="muted">(${D.accent ? 'custom' : 'using the theme\u2019s color'})</span></label><div class="row"><input type="color" data-p="accent" value="${esc(D.accent || (D.theme === 'rumble' ? '#44d62c' : '#c4501b'))}">${D.accent ? '<button class="btn sm" data-a="accreset">Use theme color</button>' : ''}</div>
   <label class="f">About</label><textarea data-p="about">${esc(D.about)}</textarea>
@@ -496,6 +517,7 @@ function setup() {
    <div class="row"><select data-p="classes.${i}.courseId">${(D.courses || []).map(co => `<option value="${co.id}" ${k.courseId === co.id ? 'selected' : ''}>${esc(co.name)}</option>`).join('')}</select>
    <span class="sub">18+ $</span><input type="number" style="width:80px" data-p="classes.${i}.feeAdult" data-n="1" value="${k.feeAdult}"><span class="sub">17 &amp; under $</span><input type="number" style="width:80px" data-p="classes.${i}.feeYoung" data-n="1" value="${k.feeYoung}"></div>
    <label class="f">Rules for this class (shown on the sign-up page and in the confirmation email)</label><textarea data-p="classes.${i}.rules">${esc(k.rules)}</textarea></div>`).join('')}<button class="btn sm" data-a="addclass">+ Add class</button></div>
+  ${builderHTML(D.regForm, esc, formTemplates())}
   <div class="card"><h3>Scoring (lowest total wins)</h3>
   <div class="rsbox"><label class="f" style="margin-top:0">Start from a ruleset</label><div class="row"><select id="rssel" class="grow">${rsOptions()}</select><button class="btn sm" data-a="applyrs">Apply</button></div>
   ${D.ruleset?.name ? `<p class="sub">Using <b>${esc(D.ruleset.name)}</b>${D.ruleset.version ? ` (${esc(D.ruleset.version)})` : ''}. Changes below are fine: they only affect this contest.</p>` : ''}
@@ -985,8 +1007,9 @@ document.addEventListener('input', e => {
   const t = e.target;
   if (t.dataset.sn) { sset[t.dataset.sn] = t.type === 'range' ? Number(t.value) : t.checked; saveSnd(); return; }
   if (t.id === 'q') { ST.q = t.value; if (ST.drawn === 'checkin') ckList(); return; }
+  if (t.dataset.lines && D) { put(D, t.dataset.lines, t.value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 30)); return; }
   if (t.dataset.p && D) { let v = t.type === 'checkbox' ? t.checked : t.dataset.nn ? (t.value.trim() === '' ? null : Number(t.value)) : (t.dataset.n || t.type === 'number' ? Number(t.value) : t.value); put(D, t.dataset.p, v); }
-  if (t.closest('#rf')) { if (t.name === 'first' || t.name === 'last') reg[t.name] = t.value; else if (t.dataset.cls) reg.counts[t.dataset.cls] = Number(t.value); else if (t.type === 'checkbox') reg[t.name] = t.checked; else if (t.name) reg[t.name] = t.value; }
+  if (t.closest('#rf')) { if (t.dataset.q) readAnswer(t, reg.answers); else if (t.name === 'first' || t.name === 'last') reg[t.name] = t.value; else if (t.dataset.cls) reg.counts[t.dataset.cls] = Number(t.value); else if (t.type === 'checkbox') reg[t.name] = t.checked; else if (t.name) reg[t.name] = t.value; }
 });
 document.addEventListener('change', e => {
   const t = e.target;
@@ -995,9 +1018,11 @@ document.addEventListener('change', e => {
   if (t.dataset.a === 'addj') { if (t.value) judgeEdit(0, j => (j[t.dataset.c] = [...(j[t.dataset.c] || []), t.value])); }
   if (t.dataset.a === 'ck') { const en = entryById(t.dataset.id), s = slotById(en, t.dataset.s), f = t.dataset.f, v = t.checked; patchRun(en, s, {[f]: v}); checkTick();
     if (f === 'paid') toast(`${v ? 'Paid' : 'Unpaid'}: ${en.name}, ${s.k.name} ($${s.fee}).`, () => patchRun(en, s, {paid: !v}), 5000); }
+  if (t.dataset.p && D && t.closest('.fb') && (t.type === 'checkbox' || t.dataset.fbre)) { put(D, t.dataset.p, t.type === 'checkbox' ? t.checked : t.value); if (t.dataset.fbre && !D.regForm.fields[Number(t.dataset.p.split('.')[2])].options) D.regForm.fields[Number(t.dataset.p.split('.')[2])].options = ['Option 1', 'Option 2']; ST.drawn = null; setup(); return; }
   if (t.dataset.p && D && t.tagName === 'SELECT') { put(D, t.dataset.p, t.value); if (t.dataset.p === 'theme') { applyTheme(t.value, ST.cid); db.set('contests/' + ST.cid, {theme: t.value}); } }
 });
 document.addEventListener('submit', e => { if (e.target.id === 'rf') { e.preventDefault(); submitReg(e.target); } });
+document.addEventListener('click', e => { const f = e.target.closest('[data-fb]'); if (f && D) formAction(f); });
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-a]'); if (!t || t.matches('input,select')) return;
   const a = t.dataset.a, id = t.dataset.id, en = id && ST.entries ? entryById(id) : null;
@@ -1007,6 +1032,7 @@ document.addEventListener('click', async e => {
   else if (a === 'newc') newContest();
   else if (a === 'fs') { try { await document.documentElement.requestFullscreen(); } catch (x) {} }
   else if (a === 'bigscreen') { e.preventDefault(); document.body.classList.toggle('big-screen'); }
+  else if (a === 'fbnoop') {}
   else if (a === 'applyrs') { const v = $('#rssel')?.value; if (!v) return toast('Choose a ruleset first.');
     const r = v.startsWith('b:') ? RULESETS.find(x => x.id === v.slice(2)) : (ST.rulesets || []).find(x => x.id === v.slice(2)); if (!r) return;
     if (!confirm(`Use ${r.name} scoring? This replaces the scoring buttons, time limit, point out and DNF settings. Press Save afterwards to keep it.`)) return;
