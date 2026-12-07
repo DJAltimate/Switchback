@@ -614,6 +614,7 @@ const mySeat = co => { const s = seatDoc(co); return s.lead?.uid && s.lead.uid =
 const partnerOf = co => { const s = seatDoc(co), m = mySeat(co); return m === 'lead' ? s.second : m === 'second' ? s.lead : null; };
 const cardOf = (rid, uid) => uid ? (ST.cards || []).find(c => c.id === `${rid}_${uid}`) : null;
 const jName = () => user?.name || (user?.email || 'Judge').split('@')[0];
+const leadFirst = co => String(seatDoc(co).lead?.name || 'the lead judge').trim().split(/\s+/)[0];
 const canRunClock = co => TWO() ? mySeat(co) === 'lead' : !!mySeat(co);
 const seatsFull = co => { const s = seatDoc(co); return !!(s.lead?.uid && s.second?.uid); };
 function cardSave(run, extra = {}, now = false) {
@@ -744,10 +745,10 @@ function judge() {
   }
   if (!run) {
     const nx = o.onDeck[0];
-    body.innerHTML = head + `<div class="course"><div class="muted">No one is at the line.</div>${nx ? `<p>Next up: <b>${esc(nx.display)}</b> <span class="sub">${esc(cls(nx.classId))}</span></p><button class="btn pri big" data-a="st" data-r="${nx.id}" data-v="called">Call ${esc(nx.display)}</button>` : '<p class="muted">Nobody is ready. Check-in and tech must be done first.</p>'}</div>`; return;
+    body.innerHTML = head + `<div class="course"><div class="muted">No one is at the line.</div>${nx ? `<p>Next up: <b>${esc(nx.display)}</b> <span class="sub">${esc(cls(nx.classId))}</span></p>${canRunClock(J.courseId) ? `<button class="btn pri big" data-a="st" data-r="${nx.id}" data-v="called">Call ${esc(nx.display)}</button>` : `<p class="note">Waiting on ${esc(leadFirst(J.courseId))} to call the next driver.</p>`}` : '<p class="muted">Nobody is ready. Check-in and tech must be done first.</p>'}</div>`; return;
   }
   if (run.state === 'called') {
-    body.innerHTML = head + `<div class="course"><div class="sub">At the line</div><div class="now">${esc(run.display)}</div><div class="sub">${esc(cls(run.classId))}</div><p>${canRunClock(run.courseId) ? '' : '<span class="note">The lead judge starts the run. Your screen counts down with theirs.</span>'}<button class="btn ok big" data-a="jstart" data-r="${run.id}" ${canRunClock(run.courseId) ? '' : 'hidden'}>Start run and timer</button> <button class="btn warn" data-a="st" data-r="${run.id}" data-v="back">No-show</button></p></div>`; return;
+    body.innerHTML = head + `<div class="course"><div class="sub">At the line</div><div class="now">${esc(run.display)}</div><div class="sub">${esc(cls(run.classId))}</div>${canRunClock(run.courseId) ? `<p><button class="btn ok big" data-a="jstart" data-r="${run.id}">Start run and timer</button> <button class="btn warn" data-a="st" data-r="${run.id}" data-v="back">No-show</button></p>` : `<p class="note">Waiting on ${esc(leadFirst(run.courseId))} to start the run. Your screen will count down with theirs.</p>`}</div>`; return;
   }
   if (run.state === 'running' && run.startedAt > now()) { J = {courseId: J.courseId}; return countdownView(run, head); }
   if (CD.t) { clearInterval(CD.t); CD = {}; }
