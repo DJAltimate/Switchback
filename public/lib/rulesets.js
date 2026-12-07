@@ -12,6 +12,16 @@ const b = (id, label, pts) => ({id, label, pts});
 
 export const RULESETS = [
   {
+    id: 'mrr', name: 'Mini Rock Rumble', version: 'House rules', checked: '2026-12-07',
+    source: '', site: '', own: true,
+    scale: 'Tabletop micro crawlers', timeLimitSec: 480, pointOut: 180, dnfScore: 180, timeoutRule: 'penalty', timePenalty: 20,
+    scoreButtons: [b('prog', 'Progress (gate cleared)', -3), b('gate', 'Gate touch', 10), b('roll', 'Rollover', 5), b('hoj', 'Hand of Judge', 10), b('lava', 'LAVA!!!', 20), b('bonus', 'BONUS', -5)],
+    summary: `Contestants pass through gates in numerical order through the course. Lowest score wins.
+Rollovers are when the bottoms of all 4 wheels leave the ground. If a contestant can recover their vehicle from a rollover by driving skill then that is the only penalty. If the judge needs to pick their car up to reset it, that's a "hand of judge". Contestants are not allowed to touch their vehicle once their run has begun and until it ends.
+LAVA!!! penalties are when any part of the vehicle touches the table below the tiles or falls off the course. A LAVA!!! penalty resulting from a rollover (vehicle rolls over from falling off an obstacle, and into Lava) only results in the LAVA penalty (no additional hand of judge or rollover points are added).
+Bonus points are for bonus gates or bonus obstacles listed on the course, or at the finish line.`,
+  },
+  {
     id: 'sorrca-2024', name: 'SORRCA', version: 'Living Rules, June 2024 revision', checked: '2026-12-06',
     source: 'https://geisharacing.com/wp-content/uploads/2024/06/SORRCA-RULES-2024-1.pdf', site: 'https://www.sorrca.com',
     scale: '1/10 scale', timeLimitSec: 360, pointOut: 60, dnfScore: 80, timeoutRule: 'dnf', timePenalty: 0,

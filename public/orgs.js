@@ -124,6 +124,7 @@ function compSettings(c) {
   <label class="f">About</label><textarea id="cs-about" rows="3">${esc(c.about || '')}</textarea>
   <label class="f">Theme for new events</label><select id="cs-theme">${Object.entries(G.themes()).map(([k, v]) => `<option value="${k}" ${(c.theme || '') === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
   <button class="btn pri" data-o="savecomp" data-id="${c.id}">Save</button>
+  ${u?.admin ? `<p class="sub" style="margin-top:14px">Delete this competition: it must have no events left. Delete or move its events first.</p><button class="btn warn sm" data-o="delcomp" data-id="${c.id}">Delete competition\u2026</button>` : ''}
   <h3>Moderators</h3><p class="sub">Moderators can create and run this competition’s events. Add someone by the email they sign in with.</p>
   ${(c.modEmails || []).map(e => `<div class="row" style="justify-content:space-between"><span>${esc(e)}${e === String(u?.email || '').toLowerCase() ? ' <span class="sub">(you)</span>' : ''}</span>${(c.modEmails || []).length > 1 ? `<button class="rm" data-o="rmmod" data-id="${c.id}" data-e="${esc(e)}">remove</button>` : ''}</div>`).join('')}
   <div class="row"><input type="email" id="cs-mod" class="grow" placeholder="name@example.com"><button class="btn" data-o="addmod" data-id="${c.id}">Add</button></div></div>`;
@@ -155,6 +156,10 @@ export async function orgClick(e) {
     const id = slug(name) + '-' + rand(); await db.set('competitions/' + id, {name: name.trim(), about: '', where: '', website: '', theme: '', status: 'active', moderators: [], modEmails: [email.trim().toLowerCase()], createdBy: G.user().uid, ts: Date.now()}, false); location.hash = '#/k/' + id; }
   else if (a === 'newevent') newEvent(location.hash.split('/')[2]);
   else if (a === 'savecomp') saveComp(t.dataset.id);
+  else if (a === 'delcomp') { const id = t.dataset.id, n = (G.contests() || []).filter(e => e.compId === id).length;
+    if (n) return G.toast(`It still has ${n} event${n > 1 ? 's' : ''}. Delete or move them first.`);
+    if (!confirm(`Delete the competition "${compById(id)?.name}"? Its moderators lose access. This can\u2019t be undone.`)) return;
+    await db.del('competitions/' + id); location.hash = '#/admin/comps'; G.toast('Competition deleted.'); }
   else if (a === 'addmod') { const em = ($('#cs-mod')?.value || '').trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return G.toast('Enter a valid email.'); await modEdit(t.dataset.id, l => l.includes(em) ? l : [...l, em]); G.toast(`${em} can now moderate this competition once they sign in.`); }
   else if (a === 'rmmod') { const em = t.dataset.e; if (!confirm(`Remove ${em} as a moderator?`)) return; await modEdit(t.dataset.id, l => l.filter(x => x !== em)); }
 }

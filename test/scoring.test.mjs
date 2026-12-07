@@ -32,7 +32,7 @@ import {RULESETS} from '../public/lib/rulesets.js';
   assert.equal(t.total, 20);
   // every built-in ruleset is well formed
   for (const r of RULESETS) {
-    assert.ok(r.name && r.summary && r.source && r.scoreButtons.length >= 5, r.id);
+    assert.ok(r.name && r.summary && (r.source || r.own) && r.scoreButtons.length >= 5, r.id);
     assert.equal(new Set(r.scoreButtons.map(b => b.id)).size, r.scoreButtons.length, r.id + ' button ids unique');
     assert.ok(r.scoreButtons.some(b => b.pts < 0) && r.scoreButtons.some(b => b.pts > 0), r.id);
     assert.ok(['dnf', 'penalty'].includes(r.timeoutRule), r.id);

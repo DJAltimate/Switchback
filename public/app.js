@@ -534,7 +534,9 @@ function setup() {
   ${t('deckSize', 'People on deck per course', 'number')}
   <div class="radio"><label><input type="checkbox" data-p="requireTech" ${D.requireTech ? 'checked' : ''}> Only queue entries that have passed tech inspection</label></div>
   ${t('playlistUrl', 'YouTube playlist link', 'url')}</div>
-  <button class="btn pri big" data-a="savesetup">Save contest</button> <span id="ssm" class="sub"></span>`;
+  <button class="btn pri big" data-a="savesetup">Save contest</button> <span id="ssm" class="sub"></span>
+  <div class="card danger"><h3>Delete this event</h3><p class="sub">Removes the event with its registrations, runs, scores, judge cards and signatures. This can\u2019t be undone. To just hide it, untick Published above instead.</p>
+  <button class="btn warn" data-a="delcontest">Delete event\u2026</button></div>`;
 }
 function get(o, p) { return p.split('.').reduce((a, k) => a?.[k], o) ?? ''; }
 function put(o, p, v) { const ks = p.split('.'); ks.slice(0, -1).reduce((a, k) => a[k], o)[ks.at(-1)] = v; }
@@ -1055,6 +1057,19 @@ document.addEventListener('click', async e => {
   else if (a === 'rate') { const s = slotById(en, t.dataset.s); patchRun(en, s, {young: !s.young}); }
   else if (a === 'dp') addDriver(en, t.dataset.k, 1);
   else if (a === 'dm') addDriver(en, t.dataset.k, -1);
+  else if (a === 'delcontest') {
+    const name = ST.c.name || 'this event', typed = prompt(`This permanently deletes "${name}", including ${ST.entries.length} registration${ST.entries.length === 1 ? '' : 's'} and ${ST.scores.length} score${ST.scores.length === 1 ? '' : 's'}.\n\nType DELETE to confirm.`);
+    if (typed?.trim().toUpperCase() !== 'DELETE') { if (typed !== null) toast('Not deleted: type DELETE to confirm.'); return; }
+    const cid = ST.cid, comp = ST.c.compId, paths = [];
+    for (const col of ['entries', 'runs', 'scores', 'cards', 'seats', 'breaks', 'sigs', 'judges', 'live', 'private']) {
+      const docs = col === 'entries' ? ST.entries : col === 'runs' ? ST.runs : col === 'scores' ? ST.scores : col === 'cards' ? ST.cards : col === 'seats' ? ST.seats : col === 'breaks' ? ST.breaks : await db.list(`contests/${cid}/${col}`).catch(() => []);
+      (docs || []).forEach(d => paths.push(`contests/${cid}/${col}/${d.id}`));
+    }
+    toast('Deleting\u2026', null, 20000); clearSubs();
+    for (const p of paths) await db.del(p).catch(() => {});
+    await db.del('contests/' + cid);
+    D = null; location.hash = comp ? '#/k/' + comp : '#/'; toast(`Deleted "${name}".`);
+  }
   else if (a === 'delentry') { const snap = snapDocs([`contests/${ST.cid}/entries/${id}`, ...slotsFor(en).map(s => `contests/${ST.cid}/runs/${s.id}`)]); for (const s of slotsFor(en)) await db.del(`contests/${ST.cid}/runs/${s.id}`); await db.del(`contests/${ST.cid}/entries/${id}`); toast(`Deleted ${en.name}\u2019s registration.`, () => restoreDocs(snap), 10000); }
   else if (a === 'walkin') walkIn();
   else if (a === 'st') { const rid = t.dataset.r, v = t.dataset.v, snap = snapDocs([`contests/${ST.cid}/runs/${rid}`]); await setState(rid, v);
