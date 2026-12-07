@@ -1,3 +1,4 @@
+import {RULESETS} from './lib/rulesets.js';
 // Competitions (series of events), moderators, organizer applications and the admin page.
 // Roles: admin (everything, everywhere), moderator (their own competitions and those competitions' events),
 // and everyone else (registrants, competitors, spectators).
@@ -38,7 +39,7 @@ export function applyPage(app, unsubs) {
   <label class="f">Your name</label><input type="text" id="ap-you" maxlength="80" value="${esc(u.name || '')}">
   <label class="f">Where you hold events</label><input type="text" id="ap-where" maxlength="120" placeholder="Shop or club name, city and state">
   <label class="f">Website or social page <span class="muted">(optional)</span></label><input type="text" id="ap-web" maxlength="200">
-  <label class="f">Ruleset you use</label><select id="ap-rules"><option>SORRCA</option><option>WRCCA</option><option>RCMCCA</option><option>W.E. R.C. Rock</option><option>Our own rules</option><option>Not sure yet</option></select>
+  <label class="f">Ruleset you use</label><select id="ap-rules">${['Mini Rock Rumble', ...RULESETS.map(r => r.name), 'Our own rules', 'Not sure yet'].map(n => `<option>${esc(n)}</option>`).join('')}</select>
   <label class="f">How often you hold events</label><select id="ap-often"><option>Monthly</option><option>A few times a year</option><option>Once a year</option><option>Weekly or more</option><option>Just one event so far</option></select>
   <label class="f">Tell us about your competition</label><textarea id="ap-about" rows="4" maxlength="2000" placeholder="Scales and classes you run, typical turnout, anything else we should know."></textarea>
   <p class="sub">We’ll email ${esc(u.email)} when your application is reviewed.</p>
