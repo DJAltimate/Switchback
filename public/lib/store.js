@@ -66,10 +66,17 @@ async function firebase() {
       } catch (e) { wlog(paths[0], 'failed', e); throw e; }
     },
     // Server time minus this device's clock, so every phone times runs from the same clock.
+    // The server stamps the time while it handles the write, so it lies between t0 and t1 (the write's round trip).
+    // Several tries; the quickest one wins, because a slow round trip (often the first, while connecting) can be off by seconds.
     async clockOffset(uid) {
-      const ref = F.doc(db, 'clocks/' + uid), t0 = Date.now();
-      await F.setDoc(ref, {t: F.serverTimestamp()}); const s = await F.getDocFromServer(ref), t1 = Date.now();
-      const srv = s.data()?.t?.toMillis?.(); return srv ? Math.round(srv - (t0 + t1) / 2) : 0;
+      const ref = F.doc(db, 'clocks/' + uid); let best = null;
+      for (let i = 0; i < 4; i++) {
+        const t0 = Date.now(); await F.setDoc(ref, {t: F.serverTimestamp()}); const t1 = Date.now();
+        const srv = (await F.getDocFromServer(ref)).data()?.t?.toMillis?.(); if (!srv) continue;
+        const s = {o: Math.round(srv - (t0 + t1) / 2), rtt: t1 - t0}; if (!best || s.rtt < best.rtt) best = s;
+        if (best.rtt < 250) break;
+      }
+      return best || {o: 0, rtt: null};
     },
     async list(p) { const s = await F.getDocs(F.collection(db, p)); return s.docs.map(d => ({id: d.id, ...d.data()})); },
     set: (p, d, merge = true) => soft(F.setDoc(F.doc(db, p), d, {merge}), p),
@@ -95,7 +102,7 @@ function demo() {
     async emailLink() { alert('Demo mode: no email is sent. Use the Google button to sign in.'); },
     async signOut() { user = null; authCb(null); },
     async idToken() { return 'demo'; },
-    pending: () => 0, async clockOffset() { return 0; },
+    pending: () => 0, async clockOffset() { return {o: 0, rtt: 0}; },
     async list(p) { return Object.keys(data).filter(k => k.startsWith(p + '/') && !k.slice(p.length + 1).includes('/')).map(k => ({id: k.split('/').pop(), ...data[k]})); },
     watchWhere(p, field, value, cb) { return this.watch(p, l => cb(l.filter(x => x[field] === value))); },
     watch(p, cb) { const f = () => cb(isCol(p) ? kids(p) : (data[p] ? {id: p.split('/').pop(), ...data[p]} : null)); subs.add(f); f(); return () => subs.delete(f); },

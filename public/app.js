@@ -614,7 +614,17 @@ async function applyCovers() {
 // Every device times runs against the server's clock (measured once per sign-in), so two judges' timers and the TV agree.
 let OFFSET = 0;
 const now = () => Date.now() + OFFSET;
-async function syncClock() { if (!user) return; try { const o = await db.clockOffset(user.uid); if (Math.abs(o) < 6 * 3600e3) OFFSET = o; } catch (e) {} }
+let CLOCK_RTT = null, clockT = null;
+async function syncClock() {
+  clearTimeout(clockT); if (!user) return;
+  if (J.runId) { clockT = setTimeout(syncClock, 60e3); return; }   // never shift the clock under a run in progress
+  try {
+    const {o, rtt} = await db.clockOffset(user.uid);
+    // Only trust a quick round trip; a slow one can't place the server's time within a second.
+    if (rtt != null && rtt < 1500 && Math.abs(o) < 6 * 3600e3) { OFFSET = o; CLOCK_RTT = rtt; blog(`clock synced: ${o}ms off the server (round trip ${rtt}ms)`); clockT = setTimeout(syncClock, 10 * 60e3); }
+    else { blog(`clock sync skipped: round trip ${rtt}ms too slow`); clockT = setTimeout(syncClock, 20e3); }
+  } catch (e) { clockT = setTimeout(syncClock, 30e3); }
+}
 
 // ---------- partner card check ----------
 // During a two-judge run, ask the server for the partner's card every few seconds and whenever the screen comes back.
@@ -648,7 +658,7 @@ function diagState() {
     run: run ? {id: run.id.slice(-6), state: run.state, startsInMs: run.startedAt ? run.startedAt - now() : null, stoppedMs: run.stoppedMs ?? null} : null,
     judgeScreen: {runId: J.runId ? J.runId.slice(-6) : null, counts: J.counts || null, finishing: !!J.finishing, signing: !!J.signing, finalizing: !!J.finalizing, timedOut: !!J.timedOut, pointOut: !!J.pointOut, timeMs: J.timeMs ?? null},
     myCard: run && user ? card(cardOf(run.id, user.uid)) : null, partnerCard: run && pt?.uid ? card(cardOf(run.id, pt.uid)) : null,
-    sync: {unsavedWrites: db.pending?.() ?? null, online: navigator.onLine, clockOffsetMs: Math.round(OFFSET), countdownActive: !!CD?.t},
+    sync: {unsavedWrites: db.pending?.() ?? null, online: navigator.onLine, clockOffsetMs: Math.round(OFFSET), clockRoundTripMs: CLOCK_RTT, countdownActive: !!CD?.t},
     sound: actx ? actx.state : 'not started', wakeLock: !!wl, page: document.hidden ? 'background' : 'visible'};
 }
 
