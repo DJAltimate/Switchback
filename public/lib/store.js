@@ -50,6 +50,19 @@ async function firebase() {
     },
     async get(p) { const s = await F.getDoc(F.doc(db, p)); return s.exists() ? {id: s.id, ...s.data()} : null; },
     pending: () => pending,
+    // Read-check-write on the server: fn(docs) returns a patch for the first path, or a string saying why not.
+    // Two devices can't both win, so only one judge can start a run.
+    async guarded(paths, fn) {
+      wlog(paths[0], 'sent');
+      try {
+        const r = await F.runTransaction(db, async tx => {
+          const docs = []; for (const p of paths) { const d = await tx.get(F.doc(db, p)); docs.push(d.exists() ? {id: d.id, ...d.data()} : null); }
+          const patch = fn(docs); if (typeof patch === 'string' || !patch) return patch || 'refused';
+          tx.set(F.doc(db, paths[0]), patch, {merge: true}); return true;
+        });
+        wlog(paths[0], r === true ? 'saved' : 'refused: ' + r); return r;
+      } catch (e) { wlog(paths[0], 'failed', e); throw e; }
+    },
     // Server time minus this device's clock, so every phone times runs from the same clock.
     async clockOffset(uid) {
       const ref = F.doc(db, 'clocks/' + uid), t0 = Date.now();
@@ -85,6 +98,7 @@ function demo() {
     watchWhere(p, field, value, cb) { return this.watch(p, l => cb(l.filter(x => x[field] === value))); },
     watch(p, cb) { const f = () => cb(isCol(p) ? kids(p) : (data[p] ? {id: p.split('/').pop(), ...data[p]} : null)); subs.add(f); f(); return () => subs.delete(f); },
     async get(p) { return data[p] ? {id: p.split('/').pop(), ...data[p]} : null; },
+    async guarded(paths, fn) { const r = fn(paths.map(p => data[p] ? {id: p.split('/').pop(), ...data[p]} : null)); if (typeof r === 'string' || !r) return r || 'refused'; data[paths[0]] = {...(data[paths[0]] || {}), ...r}; save(); return true; },
     async set(p, d, merge = true) { data[p] = merge ? {...(data[p] || {}), ...d} : d; save(); },
     async del(p) { delete data[p]; save(); },
     async setQuiet(p, d, merge = true) { data[p] = merge ? {...(data[p] || {}), ...d} : d; save(); },

@@ -337,7 +337,7 @@ function runControl() {
   + c.courses.map(co => { const o = q.courses[co.id];
     return `<div class="course"><h3>${esc(co.name)}</h3>
     <div class="sub">Now running</div>${o.running ? `<div class="now">${esc(o.running.display)}</div><div class="sub">${esc(cls(o.running.classId))}</div><button class="btn ok" data-a="st" data-r="${o.running.id}" data-v="done">End run (no score)</button> <button class="btn warn" data-a="st" data-r="${o.running.id}" data-v="back">Back to line</button>` : '<div class="muted">Nobody</div>'}
-    <div class="sub" style="margin-top:10px">Called to the line</div>${o.called ? `<div class="now">${esc(o.called.display)}</div><div class="sub">${esc(cls(o.called.classId))}</div><button class="btn pri" data-a="st" data-r="${o.called.id}" data-v="running">Start run</button> <button class="btn warn" data-a="st" data-r="${o.called.id}" data-v="back">No-show (to back)</button>` : '<div class="muted">Nobody</div>'}
+    <div class="sub" style="margin-top:10px">Called to the line</div>${o.called ? `<div class="now">${esc(o.called.display)}</div><div class="sub">${esc(cls(o.called.classId))}</div>${seatDoc(co.id).lead?.uid ? `<span class="note">${esc(leadFirst(co.id))} starts this run from the judge screen.</span>` : `<button class="btn pri" data-a="rcstart" data-r="${o.called.id}">Start run</button>`} <button class="btn warn" data-a="st" data-r="${o.called.id}" data-v="back">No-show (to back)</button>` : '<div class="muted">Nobody</div>'}
     <div class="sub" style="margin-top:10px">On deck (${o.waitingCount} waiting)</div>
     ${o.onDeck.map((r, i) => `<div class="deck row"><div class="grow"><b>${esc(r.display)}</b> <span class="sub">${esc(cls(r.classId))}</span></div>${i === 0 && !o.called && !o.running ? `<button class="btn pri sm" data-a="st" data-r="${r.id}" data-v="called">Call</button>` : ''}<button class="btn sm" data-a="st" data-r="${r.id}" data-v="back">To back</button></div>`).join('') || '<div class="muted">Nobody ready. Check people in and tick tech.</div>'}
     ${TWO() ? `<div class="sub" style="margin-top:10px">Scoring seats</div><div class="row"><span class="pill">Lead: ${esc(seatDoc(co.id).lead?.name || 'open')}</span><span class="pill">Second: ${esc(seatDoc(co.id).second?.name || 'open')}</span>${seatDoc(co.id).lead || seatDoc(co.id).second ? `<button class="btn sm" data-a="clearseat" data-c="${co.id}">Clear seats</button>` : ''}</div>` : ''}
@@ -981,8 +981,19 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // and the TV, shows the same 3-2-1 and beeps, then times the run from that moment.
 async function startCountdown(rid) {
   if (J.counting) return; audio(); J.counting = true;
-  try { await db.set(`contests/${ST.cid}/runs/${rid}`, {state: 'running', startedAt: now() + 3000, stoppedMs: null, startedBy: user.uid}); } finally { J.counting = false; }
-  ST.drawn = 'judge'; judge();
+  const two = TWO(), staff = STAFF(), rr = ST.runs.find(r => r.id === rid) || {}, co = rr.courseId || (ST.c.classes.find(k => k.id === rr.classId) || {}).courseId || 'none';
+  let res;
+  try {
+    // Checked on the server at the moment of the tap: the run must still be waiting at the line, and in two-judge mode only the lead can start it.
+    res = await db.guarded([`contests/${ST.cid}/runs/${rid}`, `contests/${ST.cid}/seats/${co}`], ([run, seats]) => {
+      if (!run) return 'gone';
+      if (run.state !== 'called') return 'already';
+      if (two && seats?.lead?.uid !== user.uid && !(staff && !seats?.lead?.uid)) return 'notlead';
+      return {state: 'running', startedAt: now() + 3000, stoppedMs: null, startedBy: user.uid};
+    });
+  } catch (e) { res = 'error'; } finally { J.counting = false; }
+  if (res !== true) toast({already: 'This run was already started.', notlead: `Only ${leadFirst(co)}, the lead judge, can start this run.`, gone: 'That run is no longer at the line.', error: 'Could not start the run. Check the connection and try again.'}[res] || 'Could not start the run.');
+  ST.drawn = null; if (ST.tab === 'judge') judge(); else draw(ST.tab);
 }
 let CD = {};
 function countdownView(run, head) {
@@ -1126,6 +1137,7 @@ document.addEventListener('click', async e => {
     if (msg) toast(msg, () => restoreDocs(snap)); }
   else if (a === 'pin') pinSubmit();
   else if (a === 'jc') { J = {courseId: t.dataset.c}; jPick = t.dataset.c === dutyCourse(user.uid) ? null : t.dataset.c; ST.drawn = null; judge(); }
+  else if (a === 'rcstart') startCountdown(t.dataset.r);
   else if (a === 'jstart') { if (canRunClock(J.courseId)) startCountdown(t.dataset.r); }
   else if (a === 'cdcancel') { clearInterval(CD.t); CD = {}; await db.set(`contests/${ST.cid}/runs/${t.dataset.r}`, {state: 'called', startedAt: null}); J = {courseId: J.courseId}; ST.drawn = null; judge(); }
   else if (a === 'sndpanel') sndPanel();
