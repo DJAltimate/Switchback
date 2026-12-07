@@ -617,10 +617,11 @@ const jName = () => user?.name || (user?.email || 'Judge').split('@')[0];
 const leadFirst = co => String(seatDoc(co).lead?.name || 'the lead judge').trim().split(/\s+/)[0];
 const canRunClock = co => TWO() ? mySeat(co) === 'lead' : !!mySeat(co);
 const seatsFull = co => { const s = seatDoc(co); return !!(s.lead?.uid && s.second?.uid); };
-function cardSave(run, extra = {}, now = false) {
+function cardSave(run, extra = {}, _now = false) {
   if (!run || !mySeat(run.courseId)) return;
   const write = () => db.set(`contests/${ST.cid}/cards/${run.id}_${user.uid}`, {runId: run.id, uid: user.uid, name: jName(), seat: mySeat(run.courseId), counts: {...J.counts}, timedOut: !!J.timedOut, pointOut: !!J.pointOut, ts: Date.now(), confirmed: false, ...extra});
-  clearTimeout(J.cardT); if (now) return write(); J.cardT = setTimeout(write, 300);
+  // Written on every tap, not delayed: a background or locked phone may never run a delayed save.
+  return write();
 }
 async function takeSeat(co, seat, force = false) {
   const s = seatDoc(co); if (!force && s[seat]?.uid && s[seat].uid !== user.uid) return toast('That seat was just taken.');
@@ -773,6 +774,7 @@ function judge() {
   <div class="row" style="justify-content:space-between;margin-top:10px"><b>Score</b><b class="now" id="tot">${tot().total}</b></div>
   <p><button class="btn pri big" data-a="jfinish">${two ? (mySeat(run.courseId) === 'lead' ? 'Stop clock &amp; compare' : 'Finish &amp; compare') : 'Finish run'}</button></p><p class="jvoidrow">${myBreak() ? '' : '<button class="btn sm" data-a="brkreq">Request a break</button> '}<button class="btn sm warn" data-a="jvoid" data-r="${run.id}">Void / restart</button></p></div>`;
   const tick = () => {
+    if (two) paintPartner();
     const live = ST.runs.find(r => r.id === run.id) || run, stopped = live.stoppedMs != null;
     const el = stopped ? live.stoppedMs : now() - live.startedAt, rem = limit - el, s = Math.max(0, Math.ceil(rem / 1000)), tm = $('#tm'); if (!tm) return;
     if (stopped) { tm.textContent = fmtTime(live.stoppedMs); tm.style.color = 'var(--moss)'; const n = $('#stopnote'); if (n) n.hidden = false; return; }
@@ -827,7 +829,7 @@ async function wake(on) {
   try { if (on && !wl && 'wakeLock' in navigator && document.visibilityState === 'visible') { wl = await navigator.wakeLock.request('screen'); wl.addEventListener('release', () => { wl = null; }); }
     else if (!on && wl) { const w = wl; wl = null; await w.release(); } } catch (e) {}
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && wlWant) wake(true); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') return; if (wlWant) wake(true); if (ST.c && ST.tab === 'judge') { if (J.runId && !J.finishing) paintPartner(); else { ST.drawn = null; judge(); } } });
 
 addEventListener('sb-sync', e => { const el = $('#syncrow'); if (!el) return; const n = e.detail;
   el.innerHTML = !navigator.onLine ? '<span class="sync off">Offline: saving on this phone</span>' : n ? `<span class="sync busy">Saving ${n}\u2026</span>` : '<span class="sync ok">\u2713 Synced</span>'; });
@@ -995,7 +997,7 @@ function scoreDoc(run, status) {
   return {runId: run.id, classId: run.classId, courseId: run.courseId, display: run.display, counts: J.counts, base: t.base, penalty: t.penalty, total: t.total, timedOut: J.timedOut, pointOut: !!J.pointOut, timeMs: J.timeMs ?? null, status, judgeUid: user.uid, judgeName: user.name || user.email, ts: Date.now()};
 }
 function curRun() { return queueNow().runs.find(r => r.id === J.runId); }
-function liveSave(run) { if (TWO()) { cardSave(run); paintPartner(); if (mySeat(run.courseId) !== 'lead') return; } clearTimeout(wt); wt = setTimeout(() => db.set(`contests/${ST.cid}/scores/${run.id}`, scoreDoc(run, 'live')).catch(() => {}), 300); }
+function liveSave(run) { if (TWO()) { cardSave(run); paintPartner(); if (mySeat(run.courseId) !== 'lead') return; } db.set(`contests/${ST.cid}/scores/${run.id}`, scoreDoc(run, 'live')).catch(() => {}); }
 async function pinSubmit() {
   const pin = ($('#pinin').value || '').trim(), m = $('#pinmsg'); if (!pin) return;
   try {
