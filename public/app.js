@@ -6,6 +6,7 @@ import {calcTotal, rankClass, fmtTime} from './lib/scoring.js';
 import {RULESETS} from './lib/rulesets.js';
 import {formOf, fieldsHTML, readAnswer, missingAnswers, cleanAnswers, answersText, builderHTML, BUILT_IN_FORMS, newFieldId} from './forms.js';
 import {cardSig, compareCards, canFinalize} from './lib/twojudge.js';
+import {BUILD} from './build.js';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid8 = () => Math.random().toString(36).slice(2, 8);
@@ -895,6 +896,22 @@ function netBanner() {
   else if (!n.hidden && n.classList.contains('off')) { n.className = 'net on'; n.textContent = 'Back online. Syncing your changes\u2026'; setTimeout(() => { if (navigator.onLine) n.hidden = true; }, 3500); }
 }
 addEventListener('online', netBanner); addEventListener('offline', netBanner);
+// ---------- new version check ----------
+// A page left open keeps running the code it loaded. Every minute (and when the page comes back) ask for the current build;
+// if it changed, show a reload banner. It never reloads by itself, so a run in progress is never lost.
+async function checkVersion() {
+  try {
+    const t = await (await fetch('build.js?v=' + Date.now(), {cache: 'no-store'})).text(), m = /BUILD = '([^']+)'/.exec(t);
+    if (!m || m[1] === BUILD || $('#upd')) return;
+    blog('new version available: ' + m[1]);
+    const d = document.createElement('div'); d.id = 'upd'; d.className = 'net upd'; d.setAttribute('role', 'status');
+    d.innerHTML = 'A new version of Switchback is ready. <button class="btn sm" data-a="reload">Reload now</button>' + (J.runId ? ' <span class="sub">(finish this run first)</span>' : '');
+    document.body.prepend(d);
+  } catch (e) {}
+}
+setInterval(checkVersion, 60e3); setTimeout(checkVersion, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
+document.addEventListener('click', e => { if (e.target.closest?.('[data-a=reload]')) location.reload(); });
 addEventListener('sb-write-error', e => { const n = $('#net'); if (!n) return; n.className = 'net err'; n.hidden = false; n.textContent = 'A change could not be saved: ' + (e.detail?.code || e.detail?.message || 'unknown error') + '. Check you are still signed in, then try again.'; setTimeout(() => { n.hidden = true; }, 8000); });
 
 // ---------- sounds ----------
@@ -940,13 +957,14 @@ function out(a) {
   boost.gain.value = 3.2; lim.threshold.value = -10; lim.knee.value = 6; lim.ratio.value = 12; lim.attack.value = 0.002; lim.release.value = 0.12;
   boost.connect(lim); lim.connect(a.destination); master = boost; return master;
 }
-function play(cat, notes) {
-  if (!sset.master || !sset[cat]) return; const a = audio(); if (!a) return; const t0 = a.currentTime, dest = out(a);
+let OSC_CAPTURE = null;   // while set, every oscillator made is also listed here, so scheduled sounds can be cancelled
+function play(cat, notes, delay = 0) {
+  if (!sset.master || !sset[cat]) return; const a = audio(); if (!a) return; const t0 = a.currentTime + Math.max(0, delay), dest = out(a);
   const tone = (f, st, d, vol, type, slide) => {
     const o = a.createOscillator(), g = a.createGain();
     o.type = type || 'sine'; o.frequency.setValueAtTime(f, st); if (slide) o.frequency.exponentialRampToValueAtTime(f * slide, st + d);
     g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(vol, st + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, st + d);
-    o.connect(g); g.connect(dest); o.start(st); o.stop(st + d + 0.02);
+    o.connect(g); g.connect(dest); o.start(st); o.stop(st + d + 0.02); OSC_CAPTURE?.push(o);
   };
   notes.forEach(([f, t, d, v, type, slide]) => {
     const st = t0 + t, vol = Math.max(0.0002, (v || 0.25) * sset.vol);
@@ -955,17 +973,17 @@ function play(cat, notes) {
   });
 }
 const PENTA = [1760, 1976, 2349, 2637, 3136];
-const beepLow = () => play('judging', [[440, 0, 0.16, 0.3]]);
+const beepLow = (delay = 0) => play('judging', [[440, 0, 0.16, 0.3]], delay);
 // GO: a bright A major 9 chord (A, C#, E, G#, B), each note played by one square and two slightly detuned sawtooth
 // voices so it cuts through outdoors. It holds for about half its length, then fades.
-const beepHigh = () => {
-  if (!sset.master || !sset.judging) return; const a = audio(); if (!a) return; const st = a.currentTime + 0.01, d = 1.05, dest = out(a);
+const beepHigh = (delay = 0) => {
+  if (!sset.master || !sset.judging) return; const a = audio(); if (!a) return; const st = a.currentTime + 0.01 + Math.max(0, delay), d = 1.05, dest = out(a);
   [[880, 0.14], [1108.73, 0.11], [1318.51, 0.11], [1661.22, 0.09], [1975.53, 0.08]].forEach(([f, amp]) =>
     [['square', 1], ['sawtooth', 1.0035], ['sawtooth', 0.9965]].forEach(([type, det]) => {
       const o = a.createOscillator(), g = a.createGain(), v = Math.max(0.0002, amp * 0.6 * sset.vol);
       o.type = type; o.frequency.setValueAtTime(f * det, st);
       g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(v, st + 0.008); g.gain.setValueAtTime(v, st + d * 0.55); g.gain.exponentialRampToValueAtTime(0.0001, st + d);
-      o.connect(g); g.connect(dest); o.start(st); o.stop(st + d + 0.03);
+      o.connect(g); g.connect(dest); o.start(st); o.stop(st + d + 0.03); OSC_CAPTURE?.push(o);
     }));
 };
 const clink = (i, low) => { const f = PENTA[(i < 0 ? 0 : i) % PENTA.length] * (low ? 0.72 : 1); play('judging', [[f, 0, 0.09, 0.22, 'triangle'], [f * 1.5, 0, 0.07, 0.12]]); };
@@ -1034,16 +1052,23 @@ async function startCountdown(rid) {
   ST.drawn = null; if (ST.tab === 'judge') judge(); else draw(ST.tab);
 }
 let CD = {};
+function stopCdSounds() { (CD.snd || []).forEach(o => { try { o.stop(); } catch (e) {} }); if (CD) CD.snd = []; }
 function countdownView(run, head) {
   const body = $('#tabbody'), lead = canRunClock(run.courseId);
   if (CD.runId === run.id && CD.at === run.startedAt && $('#cdn')) return;   // already counting down: a data update mustn't restart it
-  clearInterval(CD.t); CD = {runId: run.id, at: run.startedAt}; let shown = null;
+  clearInterval(CD.t); stopCdSounds(); CD = {runId: run.id, at: run.startedAt}; let shown = null;
+  // All the beeps are booked on the sound card's own clock right now, so they land exactly on each second
+  // even if the screen is busy or the browser slows this window's timers (Safari does that to windows in the background).
+  { const left0 = run.startedAt - now(); OSC_CAPTURE = [];
+    for (let n = 3; n >= 1; n--) { const at = (left0 - n * 1000) / 1000; if (at > -0.3) beepLow(Math.max(0, at)); }
+    if (left0 > -300) beepHigh(Math.max(0, left0 / 1000));
+    CD.snd = OSC_CAPTURE; OSC_CAPTURE = null; }
   const step = () => {
     const live = ST.runs.find(r => r.id === run.id);
-    if (!live || live.state !== 'running' || live.startedAt !== CD.at) { clearInterval(CD.t); CD = {}; return; }   // cancelled on another screen
+    if (!live || live.state !== 'running' || live.startedAt !== CD.at) { clearInterval(CD.t); stopCdSounds(); CD = {}; return; }   // cancelled on another screen
     const left = run.startedAt - now(), n = Math.ceil(left / 1000);
-    if (left <= 0) { clearInterval(CD.t); if (shown !== 0) beepHigh(); shown = 0; const g = $('#cdn'); if (g) { g.textContent = 'GO!'; g.style.color = 'var(--moss)'; } setTimeout(() => { if (ST.tab === 'judge') { ST.drawn = 'judge'; judge(); } }, 400); return; }
-    if (n !== shown) { shown = n; beepLow(); const g = $('#cdn'); if (g) g.textContent = n; }
+    if (left <= 0) { clearInterval(CD.t); shown = 0; const g = $('#cdn'); if (g) { g.textContent = 'GO!'; g.style.color = 'var(--moss)'; } setTimeout(() => { if (ST.tab === 'judge') { ST.drawn = 'judge'; judge(); } }, 400); return; }
+    if (n !== shown) { shown = n; const g = $('#cdn'); if (g) g.textContent = n; }
   };
   body.innerHTML = head + `<div class="course" style="text-align:center"><div class="sub">${esc(run.display)} \u00b7 get ready</div><div class="timer" id="cdn" style="font-size:150px">${Math.max(1, Math.ceil((run.startedAt - now()) / 1000))}</div>
     ${lead ? `<button class="btn warn" data-a="cdcancel" data-r="${run.id}">Cancel</button>` : ''}</div>`;
@@ -1177,7 +1202,7 @@ document.addEventListener('click', async e => {
   else if (a === 'jc') { J = {courseId: t.dataset.c}; jPick = t.dataset.c === dutyCourse(user.uid) ? null : t.dataset.c; ST.drawn = null; judge(); }
   else if (a === 'rcstart') startCountdown(t.dataset.r);
   else if (a === 'jstart') { if (canRunClock(J.courseId)) startCountdown(t.dataset.r); }
-  else if (a === 'cdcancel') { clearInterval(CD.t); CD = {}; await db.set(`contests/${ST.cid}/runs/${t.dataset.r}`, {state: 'called', startedAt: null}); J = {courseId: J.courseId}; ST.drawn = null; judge(); }
+  else if (a === 'cdcancel') { clearInterval(CD.t); stopCdSounds(); CD = {}; await db.set(`contests/${ST.cid}/runs/${t.dataset.r}`, {state: 'called', startedAt: null}); J = {courseId: J.courseId}; ST.drawn = null; judge(); }
   else if (a === 'sndpanel') sndPanel();
   else if (a === 'sndtest') { dingDong(); setTimeout(() => clink(0), 1100); setTimeout(submitChime, 1400); }
   else if (a === 'jundo') { const b = (J.last || []).pop(); if (b) J.counts[b] = Math.max(0, (J.counts[b] || 0) - 1); J.pointOut = false; J.finishing = false; undoBloop(); const r = curRun(); if (r) liveSave(r); judge(); }
