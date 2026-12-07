@@ -129,7 +129,8 @@ function judgeWatch(cid) {
   if (ST.jw) return; ST.jw = true;
   unsubs.push(db.watch(`contests/${cid}/seats`, s => { ST.seats = s; breakBanner(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/breaks`, b => { ST.breaks = b; breakAlerts(b); breakBanner(); applyCovers(); draw(ST.tab); }));
-  unsubs.push(db.watch(`contests/${cid}/cards`, c => { ST.cards = c; if (ST.c && J.runId) { if (ST.tab === 'judge' && !J.finishing) paintPartner(); } draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/cards`, c => { const old = new Map((ST.cards || []).map(k => [k.id, k])); ST.cards = c.map(k => { const o = old.get(k.id); return o && (o.ts || 0) > (k.ts || 0) && o.uid !== user?.uid ? o : k; });   // never step back to an older copy than a server fetch gave us
+ if (ST.c && J.runId) { if (ST.tab === 'judge' && !J.finishing) paintPartner(); } draw(ST.tab); }));
 }
 function contestPage(cid, tab) {
   clearSubs(); ST = {cid, tab, runs: [], entries: [], scores: [], live: null, c: null, loaded: {}};
@@ -163,7 +164,7 @@ function draw(tab) {
   if (acc) document.documentElement.style.setProperty('--acc', acc); else document.documentElement.style.removeProperty('--acc');
   document.body.classList.toggle('tv', tab === 'tv');
   const bg = /^https:\/\//.test(c.bannerUrl || '') ? `background-image:linear-gradient(rgba(35,37,31,.6),rgba(35,37,31,.88)),url('${encodeURI(c.bannerUrl).replace(/'/g, '%27')}')` : '';
-  if (tab === 'tv') { app.innerHTML = '<div id="tabbody"></div>'; ST.shell = null; ST.drawn = tab; return tv(); }
+  if (tab === 'tv') { if (!(ST.drawn === 'tv' && $('#tabbody .tvroot'))) app.innerHTML = '<div id="tabbody"></div>'; ST.shell = null; ST.drawn = tab; return tv(); }
   // Only rebuild the banner and tab bar when they actually change. Rebuilding them on every live update
   // replaced the tab links mid-click, so a tap was sometimes lost.
   const shell = `<div class="hero" style="${bg}"><div class="kicker">${dateStr(c) || 'Dates coming soon'}</div><h1>${titleHtml(c)}</h1><div class="where">${esc(c.location)}</div></div><div class="tabs">${tabs.map(t => `<a class="tab ${t[2] ? 'mg' : ''} ${(t[2] ? inAdm : t[0] === tab) ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>${STAFF() && inAdm ? `<div class="tabs subtabs">${ADM.map(t => `<a class="tab ${t[0] === tab ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>` : ''}`;
@@ -480,11 +481,16 @@ function tv() {
   const board = shown.map(k => { const rows = rankClass(ST.scores.filter(s => s.classId === k.id));
     return `<div class="tvk ${active.has(k.id) ? 'live' : ''}"><div class="tvk-h"><span>${esc(k.name)}</span>${active.has(k.id) ? '<span class="onair">LIVE</span>' : ''}</div>
     ${rows.length ? rows.slice(0, rowsN).map(r => `<div class="tvr"><b class="rk r${Math.min(r.rank, 4)}">${r.rank}</b><span class="nm">${esc(r.display)}${r.pointOut ? ' <i class="out">OUT</i>' : ''}</span><b class="sc">${r.total}</b><span class="tm">${fmtTime(r.timeMs)}</span></div>`).join('') + (rows.length > rowsN ? `<div class="more">+${rows.length - rowsN} more</div>` : '') : '<div class="none">No scores yet</div>'}</div>`; }).join('');
-  $('#tabbody').innerHTML = `<div class="tvroot"><div class="tvhead"><div class="t">${c.theme === 'rumble' ? '<img class="jeepmark" src="mrr/jeep-320.png" alt="">' : ''}${titleHtml(c)}</div><div class="prog">Runs done ${done} / ${total}${pages > 1 ? ` · page ${pg + 1}/${pages}` : ''}</div><div>${actx && actx.state === 'running' ? '' : '<span class="sub">Tap anywhere once to enable sound</span> '}<button class="btn sm" data-a="fs">Full screen</button> <a class="btn sm" href="#/c/${ST.cid}/live">Exit</a></div></div>
-  <div class="tvmain"><div class="tvleft">${left}</div><div class="tvboard">${board || '<div class="none">No classes yet</div>'}</div></div></div>`;
+  // Only the parts that change are redrawn, so the logo and title never reload (they flickered on every update).
+  const title = `${c.theme === 'rumble' ? '<img class="jeepmark" src="mrr/jeep-320.png" alt="">' : ''}${titleHtml(c)}`, prog = `Runs done ${done} / ${total}${pages > 1 ? ` · page ${pg + 1}/${pages}` : ''}`;
+  const snd = actx && actx.state === 'running' ? '' : '<span class="sub">Tap anywhere once to enable sound</span> ', main = `<div class="tvleft">${left}</div><div class="tvboard">${board || '<div class="none">No classes yet</div>'}</div>`;
+  const root = $('#tabbody .tvroot'), put = (sel, html) => { const el = root.querySelector(sel); if (el && el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; } };
+  if (!root) $('#tabbody').innerHTML = `<div class="tvroot"><div class="tvhead"><div class="t" data-h="${esc(title)}">${title}</div><div class="prog">${prog}</div><div><span class="tvsnd">${snd}</span><button class="btn sm" data-a="fs">Full screen</button> <a class="btn sm" href="#/c/${ST.cid}/live">Exit</a></div></div>
+  <div class="tvmain">${main}</div></div>`;
+  else { const t = root.querySelector('.tvhead .t'); if (t.dataset.h !== title) { t.innerHTML = title; t.dataset.h = title; } put('.prog', prog); put('.tvsnd', snd); put('.tvmain', main); }
   clearInterval(tmr);
   const tick = () => document.querySelectorAll('.tvtimer').forEach(el => { const st = Number(el.dataset.st); if (!st) return; const rem = Number(el.dataset.lim) - (now() - st), sec = Math.max(0, Math.ceil(rem / 1000)); el.textContent = rem <= 0 ? 'TIME' : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; el.style.color = rem < 15000 ? 'var(--acc)' : ''; });
-  tick(); tmr = setInterval(tick, 250); if (two) paintPartner();
+  tick(); tmr = setInterval(tick, 250);
 }
 // ---------- media ----------
 function media() {
@@ -609,6 +615,28 @@ async function applyCovers() {
 let OFFSET = 0;
 const now = () => Date.now() + OFFSET;
 async function syncClock() { if (!user) return; try { const o = await db.clockOffset(user.uid); if (Math.abs(o) < 6 * 3600e3) OFFSET = o; } catch (e) {} }
+
+// ---------- partner card check ----------
+// During a two-judge run, ask the server for the partner's card every few seconds and whenever the screen comes back.
+// The live feed should deliver it on its own, but on iPhone it can stall for a minute after the phone sleeps or switches apps.
+let pfBusy = false;
+async function partnerFetch(why) {
+  if (pfBusy || !user || !ST.c || ST.tab !== 'judge' || !TWO() || !J.runId || document.hidden || !navigator.onLine) return;
+  const run = curRun(); if (!run || (run.state !== 'running' && !J.finishing)) return;
+  const p = partnerOf(run.courseId); if (!p?.uid) return;
+  pfBusy = true;
+  try {
+    const id = `${run.id}_${p.uid}`, got = await db.fresh(`contests/${ST.cid}/cards/${id}`), have = cardOf(run.id, p.uid);
+    if (got && (!have || (got.ts || 0) > (have.ts || 0))) {
+      blog(`partner card fetched (${why}): live feed was ${have ? Math.round(((got.ts || 0) - (have.ts || 0)) / 100) / 10 + 's' : 'a whole card'} behind`);
+      ST.cards = [...(ST.cards || []).filter(c => c.id !== id), got];
+      if (J.finishing) { ST.drawn = null; judge(); } else paintPartner();
+    }
+  } catch (e) {} finally { pfBusy = false; }
+}
+setInterval(() => partnerFetch('timer'), 3000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) partnerFetch('screen back'); });
+addEventListener('online', () => partnerFetch('back online'));
 
 // ---------- what the app was doing, for bug reports (ids and counts only, no names) ----------
 function diagState() {

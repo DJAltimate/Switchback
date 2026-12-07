@@ -50,6 +50,8 @@ async function firebase() {
     },
     async get(p) { const s = await F.getDoc(F.doc(db, p)); return s.exists() ? {id: s.id, ...s.data()} : null; },
     pending: () => pending,
+    // Straight from the server, skipping the live feed (which iPhones can leave stalled after the screen locks).
+    async fresh(p) { const d = await F.getDocFromServer(F.doc(db, p)); return d.exists() ? {id: d.id, ...d.data()} : null; },
     // Read-check-write on the server: fn(docs) returns a patch for the first path, or a string saying why not.
     // Two devices can't both win, so only one judge can start a run.
     async guarded(paths, fn) {
@@ -98,6 +100,7 @@ function demo() {
     watchWhere(p, field, value, cb) { return this.watch(p, l => cb(l.filter(x => x[field] === value))); },
     watch(p, cb) { const f = () => cb(isCol(p) ? kids(p) : (data[p] ? {id: p.split('/').pop(), ...data[p]} : null)); subs.add(f); f(); return () => subs.delete(f); },
     async get(p) { return data[p] ? {id: p.split('/').pop(), ...data[p]} : null; },
+    async fresh(p) { return data[p] ? {id: p.split('/').pop(), ...data[p]} : null; },
     async guarded(paths, fn) { const r = fn(paths.map(p => data[p] ? {id: p.split('/').pop(), ...data[p]} : null)); if (typeof r === 'string' || !r) return r || 'refused'; data[paths[0]] = {...(data[paths[0]] || {}), ...r}; save(); return true; },
     async set(p, d, merge = true) { data[p] = merge ? {...(data[p] || {}), ...d} : d; save(); },
     async del(p) { delete data[p]; save(); },
