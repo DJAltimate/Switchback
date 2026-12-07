@@ -25,12 +25,17 @@ service cloud.firestore {
     }
 
     function validBug(d) {
-      return d.keys().hasOnly(['msg', 'expected', 'severity', 'email', 'ctx', 'ts', 'status', 'uid'])
+      return d.keys().hasOnly(['msg', 'expected', 'severity', 'email', 'ctx', 'ts', 'status', 'uid', 'build', 'state', 'log', 'shot'])
+        && d.get('build', '') is string && d.get('build', '').size() <= 40
+        && d.get('state', '') is string && d.get('state', '').size() <= 10000
+        && d.get('log', '') is string && d.get('log', '').size() <= 10000
+        && d.get('shot', '') is string && d.get('shot', '').size() <= 360000
+        && (d.get('shot', '') == '' || d.get('shot', '').matches('data:image/jpeg;base64,.*'))
         && d.msg is string && d.msg.size() >= 5 && d.msg.size() <= 2000
         && d.expected is string && d.expected.size() <= 1000
         && d.severity in ['minor', 'broken', 'blocking']
         && d.email is string && d.email.size() <= 120
-        && d.ctx is map && d.ctx.size() <= 12 && d.ts is int && d.status == 'new' && d.uid is string;
+        && d.ctx is map && d.ctx.size() <= 16 && d.ts is int && d.status == 'new' && d.uid is string;
     }
 
     match /admins/{id} {

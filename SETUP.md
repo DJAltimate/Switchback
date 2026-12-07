@@ -60,6 +60,9 @@ This repo deploys as a Cloudflare Worker with static assets (see `wrangler.jsonc
 - Optional email for each report: in Cloudflare (Worker > Settings > Variables and Secrets) add `BUG_EMAIL` (where reports go). It reuses `RESEND_API_KEY` and `MAIL_FROM`. Without `BUG_EMAIL`, reports still land in the Bugs inbox.
 
 
+
+**What each report carries (added 2026-12-07).** Besides the message, a report saves: the app state when the form opened (role, tab, course, seats, the run and both judges' cards, unsaved writes, clock offset, sound and screen-lock state, and how long ago each live feed last updated); the last 60 actions (taps, page changes, saves sent and confirmed or failed, data arriving, going to the background); the build ID from `public/build.js`; and, only if the reporter ticks the box, a screenshot of the page (it may show names). In the Bugs inbox, **Copy for Claude** copies everything except the screenshot as text. Re-publish `firestore.rules` so these fields are accepted.
+
 ## Custom domain: events.minirockrumble.com (registrar: GoDaddy)
 
 A Cloudflare Worker can only be attached to a hostname whose DNS zone is on Cloudflare, and a plain CNAME at GoDaddy pointing to the `workers.dev` address will not work. So the one-time setup is to let Cloudflare (free plan) run the DNS for `minirockrumble.com`, and keep GoDaddy as the registrar.

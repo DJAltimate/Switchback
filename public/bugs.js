@@ -1,12 +1,37 @@
 // Bug reporting: a "Report a bug" form for everyone, and an admin inbox at #/bugs.
 // Reports are saved to Firestore (collection "bugs", create-only for the public, read/manage for admins)
 // and, when the Worker has BUG_EMAIL set, also emailed to you through /api/bug.
-const BUILD = '2026-12-06';
+import {BUILD} from './build.js';
 const errs = [];
 const keep = m => { errs.push(String(m).slice(0, 300)); if (errs.length > 10) errs.shift(); };
 addEventListener('error', e => keep(`${e.message} @ ${(e.filename || '').split('/').pop()}:${e.lineno}`));
 addEventListener('unhandledrejection', e => keep('Unhandled: ' + (e.reason?.message || e.reason)));
 const ce = console.error; console.error = (...a) => { try { keep(a.map(x => x?.message || x).join(' ')); } catch (e) {} ce.apply(console, a); };
+
+// ---------- activity log: the last 60 things the app did, for bug reports ----------
+const LOG = [], FEEDS = {}; let hiddenAt = null, lastHidden = 0;
+const t0 = Date.now(), stamp = () => ((Date.now() - t0) / 1000).toFixed(1) + 's';
+export function blog(msg) { LOG.push(stamp() + ' ' + String(msg).slice(0, 160)); if (LOG.length > 60) LOG.shift(); }
+const short = p => String(p || '').replace(/^contests\/[^/]+\/?/, '').replace(/\/([\w-]{6,})$/, (m, id) => '/' + id.slice(-6)) || 'contest';
+addEventListener('sb-write', e => { const {p, phase, err} = e.detail || {}; blog(`save ${phase}: ${short(p)}${err ? ' (' + err + ')' : ''}`); });
+addEventListener('online', () => blog('online')); addEventListener('offline', () => blog('offline'));
+addEventListener('hashchange', () => blog('page ' + location.hash));
+document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = Date.now(); blog('went to background'); } else { if (hiddenAt) lastHidden = Date.now() - hiddenAt; hiddenAt = null; blog(`came back after ${(lastHidden / 1000).toFixed(1)}s`); } });
+// A live data feed delivered an update (logged at most once a second per feed).
+export function feedSeen(p) { const k = short(p).replace(/\/[^/]*$/, m => m.length > 8 ? '' : m), n = Date.now(); if (!FEEDS[k] || n - FEEDS[k] > 1000) blog('data: ' + k); FEEDS[k] = n; }
+function feedAges() { const n = Date.now(); return Object.fromEntries(Object.entries(FEEDS).map(([k, v]) => [k, Math.round((n - v) / 100) / 10 + 's ago'])); }
+
+// html2canvas is loaded only when someone ticks "attach a screenshot".
+let shotLib = null;
+function loadShotLib() { return shotLib || (shotLib = new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js'; s.onload = () => ok(window.html2canvas); s.onerror = no; document.head.appendChild(s); })); }
+async function takeShot() {
+  try {
+    const h2c = await loadShotLib(), target = document.querySelector('main') || document.body;
+    const cv = await h2c(target, {scale: Math.min(1, 700 / target.clientWidth), useCORS: true, logging: false, backgroundColor: getComputedStyle(document.body).backgroundColor, ignoreElements: el => el.id === 'bugm'});
+    let q = 0.6, url = cv.toDataURL('image/jpeg', q); while (url.length > 350000 && q > 0.2) { q -= 0.15; url = cv.toDataURL('image/jpeg', q); }
+    return url.length <= 350000 ? url : '';
+  } catch (e) { return ''; }
+}
 
 let G = {};
 export function initBugs(deps) {
@@ -18,10 +43,17 @@ const $ = s => document.querySelector(s);
 const SEV = {minor: 'Minor / cosmetic', broken: 'Something is broken', blocking: 'Blocking: I can’t do my job'};
 
 function context() {
-  const u = G.user();
-  return {page: location.hash || '#/', theme: document.documentElement.dataset.theme || 'default', role: u ? (u.admin ? 'admin' : 'signed-in') : 'visitor',
-    ua: navigator.userAgent.slice(0, 200), viewport: `${innerWidth}x${innerHeight}`, online: navigator.onLine, build: BUILD, errors: errs.slice().join(' | ').slice(0, 1500)};
+  const u = G.user(), s = (() => { try { return G.state?.() || {}; } catch (e) { return {stateError: e.message}; } })();
+  return {page: location.hash || '#/', theme: document.documentElement.dataset.theme || 'default', role: s.role || (u ? (u.admin ? 'admin' : 'signed-in') : 'visitor'),
+    ua: navigator.userAgent.slice(0, 200), viewport: `${innerWidth}x${innerHeight}`, online: navigator.onLine, build: BUILD, errors: errs.slice().join(' | ').slice(0, 1500),
+    standalone: matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, visible: !document.hidden, lastBackgroundSec: Math.round(lastHidden / 100) / 10};
 }
+// What the app was doing: role, seat, run, both judges' cards, sync health. Ids only, no driver names.
+function snapshot() {
+  let s = {}; try { s = G.state?.() || {}; } catch (e) { s = {stateError: e.message}; }
+  return JSON.stringify({...s, feeds: feedAges()}).slice(0, 9000);
+}
+let pendingState = '', pendingLog = [], pendingShot = null;
 function openForm() {
   if ($('#bugm')) return;
   const u = G.user(), d = document.createElement('div'); d.id = 'bugm'; d.className = 'bugm';
@@ -30,11 +62,16 @@ function openForm() {
   <label class="f">What did you expect? <span class="muted">(optional)</span></label><textarea id="bg-exp" rows="2" maxlength="1000"></textarea>
   <label class="f">How bad is it?</label><select id="bg-sev">${Object.entries(SEV).map(([k, v]) => `<option value="${k}" ${k === 'broken' ? 'selected' : ''}>${G.esc(v)}</option>`).join('')}</select>
   <label class="f">Your email <span class="muted">(optional, so we can reply)</span></label><input type="email" id="bg-em" maxlength="120" value="${G.esc(u?.email || '')}">
+ <label class="f"><input type="checkbox" id="bg-shot"> Attach a screenshot of the page <span class="muted">(it may show people\u2019s names)</span></label>
   <input type="text" id="bg-hp" tabindex="-1" autocomplete="off" class="bghp" aria-hidden="true">
   <p class="note">We automatically include the page you’re on, your device type and any recent error messages. We don’t include your name or registration.</p>
   <div id="bg-st" class="note" hidden></div>
   <div class="row"><button class="btn pri grow" data-bug="send">Send report</button><button class="btn" data-bug="close">Cancel</button></div></div>`;
+  // Freeze what the app looked like and was doing at the moment the form opened.
+  pendingState = snapshot(); pendingLog = LOG.slice(); pendingShot = null; blog('bug form opened');
   document.body.appendChild(d); $('#bg-msg').focus();
+  // The form itself is left out of the picture, so capture can start as soon as the box is ticked.
+  $('#bg-shot').onchange = e => { pendingShot = e.target.checked ? takeShot() : null; };
 }
 const closeForm = () => $('#bugm')?.remove();
 async function send() {
@@ -43,10 +80,14 @@ async function send() {
   if (msg.length < 5) return say('Please describe what went wrong (a few words is fine).');
   const last = Number(localStorage.getItem('sb_bug_ts') || 0);
   if (Date.now() - last < 30000) return say('You just sent a report. Please wait a few seconds before sending another.');
-  const u = G.user(), rep = {msg, expected: $('#bg-exp').value.trim(), severity: $('#bg-sev').value, email: $('#bg-em').value.trim(), ctx: context(), ts: Date.now(), status: 'new', uid: u?.uid || ''};
+  const u = G.user(), wantShot = $('#bg-shot')?.checked; say(wantShot ? 'Sending with screenshot\u2026' : 'Sending\u2026');
+  const shot = wantShot ? (await (pendingShot || takeShot())) || '' : '';
+  if (wantShot && !shot) say('Sending (the screenshot could not be captured)\u2026');
+  const rep = {msg, expected: $('#bg-exp').value.trim(), severity: $('#bg-sev').value, email: $('#bg-em').value.trim(), ctx: context(), ts: Date.now(), status: 'new', uid: u?.uid || '',
+    build: BUILD, state: pendingState || snapshot(), log: (pendingLog.length ? pendingLog : LOG).join('\n').slice(0, 9000), shot};
   try { await G.db().add('bugs', rep); } catch (e) { return say('Could not send the report: ' + (e.message || e)); }
   localStorage.setItem('sb_bug_ts', String(Date.now()));
-  fetch('/api/bug', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(rep)}).catch(() => {});   // optional email to the organizer
+  fetch('/api/bug', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({...rep, shot: shot ? 'attached' : ''})}).catch(() => {});   // optional email to the organizer
   $('#bugm .bugc').innerHTML = '<h2>Thank you!</h2><p>Your report was sent. We read every one.</p><button class="btn pri" data-bug="close">Close</button>';
 }
 function onClick(e) {
@@ -54,6 +95,7 @@ function onClick(e) {
   const a = t.dataset.bug;
   if (a === 'open') openForm(); else if (a === 'close') closeForm(); else if (a === 'send') send();
   else if (a === 'test') testEmail();
+  else if (a === 'copy') copyReport(t.dataset.id);
   else if (a === 'del' && confirm('Delete this report?')) G.db().del('bugs/' + t.dataset.id);
 }
 async function testEmail() {
@@ -66,6 +108,24 @@ async function testEmail() {
 function onChange(e) { const t = e.target; if (t.dataset?.bugstatus) G.db().set('bugs/' + t.dataset.bugstatus, {status: t.value}); }
 
 // ---- admin inbox ----
+let LAST = [];
+const pretty = s => { try { return JSON.stringify(JSON.parse(s), null, 1); } catch (e) { return String(s); } };
+// Everything in the report as plain text (no screenshot), ready to paste into a chat with Claude.
+export function reportText(r) {
+  const c = r.ctx || {};
+  return [`Switchback bug report (${SEV[r.severity] || r.severity}) \u2014 ${new Date(r.ts).toISOString()}`,
+    `What happened: ${r.msg}`, r.expected ? `Expected: ${r.expected}` : '',
+    `Page: ${c.page} · Role: ${c.role} · Theme: ${c.theme} · Build: ${r.build || c.build}`,
+    `Device: ${c.ua} · Screen ${c.viewport} · Online ${c.online}${c.standalone ? ' · home-screen app' : ''} · Last time in background: ${c.lastBackgroundSec ?? '?'}s`,
+    `Recent errors: ${c.errors || 'none'}`, r.shot ? 'A screenshot is attached in the Bugs inbox.' : '',
+    r.state ? 'App state when reported:\n' + pretty(r.state) : '', r.log ? 'Last actions (oldest first):\n' + r.log : ''].filter(Boolean).join('\n\n');
+}
+async function copyReport(id) {
+  const r = LAST.find(x => x.id === id); if (!r) return;
+  const txt = reportText(r);
+  try { await navigator.clipboard.writeText(txt); G.toast?.('Copied. Paste it into your chat with Claude.'); }
+  catch (e) { const ta = document.createElement('textarea'); ta.value = txt; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); G.toast?.('Copied.'); }
+}
 export function bugsPage(app, unsubs) {
   const user = G.user(); if (!user?.admin) { location.hash = '#/'; return; }
   app.innerHTML = '<h1>Bug reports</h1><div class="row"><button class="btn sm" data-bug="test">Send test email</button></div><div id="bgtest" class="note" hidden></div><div class="row"><select id="bgf"><option value="open">New and seen</option><option value="new">New only</option><option value="all">All</option></select></div><div id="bglist"><p class="muted">Loading…</p></div>';
@@ -75,10 +135,13 @@ export function bugsPage(app, unsubs) {
     $('#bglist').innerHTML = v.length ? v.map(r => `<div class="card bugrow ${r.severity}"><div class="row"><b class="grow">${G.esc(SEV[r.severity] || r.severity)}</b><span class="muted">${new Date(r.ts).toLocaleString()}</span></div>
       <p class="rules">${G.esc(r.msg)}</p>${r.expected ? `<p class="muted"><b>Expected:</b> ${G.esc(r.expected)}</p>` : ''}
       <div class="muted">${r.email ? 'From ' + G.esc(r.email) + ' · ' : ''}${G.esc(r.ctx?.role || '')} · <a href="${G.esc(location.pathname + (r.ctx?.page || ''))}">${G.esc(r.ctx?.page || '')}</a></div>
-      <details><summary>Technical details</summary><div class="note">Device: ${G.esc(r.ctx?.ua)}<br>Screen: ${G.esc(r.ctx?.viewport)} · Theme: ${G.esc(r.ctx?.theme)} · Build: ${G.esc(r.ctx?.build)} · Online: ${G.esc(r.ctx?.online)}<br>Recent errors: ${G.esc(r.ctx?.errors || 'none')}</div></details>
-      <div class="row"><select data-bugstatus="${r.id}">${['new', 'seen', 'fixed'].map(s => `<option ${r.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select><button class="btn sm warn" data-bug="del" data-id="${r.id}">Delete</button></div></div>`).join('') : '<div class="empty">No reports here.</div>';
+      <details><summary>Technical details</summary><div class="note">Device: ${G.esc(r.ctx?.ua)}<br>Screen: ${G.esc(r.ctx?.viewport)} · Theme: ${G.esc(r.ctx?.theme)} · Build: ${G.esc(r.build || r.ctx?.build)} · Online: ${G.esc(r.ctx?.online)}${r.ctx?.standalone ? ' · Home-screen app' : ''}<br>Recent errors: ${G.esc(r.ctx?.errors || 'none')}</div>
+        ${r.state ? `<b>App state when reported</b><pre class="bugpre">${G.esc(pretty(r.state))}</pre>` : ''}
+        ${r.log ? `<b>Last actions (oldest first)</b><pre class="bugpre">${G.esc(r.log)}</pre>` : ''}</details>
+      ${r.shot ? `<details><summary>Screenshot</summary><img class="bugshot" src="${G.esc(r.shot)}" alt="Screenshot from the report"></details>` : ''}
+      <div class="row"><select data-bugstatus="${r.id}">${['new', 'seen', 'fixed'].map(s => `<option ${r.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select><button class="btn sm" data-bug="copy" data-id="${r.id}">Copy for Claude</button><button class="btn sm warn" data-bug="del" data-id="${r.id}">Delete</button></div></div>`).join('') : '<div class="empty">No reports here.</div>';
   };
   $('#bgf').onchange = draw;
-  unsubs.push(G.db().watch('bugs', r => { rows = r; draw(); }));
+  unsubs.push(G.db().watch('bugs', r => { rows = r; LAST = r; draw(); }));
 }
 export function watchBugCount(cb) { return G.db().watch('bugs', r => cb(r.filter(x => x.status === 'new').length)); }

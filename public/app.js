@@ -1,5 +1,5 @@
 import {init, DEMO} from './lib/store.js';
-import {initBugs, bugsPage, watchBugCount} from './bugs.js';
+import {initBugs, bugsPage, watchBugCount, blog, feedSeen} from './bugs.js';
 import {initOrgs, watchComps, onComps, compById, myComps, isStaffOf, applyPage, adminPage, compPage, orgClick, comps} from './orgs.js';
 import {deriveQueue, applyFree} from './lib/queue.js';
 import {calcTotal, rankClass, fmtTime} from './lib/scoring.js';
@@ -17,7 +17,10 @@ function disp(name) { const p = String(name).trim().split(/\s+/); return p.lengt
 
 async function main() {
   db = await init();
-  initBugs({db: () => db, user: () => user, esc});
+  // Every live feed notes when it last delivered data, so a bug report can show a stalled feed.
+  { const w = db.watch.bind(db); db.watch = (p, cb) => w(p, v => { feedSeen(p); cb(v); }); }
+  initBugs({db: () => db, user: () => user, esc, toast, state: diagState});
+  document.addEventListener('click', e => { const t = e.target.closest?.('[data-a],[data-bug],button,a.tab'); if (t) blog('tap ' + (t.dataset.a || t.dataset.bug || '') + ' "' + (t.textContent || '').trim().slice(0, 30) + '"'); }, true);
   initOrgs({db: () => db, user: () => user, esc, toast, idToken: () => db.idToken(), sk: n => skLines(n), setApps: n => { const b = $('#appn'); if (b) { b.textContent = n || ''; b.hidden = !n; } },
     addUnsub: f => unsubs.push(f), theme: t => applyTheme(t), titleHtml: c => titleHtml(c), themes: () => THEMES, dateStr: c => dateStr(c).replace(/&amp;/g, '&'), contests: () => CONTESTS, onContests,
     newContest: base => newContest(base)});
@@ -606,6 +609,20 @@ async function applyCovers() {
 let OFFSET = 0;
 const now = () => Date.now() + OFFSET;
 async function syncClock() { if (!user) return; try { const o = await db.clockOffset(user.uid); if (Math.abs(o) < 6 * 3600e3) OFFSET = o; } catch (e) {} }
+
+// ---------- what the app was doing, for bug reports (ids and counts only, no names) ----------
+function diagState() {
+  const c = ST.c, co = J.courseId, run = co ? (ST.runs || []).find(r => r.courseId === co && (r.state === 'running' || r.state === 'called')) || (ST.runs || []).find(r => r.id === J.runId) : null;
+  const s = co ? seatDoc(co) : {}, pt = co ? partnerOf(co) : null, card = x => x && {counts: x.counts, timedOut: x.timedOut, pointOut: x.pointOut, confirmed: x.confirmed, atFinish: !!x.atFinish, timeMs: x.timeMs ?? null, ageSec: x.ts ? Math.round((Date.now() - x.ts) / 100) / 10 : null};
+  const role = !user ? 'visitor' : user.admin ? 'admin' : c && isStaffOf(ST.c) ? 'moderator' : co && mySeat(co) ? 'judge (' + mySeat(co) + ' seat)' : (ST.unlocked || []).some(j => j.id === user.uid) ? 'standby judge' : 'signed-in';
+  return {role, contest: ST.cid || null, tab: ST.tab || null, drawn: ST.drawn || null, twoJudge: c ? TWO() : null,
+    course: co || null, seats: co ? {lead: s.lead?.uid ? (s.lead.uid === user?.uid ? 'me' : 'someone') : 'empty', second: s.second?.uid ? (s.second.uid === user?.uid ? 'me' : 'someone') : 'empty'} : null,
+    run: run ? {id: run.id.slice(-6), state: run.state, startsInMs: run.startedAt ? run.startedAt - now() : null, stoppedMs: run.stoppedMs ?? null} : null,
+    judgeScreen: {runId: J.runId ? J.runId.slice(-6) : null, counts: J.counts || null, finishing: !!J.finishing, signing: !!J.signing, finalizing: !!J.finalizing, timedOut: !!J.timedOut, pointOut: !!J.pointOut, timeMs: J.timeMs ?? null},
+    myCard: run && user ? card(cardOf(run.id, user.uid)) : null, partnerCard: run && pt?.uid ? card(cardOf(run.id, pt.uid)) : null,
+    sync: {unsavedWrites: db.pending?.() ?? null, online: navigator.onLine, clockOffsetMs: Math.round(OFFSET), countdownActive: !!CD?.t},
+    sound: actx ? actx.state : 'not started', wakeLock: !!wl, page: document.hidden ? 'background' : 'visible'};
+}
 
 // ---------- two-judge scoring ----------
 const TWO = () => Number(ST.c?.judgesPerRun) === 2;

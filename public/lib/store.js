@@ -16,7 +16,8 @@ async function firebase() {
   // happens with no signal. Resolve after a short wait so the screen never hangs; report real failures separately.
   // Counts writes the server hasn't confirmed yet, so screens can show "Saving..." vs "Synced".
   let pending = 0; const ping = () => dispatchEvent(new CustomEvent('sb-sync', {detail: pending}));
-  const soft = pr => { pending++; ping(); pr.catch(e => dispatchEvent(new CustomEvent('sb-write-error', {detail: e}))).finally(() => { pending--; ping(); }); return Promise.race([pr, new Promise(r => setTimeout(r, 1500))]); };
+  const wlog = (p, phase, e) => dispatchEvent(new CustomEvent('sb-write', {detail: {p, phase, err: e?.code || e?.message}}));
+  const soft = (pr, p = '') => { pending++; ping(); wlog(p, 'sent'); pr.then(() => wlog(p, 'saved'), e => { wlog(p, 'failed', e); dispatchEvent(new CustomEvent('sb-write-error', {detail: e})); }).finally(() => { pending--; ping(); }); return Promise.race([pr, new Promise(r => setTimeout(r, 1500))]); };
   const ref = p => { const s = p.split('/'); return s.length % 2 ? F.collection(db, p) : F.doc(db, p); };
   return {
     demo: false,
@@ -56,8 +57,8 @@ async function firebase() {
       const srv = s.data()?.t?.toMillis?.(); return srv ? Math.round(srv - (t0 + t1) / 2) : 0;
     },
     async list(p) { const s = await F.getDocs(F.collection(db, p)); return s.docs.map(d => ({id: d.id, ...d.data()})); },
-    set: (p, d, merge = true) => soft(F.setDoc(F.doc(db, p), d, {merge})),
-    del: p => soft(F.deleteDoc(F.doc(db, p))),
+    set: (p, d, merge = true) => soft(F.setDoc(F.doc(db, p), d, {merge}), p),
+    del: p => soft(F.deleteDoc(F.doc(db, p)), p),
     // For writes another device may already have made (two judges finalizing the same run): failures are expected, so stay quiet.
     setQuiet: (p, d, merge = true) => Promise.race([F.setDoc(F.doc(db, p), d, {merge}).catch(() => {}), new Promise(r => setTimeout(r, 1500))]),
     async add(p, d) { const r = await F.addDoc(F.collection(db, p), d); return r.id; }
