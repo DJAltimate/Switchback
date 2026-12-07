@@ -253,3 +253,6 @@ body.nosel{user-select:none;-webkit-user-select:none}
 /* bug report extras */
 .bugpre{max-height:320px;overflow:auto;font-size:12px;background:var(--panel,#f5f5f5);border:1px solid var(--line,#ccc);border-radius:8px;padding:8px;white-space:pre-wrap;word-break:break-word}
 .bugshot{max-width:100%;border:1px solid var(--line,#ccc);border-radius:8px;margin-top:6px}
+/* Phones: no double-tap zoom (fast taps on + would zoom the page). Pinch zoom still works. */
+html,body,button,a,input,select,label,summary,.btn,[data-a]{touch-action:manipulation}
+.judgev button,.judgev .btn{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
