@@ -41,6 +41,10 @@ async function firebase() {
       const r = ref(p);
       return F.onSnapshot(r, s => cb(r.type === 'collection' || s.docs ? s.docs.map(d => ({id: d.id, ...d.data()})) : (s.exists() ? {id: s.id, ...s.data()} : null)), e => console.warn(p, e.code));
     },
+    // A collection filtered on one field, for collections people may only read their own documents of.
+    watchWhere(p, field, value, cb) {
+      return F.onSnapshot(F.query(F.collection(db, p), F.where(field, '==', value)), s => cb(s.docs.map(d => ({id: d.id, ...d.data()}))), e => console.warn(p, e.code));
+    },
     async get(p) { const s = await F.getDoc(F.doc(db, p)); return s.exists() ? {id: s.id, ...s.data()} : null; },
     set: (p, d, merge = true) => soft(F.setDoc(F.doc(db, p), d, {merge})),
     del: p => soft(F.deleteDoc(F.doc(db, p))),
@@ -65,6 +69,7 @@ function demo() {
     async emailLink() { alert('Demo mode: no email is sent. Use the Google button to sign in.'); },
     async signOut() { user = null; authCb(null); },
     async idToken() { return 'demo'; },
+    watchWhere(p, field, value, cb) { return this.watch(p, l => cb(l.filter(x => x[field] === value))); },
     watch(p, cb) { const f = () => cb(isCol(p) ? kids(p) : (data[p] ? {id: p.split('/').pop(), ...data[p]} : null)); subs.add(f); f(); return () => subs.delete(f); },
     async get(p) { return data[p] ? {id: p.split('/').pop(), ...data[p]} : null; },
     async set(p, d, merge = true) { data[p] = merge ? {...(data[p] || {}), ...d} : d; save(); },

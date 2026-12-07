@@ -3,6 +3,16 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+    function compDoc(compId) { return get(/databases/$(database)/documents/competitions/$(compId)).data; }
+    // A moderator of a competition: matched by the verified email they sign in with.
+    function isMod(compId) {
+      return signedIn() && compId is string && compId != '' && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/competitions/$(compId))
+        && request.auth.token.email.lower() in compDoc(compId).get('modEmails', []);
+    }
+    function compOf(cid) { return get(/databases/$(database)/documents/contests/$(cid)).data.get('compId', ''); }
+    // Staff of an event: any admin, or a moderator of the competition the event belongs to.
+    function isStaff(cid) { return isAdmin() || isMod(compOf(cid)); }
     function isJudge(cid) { return signedIn() && exists(/databases/$(database)/documents/contests/$(cid)/judges/$(request.auth.uid)); }
     function regOpen(cid) { return get(/databases/$(database)/documents/contests/$(cid)).data.regOpen == true; }
     function validEntry(d) {
@@ -26,9 +36,27 @@ service cloud.firestore {
       allow read: if signedIn() && request.auth.uid == id;
       allow write: if false;            // add admins by hand in the Firebase console
     }
-    // Saved scoring rulesets that organizers can reuse across contests.
+    // Competitions (series such as Mini Rock Rumble). Public to read; admins create them (usually by approving an application);
+    // moderators edit their own, but can't change its status.
+    match /competitions/{compId} {
+      allow read: if true;
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (isMod(compId) && request.resource.data.get('status', '') == resource.data.get('status', '')
+        && request.resource.data.get('modEmails', []).size() > 0);
+    }
+    // Applications from organizers who want their competition set up. The applicant sees their own; admins decide.
+    match /applications/{id} {
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'pending'
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.compName is string && request.resource.data.compName.size() > 1 && request.resource.data.compName.size() <= 80;
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+    // Saved scoring rulesets. Admins can save any; moderators save them for their own competition.
     match /rulesets/{id} {
-      allow read, write: if isAdmin();
+      allow read: if signedIn();
+      allow create: if isAdmin() || isMod(request.resource.data.get('compId', ''));
+      allow update, delete: if isAdmin() || isMod(resource.data.get('compId', ''));
     }
     // Anyone can file a bug report (create only); only admins can read, triage or delete them.
     match /bugs/{id} {
@@ -37,61 +65,64 @@ service cloud.firestore {
     }
     match /contests/{cid} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create: if isAdmin() || isMod(request.resource.data.get('compId', ''));
+      // Moderators can't move an event to another competition; admins can.
+      allow update: if isAdmin() || (isMod(resource.data.get('compId', '')) && request.resource.data.get('compId', '') == resource.data.get('compId', ''));
+      allow delete: if isAdmin() || isMod(resource.data.get('compId', ''));
 
       match /entries/{uid} {
-        allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
-        allow create: if isAdmin()
+        allow read: if isStaff(cid) || (signedIn() && request.auth.uid == uid);
+        allow create: if isStaff(cid)
           || (signedIn() && request.auth.uid == uid && request.auth.token.email_verified == true
               && regOpen(cid) && validEntry(request.resource.data)
               && request.resource.data.present == false && request.resource.data.free == 0);
-        allow update: if isAdmin()
+        allow update: if isStaff(cid)
           || (signedIn() && request.auth.uid == uid && regOpen(cid) && validEntry(request.resource.data)
               && request.resource.data.present == resource.data.present
               && request.resource.data.free == resource.data.free);
-        allow delete: if isAdmin();
+        allow delete: if isStaff(cid);
       }
       match /runs/{rid} {
         allow read: if true;
-        allow create, delete: if isAdmin();
-        allow update: if isAdmin() || isJudge(cid);
+        allow create, delete: if isStaff(cid);
+        allow update: if isStaff(cid) || isJudge(cid);
       }
       match /scores/{sid} {
         allow read: if true;
-        allow create: if isAdmin() || isJudge(cid);
-        allow update, delete: if isAdmin() || (isJudge(cid) && resource.data.status == 'live');
+        allow create: if isStaff(cid) || isJudge(cid);
+        allow update, delete: if isStaff(cid) || (isJudge(cid) && resource.data.status == 'live');
       }
       // A judge doc can only be created by someone who typed the right PIN (rules compare it to the private doc).
       match /judges/{uid} {
-        allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+        allow read: if isStaff(cid) || (signedIn() && request.auth.uid == uid);
         allow create: if signedIn() && request.auth.uid == uid
           && request.resource.data.pin == get(/databases/$(database)/documents/contests/$(cid)/private/judging).data.pin;
-        allow update, delete: if isAdmin();
+        allow update, delete: if isStaff(cid);
       }
       // Two-judge scoring: which judge holds the lead and second seat on each course.
       match /seats/{course} {
-        allow read, write: if isAdmin() || isJudge(cid);
+        allow read, write: if isStaff(cid) || isJudge(cid);
       }
       // Each judge's own scorecard for a run ({runId}_{uid}). A judge can only write their own card.
       match /cards/{id} {
-        allow read: if isAdmin() || isJudge(cid);
-        allow create, update: if isAdmin()
+        allow read: if isStaff(cid) || isJudge(cid);
+        allow create, update: if isStaff(cid)
           || (isJudge(cid) && request.resource.data.uid == request.auth.uid && id == request.resource.data.runId + '_' + request.auth.uid);
-        allow delete: if isAdmin() || isJudge(cid);
+        allow delete: if isStaff(cid) || isJudge(cid);
       }
       // Driver (or parent/guardian) signatures for each run. Private: only judges and organizers can see them.
       match /sigs/{runId} {
-        allow read: if isAdmin() || isJudge(cid);
-        allow create, update: if isAdmin() || (isJudge(cid) && request.resource.data.img is string && request.resource.data.img.size() < 300000);
-        allow delete: if isAdmin();
+        allow read: if isStaff(cid) || isJudge(cid);
+        allow create, update: if isStaff(cid) || (isJudge(cid) && request.resource.data.img is string && request.resource.data.img.size() < 300000);
+        allow delete: if isStaff(cid);
       }
       // Judge break requests and who is covering them.
       match /breaks/{id} {
-        allow read, create, update: if isAdmin() || isJudge(cid);
-        allow delete: if isAdmin();
+        allow read, create, update: if isStaff(cid) || isJudge(cid);
+        allow delete: if isStaff(cid);
       }
-      match /private/{doc} { allow read, write: if isAdmin(); }
-      match /live/{doc}  { allow read: if true; allow write: if isAdmin(); }
+      match /private/{doc} { allow read, write: if isStaff(cid); }
+      match /live/{doc}  { allow read: if true; allow write: if isStaff(cid); }
     }
   }
 }

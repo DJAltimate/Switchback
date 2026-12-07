@@ -14,6 +14,7 @@ function fromFS(v) {
   return null;
 }
 const doc = d => fromFS({mapValue: {fields: d.fields || {}}});
+export const fromFirestore = doc;
 export function buildEmail(contest, entry) {
   const picked = (contest.classes || []).filter(k => entry.counts?.[k.id]);
   const dates = (contest.dates || []).filter(d => d.date).map(d => `${esc(d.label)} ${esc(d.date)}`).join('<br>');

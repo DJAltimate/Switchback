@@ -1,5 +1,6 @@
 import {init, DEMO} from './lib/store.js';
 import {initBugs, bugsPage, watchBugCount} from './bugs.js';
+import {initOrgs, watchComps, onComps, compById, myComps, isStaffOf, applyPage, adminPage, compPage, orgClick, comps} from './orgs.js';
 import {deriveQueue, applyFree} from './lib/queue.js';
 import {calcTotal, rankClass, fmtTime} from './lib/scoring.js';
 import {RULESETS} from './lib/rulesets.js';
@@ -17,6 +18,11 @@ function disp(name) { const p = String(name).trim().split(/\s+/); return p.lengt
 async function main() {
   db = await init();
   initBugs({db: () => db, user: () => user, esc});
+  initOrgs({db: () => db, user: () => user, esc, toast, idToken: () => db.idToken(), sk: n => skLines(n), setApps: n => { const b = $('#appn'); if (b) { b.textContent = n || ''; b.hidden = !n; } },
+    addUnsub: f => unsubs.push(f), theme: t => applyTheme(t), titleHtml: c => titleHtml(c), themes: () => THEMES, dateStr: c => dateStr(c).replace(/&amp;/g, '&'), contests: () => CONTESTS, onContests,
+    newContest: base => newContest(base)});
+  document.addEventListener('click', orgClick);
+  watchComps(); watchContests(); onComps(() => { if (ST.c) { staffSubs(); draw(ST.tab); } who(); });
   if (DEMO) { $('#demo').hidden = false; seedDemo(); }
   let bugSub = null;
   netBanner();
@@ -25,7 +31,7 @@ async function main() {
 }
 function who() {
   const snd = '<button class="btn sm" data-a="sndpanel">♪ Sound</button> ';
-  $('#who').innerHTML = snd + (user ? `<span class="muted">${esc(user.email)}${user.admin ? ' · admin' : ''}</span> ${user.admin ? '<a class="btn sm" href="#/bugs">Bugs <b id="bugn" class="bugn" hidden></b></a> ' : ''}<button class="btn sm" data-a="out">Sign out</button>` : `<a class="btn sm" href="#/signin">Sign in</a>`);
+  $('#who').innerHTML = snd + (user ? `<span class="muted">${esc(user.email)}${user.admin ? ' · admin' : myComps().length ? ' · moderator' : ''}</span> ${user.admin ? '<a class="btn sm" href="#/admin">Admin <b id="appn" class="bugn" hidden></b></a> <a class="btn sm" href="#/bugs">Bugs <b id="bugn" class="bugn" hidden></b></a> ' : ''}<button class="btn sm" data-a="out">Sign out</button>` : `<a class="btn sm" href="#/signin">Sign in</a>`);
 }
 let lastHash = '';
 const THEMES = {'': 'Switchback (default)', rumble: 'Mini Rock Rumble'};
@@ -59,23 +65,40 @@ function route() {
   ST_last = null; applyTheme(''); { const bk = $('#brk'); if (bk) bk.hidden = true; } document.documentElement.style.removeProperty('--acc');
   if (p[0] === 'signin') return signInPage();
   if (p[0] === 'bugs') return bugsPage(app, unsubs);
+  if (p[0] === 'apply') return applyPage(app, unsubs);
+  if (p[0] === 'admin') return adminPage(app, unsubs);
+  if (p[0] === 'k' && p[1]) return compPage(app, unsubs, p[1]);
   listPage();
 }
 
 // ---------- contest list ----------
+// All events are watched once, for the home page and competition pages.
+let CONTESTS = null; const contestListeners = new Set();
+function watchContests() { db.watch('contests', cs => { CONTESTS = cs; contestListeners.forEach(f => { try { f(cs); } catch (e) {} }); }); }
+function onContests(f) { contestListeners.add(f); return () => contestListeners.delete(f); }
 function listPage() {
-  app.innerHTML = '<h1>Events</h1><div id="list">' + skLines(3) + '</div>' + (user?.admin ? '<button class="btn pri" data-a="newc">+ New contest</button>' : '');
-  unsubs.push(db.watch('contests', cs => {
-    const vis = cs.filter(c => c.published || user?.admin).sort((a, b) => (a.dates?.[0]?.date || '').localeCompare(b.dates?.[0]?.date || ''));
-    $('#list').innerHTML = vis.length ? vis.map(c => `<a class="card ev" href="#/c/${c.id}/info"><div class="band"></div><div class="in"><h3>${esc(c.name)} ${c.published ? '' : '<span class="pill w">draft</span>'}${c.regOpen ? '<span class="pill">registration open</span>' : ''}</h3><div class="sub">${esc((c.dates || []).map(d => d.date).filter(Boolean).join(', '))} · ${esc(c.location)}</div></div></a>`).join('') : '<div class="empty">No events yet.<br>Check back soon.</div>';
-  }));
+  const draw = () => {
+    if (!CONTESTS) { app.innerHTML = '<h1>Events</h1>' + skLines(3); return; }
+    const mine = myComps(), byDate = (a, b) => (a.dates?.[0]?.date || '').localeCompare(b.dates?.[0]?.date || '');
+    const vis = CONTESTS.filter(c => c.published || isStaffOf(c)).sort(byDate);
+    const card = c => `<a class="card ev" href="#/c/${c.id}/info"><div class="band"></div><div class="in"><h3>${esc(c.name)} ${c.published ? '' : '<span class="pill w">draft</span>'}${c.regOpen ? '<span class="pill">registration open</span>' : ''}</h3><div class="sub">${dateStr(c) || 'Dates coming soon'}${c.location ? ' \u00b7 ' + esc(c.location) : ''}</div></div></a>`;
+    const groups = comps().map(k => ({k, evs: vis.filter(c => c.compId === k.id)})).filter(g => g.evs.length || mine.includes(g.k));
+    const loose = vis.filter(c => !c.compId || !compById(c.compId));
+    app.innerHTML = `<h1>Events</h1>${mine.length && !user?.admin ? `<p class="sub">You moderate ${mine.map(k => `<a href="#/k/${k.id}">${esc(k.name)}</a>`).join(', ')}.</p>` : ''}
+      ${groups.map(g => `<div class="compgrp"><div class="row" style="justify-content:space-between;align-items:baseline"><h2><a href="#/k/${g.k.id}">${esc(g.k.name)}</a></h2>${mine.includes(g.k) ? `<a class="btn sm" href="#/k/${g.k.id}">Manage</a>` : ''}</div>${g.evs.map(card).join('') || '<p class="muted">No events yet.</p>'}</div>`).join('')}
+      ${loose.length ? `${groups.length ? '<h2>Other events</h2>' : ''}${loose.map(card).join('')}` : ''}
+      ${!vis.length && !groups.length ? '<div class="empty">No events yet.</div>' : ''}
+      ${user?.admin ? '<button class="btn pri" data-a="newc">+ New contest</button> ' : ''}
+      <div class="card applycta"><b>Run RC crawling events?</b> Set up your own competition on Switchback: registration, check-in, judging and live results. <a href="#/apply">Apply to run a competition</a></div>`;
+  };
+  draw(); unsubs.push(onContests(draw)); unsubs.push(onComps(draw));
 }
-async function newContest() {
+async function newContest(base = {}) {
   const id = slug('contest') + '-' + uid8();
   await db.set('contests/' + id, {name: 'New contest', location: '', about: '', published: false, regOpen: false,
     dates: [{date: '', label: 'Contest day'}], courses: [{id: 'c1', name: 'Course 1'}, {id: 'c2', name: 'Course 2'}],
     classes: [], generalRules: '', playlistUrl: '', timeLimitSec: 180, timePenalty: 10, penaltyNote: '', requireTech: false, deckSize: 2, judgesPerRun: 2,
-    scoreButtons: [{id: 'b1', label: 'Gate touch', pts: 1}, {id: 'b2', label: 'Missed gate', pts: 5}, {id: 'b3', label: 'Rescue / hand touch', pts: 3}], createdBy: user.uid}, false);
+    scoreButtons: [{id: 'b1', label: 'Gate touch', pts: 1}, {id: 'b2', label: 'Missed gate', pts: 5}, {id: 'b3', label: 'Rescue / hand touch', pts: 3}], createdBy: user.uid, ...base, published: false, regOpen: false, dates: [{date: '', label: 'Contest day'}]}, false);
   location.hash = `#/c/${id}/setup`;
 }
 
@@ -88,6 +111,14 @@ function signInPage(msg = '') {
 }
 
 // ---------- contest page ----------
+const STAFF = () => isStaffOf(ST.c);
+// Organizer-only data starts once we know this person runs the event (admin, or moderator of its competition).
+function staffSubs() {
+  const cid = ST.cid; if (!cid || ST.staffOn || !STAFF()) return; ST.staffOn = true;
+  judgeWatch(cid);
+  unsubs.push(db.watch('rulesets', r => { ST.rulesets = r.sort((a, b) => a.name.localeCompare(b.name)); const sel = $('#rssel'); if (sel) { const v = sel.value; sel.innerHTML = rsOptions(); sel.value = v; } }));
+  unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; ST.entries = e; ST.loaded.entries = true; draw(ST.tab); }));
+}
 // Two-judge data (seats and each judge's scorecard) is only readable by judges and admins, so it is watched once the person is one.
 function judgeWatch(cid) {
   if (ST.jw) return; ST.jw = true;
@@ -97,19 +128,17 @@ function judgeWatch(cid) {
 }
 function contestPage(cid, tab) {
   clearSubs(); ST = {cid, tab, runs: [], entries: [], scores: [], live: null, c: null, loaded: {}};
-  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } draw(ST.tab); }));
+  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/scores`, r => { ST.scores = r; ST.loaded.scores = true; resultSounds(ST.tab); draw(ST.tab); }));
-  if (user && !user.admin) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { ST.judgeDoc = j; if (j) judgeWatch(cid); draw(ST.tab); }));
-  if (user?.admin) { judgeWatch(cid); unsubs.push(db.watch('rulesets', r => { ST.rulesets = r.sort((a, b) => a.name.localeCompare(b.name)); const sel = $('#rssel'); if (sel) { const v = sel.value; sel.innerHTML = rsOptions(); sel.value = v; } })); }
-  if (user?.admin) unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; ST.entries = e; ST.loaded.entries = true; draw(ST.tab); }));
-  else if (user) unsubs.push(db.watch(`contests/${cid}/entries/${user.uid}`, e => { ST.mine = e; draw(ST.tab); }));
+  if (user) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { ST.judgeDoc = j; if (j) judgeWatch(cid); draw(ST.tab); }));
+  if (user) unsubs.push(db.watch(`contests/${cid}/entries/${user.uid}`, e => { ST.mine = e; draw(ST.tab); }));
 }
 let drawLock = false;
 function draw(tab) {
   const c = ST.c; if (!c) { if (!app.querySelector('.sk-hero')) app.innerHTML = skPage(); return; }
-  if (['dash', 'checkin', 'run', 'scores', 'setup'].includes(tab) && !user?.admin) tab = 'info';
+  if (['dash', 'checkin', 'run', 'scores', 'setup'].includes(tab) && !STAFF()) tab = 'info';
   if (tab === 'judge' && !user) tab = 'info';
   if (tab === 'scores' && ST.editing && ST.drawn === 'scores') return;
   if (tab === 'judge' && J.counting) return;
@@ -123,7 +152,7 @@ function draw(tab) {
   if (user) tabs.push(['judge', 'Judge']);
   const ADM = [['dash', 'Dashboard'], ['checkin', 'Check-in'], ['run', 'Run control'], ['scores', 'Scores'], ['setup', 'Setup']], inAdm = ADM.some(x => x[0] === tab);
   if (inAdm) ST.lastAdm = tab;
-  if (user?.admin) tabs.push([ST.lastAdm || 'dash', 'Manage \u25be', 'manage']);
+  if (STAFF()) tabs.push([ST.lastAdm || 'dash', 'Manage \u25be', 'manage']);
   const acc = /^#[0-9a-f]{6}$/i.test(c.accent || '') ? c.accent : '';
   applyTheme(ST.themePreview ?? c.theme, ST.cid);
   if (acc) document.documentElement.style.setProperty('--acc', acc); else document.documentElement.style.removeProperty('--acc');
@@ -132,10 +161,10 @@ function draw(tab) {
   if (tab === 'tv') { app.innerHTML = '<div id="tabbody"></div>'; ST.shell = null; ST.drawn = tab; return tv(); }
   // Only rebuild the banner and tab bar when they actually change. Rebuilding them on every live update
   // replaced the tab links mid-click, so a tap was sometimes lost.
-  const shell = `<div class="hero" style="${bg}"><div class="kicker">${dateStr(c) || 'Dates coming soon'}</div><h1>${titleHtml(c)}</h1><div class="where">${esc(c.location)}</div></div><div class="tabs">${tabs.map(t => `<a class="tab ${t[2] ? 'mg' : ''} ${(t[2] ? inAdm : t[0] === tab) ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>${user?.admin && inAdm ? `<div class="tabs subtabs">${ADM.map(t => `<a class="tab ${t[0] === tab ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>` : ''}`;
+  const shell = `<div class="hero" style="${bg}"><div class="kicker">${dateStr(c) || 'Dates coming soon'}</div><h1>${titleHtml(c)}</h1><div class="where">${esc(c.location)}</div></div><div class="tabs">${tabs.map(t => `<a class="tab ${t[2] ? 'mg' : ''} ${(t[2] ? inAdm : t[0] === tab) ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>${STAFF() && inAdm ? `<div class="tabs subtabs">${ADM.map(t => `<a class="tab ${t[0] === tab ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>` : ''}`;
   if (ST.shell !== shell || !$('#tabbody')) { app.innerHTML = shell + '<div id="tabbody"></div>'; ST.shell = shell; }
   ST.drawn = tab;
-  if ((NEEDS[tab] || []).some(k => k === 'entries' ? user?.admin && !ST.loaded.entries : !ST.loaded[k])) { $('#tabbody').innerHTML = skLines(4); ST.drawn = null; return; }
+  if ((NEEDS[tab] || []).some(k => k === 'entries' ? STAFF() && !ST.loaded.entries : !ST.loaded[k])) { $('#tabbody').innerHTML = skLines(4); ST.drawn = null; return; }
   ({info, register, live, results, media, tv, judge, dash, checkin, run: runControl, scores: scoresTab, setup}[tab] || info)();
 }
 // ---------- loading skeletons ----------
@@ -390,12 +419,12 @@ function dash() {
 
 // ---------- export results ----------
 function exportRows() {
-  const full = rid => { const r = ST.runs.find(x => x.id === rid), e = r && ST.entries.find(x => x.id === r.uid); return user?.admin && e && r.k === 0 && e.adult ? e.name : ''; };
+  const full = rid => { const r = ST.runs.find(x => x.id === rid), e = r && ST.entries.find(x => x.id === r.uid); return STAFF() && e && r.k === 0 && e.adult ? e.name : ''; };
   return (ST.c.classes || []).flatMap(k => rankClass(ST.scores.filter(s => s.classId === k.id)).map(r => ({cls: k.name, rank: r.rank, name: r.display, full: full(r.runId || r.id), pts: r.total, time: fmtTime(r.timeMs), out: r.pointOut ? 'yes' : '', timeout: r.timedOut ? 'yes' : ''})));
 }
 function exportCSV() {
   const q = v => /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
-  const rows = exportRows(), adm = !!user?.admin;
+  const rows = exportRows(), adm = STAFF();
   const head = ['Class', 'Place', 'Driver', ...(adm ? ['Full name (registrant)'] : []), 'Points', 'Time', 'Point out', 'Ran out of time'];
   const csv = [head, ...rows.map(r => [r.cls, r.rank, r.name, ...(adm ? [r.full] : []), r.pts, r.time, r.out, r.timeout])].map(l => l.map(q).join(',')).join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], {type: 'text/csv'}));
@@ -461,6 +490,7 @@ function setup() {
   <label class="f">About</label><textarea data-p="about">${esc(D.about)}</textarea>
   <label class="f">Dates</label>${(D.dates || []).map((d, i) => `<div class="row"><input type="date" data-p="dates.${i}.date" value="${esc(d.date)}"><input type="text" class="grow" data-p="dates.${i}.label" value="${esc(d.label)}" placeholder="Label (e.g. Setup night)"><button class="rm" data-a="deldate" data-i="${i}">remove</button></div>`).join('')}<button class="btn sm" data-a="adddate">+ Add date</button>
   <div class="radio"><label><input type="checkbox" data-p="published" ${D.published ? 'checked' : ''}> Published (visible to the public)</label><label><input type="checkbox" data-p="regOpen" ${D.regOpen ? 'checked' : ''}> Registration open</label></div></div>
+  ${user?.admin ? `<div class="card"><h3>Competition</h3><p class="sub">Which competition this event belongs to. Its moderators can run it. Only admins can change this.</p><select data-p="compId"><option value="">None (admins only)</option>${comps().map(k => `<option value="${k.id}" ${D.compId === k.id ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</select></div>` : (compById(D.compId) ? `<p class="sub">Part of <a href="#/k/${D.compId}">${esc(compById(D.compId).name)}</a>.</p>` : '')}
   <div class="card"><h3>Courses</h3>${(D.courses || []).map((co, i) => `<div class="row"><input type="text" class="grow" data-p="courses.${i}.name" value="${esc(co.name)}"><button class="rm" data-a="delcourse" data-i="${i}">remove</button></div>`).join('')}<button class="btn sm" data-a="addcourse">+ Add course</button></div>
   <div class="card"><h3>Classes</h3>${(D.classes || []).map((k, i) => `<div class="card"><div class="row"><input type="text" class="grow" data-p="classes.${i}.name" value="${esc(k.name)}" placeholder="Class name"><button class="rm" data-a="delclass" data-i="${i}">remove</button></div>
    <div class="row"><select data-p="classes.${i}.courseId">${(D.courses || []).map(co => `<option value="${co.id}" ${k.courseId === co.id ? 'selected' : ''}>${esc(co.name)}</option>`).join('')}</select>
@@ -504,7 +534,7 @@ let jPick = null;   // a course the judge chose by tapping its tab; otherwise th
 // A standby judge taps "I'll cover" and takes over the seat as soon as no run is in progress on that course.
 const openBreaks = () => (ST.breaks || []).filter(b => b.status === 'open' || b.status === 'covered');
 const myBreak = () => openBreaks().find(b => b.uid === user?.uid);
-const amStandby = () => !!user && (user.admin || ST.judgeDoc) && !seatCourse(user.uid);
+const amStandby = () => !!user && (STAFF() || ST.judgeDoc) && !seatCourse(user.uid);
 const courseName = co => (ST.c?.courses || []).find(x => x.id === co)?.name || 'a course';
 const seatLabel = b => TWO() ? (b.seat === 'lead' ? 'lead judge' : 'second judge') : 'judge';
 function standbyNote() { return amStandby() ? '<p class="sub">You\u2019re on standby. You\u2019ll be alerted when a judge asks for a break.</p>' : ''; }
@@ -516,17 +546,17 @@ function breakNote() {
 const courseBusy = co => ST.runs.some(r => r.state === 'running' && (r.courseId || (ST.c.classes.find(k => k.id === r.classId) || {}).courseId) === co);
 function breakBanner() {
   const el = $('#brk'); if (!el) return;
-  const list = openBreaks().filter(b => b.uid !== user?.uid && (amStandby() || user?.admin));
+  const list = openBreaks().filter(b => b.uid !== user?.uid && (amStandby() || STAFF()));
   if (!list.length || !ST.c) { el.hidden = true; el.innerHTML = ''; return; }
   el.hidden = false;
   el.innerHTML = list.map(b => `<div class="brkrow"><span><b>${esc(b.name)}</b> (${seatLabel(b)}, ${esc(courseName(b.courseId))}) ${b.status === 'covered' ? `is being covered by <b>${esc(b.coverName)}</b>.` : 'needs a break.'}</span>
-    ${b.status === 'open' && amStandby() ? `<button class="btn pri sm" data-a="brkcover" data-id="${b.id}">I\u2019ll cover</button>` : ''}${b.status === 'open' && user?.admin ? `<button class="btn sm" data-a="brkcancel" data-id="${b.id}">Dismiss</button>` : ''}</div>`).join('');
+    ${b.status === 'open' && amStandby() ? `<button class="btn pri sm" data-a="brkcover" data-id="${b.id}">I\u2019ll cover</button>` : ''}${b.status === 'open' && STAFF() ? `<button class="btn sm" data-a="brkcancel" data-id="${b.id}">Dismiss</button>` : ''}</div>`).join('');
 }
 function breakAlerts(list) {
   const seen = ST.brSeen || new Set(), first = !ST.brSeen; ST.brSeen = seen;
   list.forEach(b => {
     const key = b.id + ':' + b.status; if (seen.has(key)) return; seen.add(key); if (first) return;
-    if (b.status === 'open' && b.uid !== user?.uid && (amStandby() || user?.admin)) { dingDong(); try { navigator.vibrate?.([300, 120, 300, 120, 300]); } catch (e) {} }
+    if (b.status === 'open' && b.uid !== user?.uid && (amStandby() || STAFF())) { dingDong(); try { navigator.vibrate?.([300, 120, 300, 120, 300]); } catch (e) {} }
     if (b.status === 'covered' && b.uid === user?.uid) { onDeckChime(); toast(`${b.coverName} is covering you on ${courseName(b.courseId)}.`, null, 8000); }
     if (b.status === 'covered' && b.coverUid === user?.uid) toast(`You\u2019re covering ${b.name}. You\u2019ll take the seat when no run is in progress.`, null, 8000);
   });
@@ -659,7 +689,7 @@ async function tryFinalize(run, sign = {}) {
 }
 function judge() {
   const c = ST.c, body = $('#tabbody'); clearInterval(tmr); body.classList.add('judgev');
-  if (!(user.admin || ST.judgeDoc)) {
+  if (!(STAFF() || ST.judgeDoc)) {
     body.innerHTML = `<div class="card"><h3>Judge sign-in</h3><p class="sub">Enter the judge PIN from the contest organizer.</p><div class="row"><input type="text" id="pinin" inputmode="numeric" autocomplete="off" class="grow" placeholder="PIN"><button class="btn pri" data-a="pin">Unlock</button></div><div id="pinmsg" class="note" hidden></div></div>`; return;
   }
   const courses = c.courses || [];
@@ -985,7 +1015,7 @@ document.addEventListener('click', async e => {
     ST.drawn = null; setup(); toast(`${r.name} scoring loaded. Press Save to keep it.`); }
   else if (a === 'savers') { const name = prompt('Name for this ruleset (for example "Mini Rock Rumble"):', D.ruleset?.name || D.name || ''); if (!name?.trim()) return;
     await db.add('rulesets', {name: name.trim(), version: 'Saved ' + new Date().toLocaleDateString(), summary: D.scoringSummary || '', scoreButtons: (D.scoreButtons || []).map(x => ({...x})), timeLimitSec: Number(D.timeLimitSec) || 180,
-      pointOut: Number(D.pointOut) || 0, dnfScore: D.dnfScore ?? null, timeoutRule: D.timeoutRule || 'penalty', timePenalty: Number(D.timePenalty) || 0, createdBy: user.uid, ts: Date.now()});
+      pointOut: Number(D.pointOut) || 0, dnfScore: D.dnfScore ?? null, timeoutRule: D.timeoutRule || 'penalty', timePenalty: Number(D.timePenalty) || 0, compId: ST.c.compId || '', createdBy: user.uid, ts: Date.now()});
     toast(`Saved "${name.trim()}". It's now in the ruleset list for every contest.`); }
   else if (a === 'accreset') { D.accent = ''; await db.set('contests/' + ST.cid, {accent: ''}); ST.drawn = null; setup(); }
   else if (a === 'ckgo') { ST.ckf = t.dataset.f; ST.q = ''; }
