@@ -170,7 +170,7 @@ function register() {
   <label class="f">How did you hear about this event?</label><select name="heard">${['', ...HEARD].map(h => `<option ${reg.heard === h ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select>
   <label class="f">Have you attended a previous event?</label>${radio('prev', ['Yes', 'No'])}
   <label class="f">Are you 18 or older? (sets your entry fee)</label>${radio('adult', ['Yes, 18 or older', 'No, 17 or younger'])}
-  <label class="f"><input type="checkbox" name="age13" ${reg.age13 ? 'checked' : ''}> I am 13 or older, or I am a parent or guardian registering for myself.</label>
+  <label class="f"><input type="checkbox" name="age13" ${reg.age13 ? 'checked' : ''}> I am 13 or older, OR I am a parent or guardian registering for myself and/or my child 12 or younger.</label>
   <div class="note">Children 12 and under cannot register online. A parent registers and only enters a <b>number</b> below. Please do not type any child's name, age or other details here. We will collect those in person.</div>
   <label class="f">Additional drivers 13 and younger you are bringing</label><select name="young">${[0, 1, 2, 3, 4, 5].map(n => `<option ${Number(reg.young) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
   <label class="f">Can you help with setup the day or evening before? (Volunteers can earn a free entry)</label>${radio('setup', ['Yes, happy to help', 'No'])}
@@ -245,12 +245,12 @@ function ckList() {
   if (es.length === 1 && words.length) ST.open = {...(ST.open || {}), [es[0].id]: true};   // one match: open it straight away
   $('#cklist').innerHTML = (words.length || f !== 'all' ? `<div class="sub">${es.length} match${es.length === 1 ? '' : 'es'}</div>` : '') + (es.map(e => { const ss = slotsFor(e), bal = ss.filter(s => !s.free && !s.run.paid).reduce((a, s) => a + s.fee, 0), open = ST.open?.[e.id];
     return `<div class="card ${e.present ? 'here' : ''}"><div class="row" data-a="tog" data-id="${e.id}" style="cursor:pointer"><div class="grow"><b>${esc(e.name)}</b><div class="sub">${ss.length} entr${ss.length === 1 ? 'y' : 'ies'}${e.free ? ' · ' + e.free + ' free' : ''}${e.present ? ' · here' : ''}</div></div><b style="color:var(--${bal ? 'warn' : 'ok'})">${bal ? 'Owes $' + bal : 'Paid'}</b></div>
-    ${open ? `<div class="row" style="margin:10px 0"><button class="btn ${e.present ? 'ok' : ''}" data-a="here" data-id="${e.id}">${e.present ? '✓ Present' : 'Mark present'}</button>
+    ${open ? `<div class="row" style="margin:10px 0"><button class="btn ${e.present ? 'ok' : 'herebtn'}" data-a="here" data-id="${e.id}">${e.present ? '✓ Present' : 'Mark present'}</button>
      <span class="step" style="margin-left:auto">Free <button data-a="fm" data-id="${e.id}">−</button><b>${e.free || 0}</b><button data-a="fp" data-id="${e.id}">+</button></span></div>
      <div>${e.setup ? '<span class="pill">setup help</span>' : ''}${e.judge !== 'no' ? '<span class="pill">judge</span>' : ''}${e.young ? `<span class="pill">${e.young} young driver${e.young > 1 ? 's' : ''}</span>` : ''}</div>
      ${ss.map(s => `<div class="ent"><div><b>${esc(s.k.name)}</b><div class="sub">${s.i === 0 && e.adult ? esc(e.name) : 'Driver ' + (s.i + 1)} ${s.free ? '<span class="fee free">FREE</span>' : `<button class="fee" data-a="rate" data-id="${e.id}" data-s="${s.id}">${s.young ? '17 &amp; under · $' + s.k.feeYoung : '18+ · $' + s.k.feeAdult}</button>`}</div></div>
        <div class="cks">${ck(e.id, s.id, 'paid', 'Paid', s.free || s.run.paid, s.free)}${ck(e.id, s.id, 'tech', 'Tech', s.run.tech)}</div></div>`).join('')}
-     <details><summary>Add / remove drivers</summary>${(c.classes || []).map(k => `<div class="row" style="justify-content:space-between;padding:4px 0"><span>${esc(k.name)}</span><span class="step"><button data-a="dm" data-id="${e.id}" data-k="${k.id}">−</button><b>${e.counts?.[k.id] || 0}</b><button data-a="dp" data-id="${e.id}" data-k="${k.id}">+</button></span></div>`).join('')}<div class="sub">Added drivers default to the $5 rate.</div></details>
+     <details class="drv" data-id="${e.id}" ${ST.drvOpen?.[e.id] ? 'open' : ''}><summary>Add / remove drivers</summary>${(c.classes || []).map(k => `<div class="row" style="justify-content:space-between;padding:4px 0"><span>${esc(k.name)}</span><span class="step"><button data-a="dm" data-id="${e.id}" data-k="${k.id}">−</button><b>${e.counts?.[k.id] || 0}</b><button data-a="dp" data-id="${e.id}" data-k="${k.id}">+</button></span></div>`).join('')}<div class="sub">Added drivers default to the $5 rate.</div></details>
      <button class="rm" data-a="delentry" data-id="${e.id}">Delete this registration</button>` : ''}</div>`; }).join('') || `<p class="muted">${ST.entries.length ? 'Nobody matches.' : 'No registrations yet.'}</p>`);
 }
 const ck = (eid, sid, f, l, on, dis) => `<label class="ck"><input type="checkbox" ${on ? 'checked' : ''} ${dis ? 'disabled' : ''} data-a="ck" data-id="${eid}" data-s="${sid}" data-f="${f}">${l}</label>`;
@@ -718,6 +718,8 @@ document.addEventListener('pointerdown', e => {
     const to = [...box.querySelectorAll('.sbrow')].indexOf(row); if (to !== from) moveBtn(from, to); else setup(); };
   addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
 });
+
+document.addEventListener('toggle', e => { const d = e.target; if (d.classList?.contains('drv')) ST.drvOpen = {...(ST.drvOpen || {}), [d.dataset.id]: d.open}; }, true);
 
 // ---------- toast with optional undo ----------
 let toastT = null;
