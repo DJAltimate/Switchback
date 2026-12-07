@@ -239,3 +239,8 @@ body.nosel{user-select:none;-webkit-user-select:none}
 #sigpad{display:block;width:100%;height:clamp(170px,32vh,260px);background:#fff;border:2px solid var(--ink);border-radius:12px;touch-action:none;cursor:crosshair}
 .padline{position:absolute;left:16px;right:16px;bottom:34px;border-bottom:1.5px dashed #9c8c72;color:#9c8c72;font-size:12px;pointer-events:none}
 .sigimg{display:block;max-width:100%;background:#fff;border:1px solid var(--line);border-radius:10px;margin:6px 0 10px}
+
+/* break requests */
+.brk{position:sticky;top:0;z-index:39;background:#8a5a00;color:#fff;padding:8px 12px;display:flex;flex-direction:column;gap:6px}
+.brk[hidden]{display:none}.brkrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;max-width:780px;margin:0 auto;width:100%}.brkrow span{flex:1;min-width:200px}
+.brk .btn{background:#fff;color:#1b1612;border-color:#fff}.brk .btn.pri{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}

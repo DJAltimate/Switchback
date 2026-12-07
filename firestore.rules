@@ -81,6 +81,11 @@ service cloud.firestore {
         allow create, update: if isAdmin() || (isJudge(cid) && request.resource.data.img is string && request.resource.data.img.size() < 300000);
         allow delete: if isAdmin();
       }
+      // Judge break requests and who is covering them.
+      match /breaks/{id} {
+        allow read, create, update: if isAdmin() || isJudge(cid);
+        allow delete: if isAdmin();
+      }
       match /private/{doc} { allow read, write: if isAdmin(); }
       match /live/{doc}  { allow read: if true; allow write: if isAdmin(); }
     }

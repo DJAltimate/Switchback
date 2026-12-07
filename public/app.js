@@ -55,7 +55,7 @@ function route() {
   }
   clearSubs(); document.body.classList.remove('tv');
   if (p[0] === 'c' && p[1]) { if (ST_last !== p[1]) { applyTheme(cachedTheme(p[1])); document.documentElement.style.removeProperty('--acc'); } ST_last = p[1]; return contestPage(p[1], p[2] || 'info'); }
-  ST_last = null; applyTheme(''); document.documentElement.style.removeProperty('--acc');
+  ST_last = null; applyTheme(''); { const bk = $('#brk'); if (bk) bk.hidden = true; } document.documentElement.style.removeProperty('--acc');
   if (p[0] === 'signin') return signInPage();
   if (p[0] === 'bugs') return bugsPage(app, unsubs);
   listPage();
@@ -90,13 +90,14 @@ function signInPage(msg = '') {
 // Two-judge data (seats and each judge's scorecard) is only readable by judges and admins, so it is watched once the person is one.
 function judgeWatch(cid) {
   if (ST.jw) return; ST.jw = true;
-  unsubs.push(db.watch(`contests/${cid}/seats`, s => { ST.seats = s; draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/seats`, s => { ST.seats = s; breakBanner(); draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/breaks`, b => { ST.breaks = b; breakAlerts(b); breakBanner(); applyCovers(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/cards`, c => { ST.cards = c; if (ST.c && J.runId) { if (ST.tab === 'judge' && !J.finishing) paintPartner(); } draw(ST.tab); }));
 }
 function contestPage(cid, tab) {
   clearSubs(); ST = {cid, tab, runs: [], entries: [], scores: [], live: null, c: null, loaded: {}};
   unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } draw(ST.tab); }));
-  unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; resultSounds(ST.tab); myAlerts(); draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/scores`, r => { ST.scores = r; ST.loaded.scores = true; resultSounds(ST.tab); draw(ST.tab); }));
   if (user && !user.admin) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { ST.judgeDoc = j; if (j) judgeWatch(cid); draw(ST.tab); }));
@@ -280,10 +281,10 @@ function queueNow() {
   const c = ST.c;
   const runs = ST.runs.map(r => ({...r, courseId: r.courseId || (c.classes.find(k => k.id === r.classId) || {}).courseId}));
   const vols = ST.entries.filter(e => e.present && e.judge && e.judge !== 'no').map(e => ({uid: e.id, name: e.name, pending: runs.filter(r => r.uid === e.id && r.state === 'waiting').length}));
-  return {runs, q: deriveQueue({runs, courses: c.courses || [], judges: ST.live?.judges || {}, volunteers: vols, deckSize: c.deckSize || 2, requireTech: !!c.requireTech}), vols};
+  return {runs, q: deriveQueue({runs, courses: c.courses || [], judges: dutyMap(), volunteers: vols, deckSize: c.deckSize || 2, requireTech: !!c.requireTech}), vols};
 }
 function runControl() {
-  const c = ST.c, {q, vols} = queueNow(), nm = uid => (ST.entries.find(e => e.id === uid) || {}).name || uid, cls = id => (c.classes.find(k => k.id === id) || {}).name || '';
+  const c = ST.c, {q, vols} = queueNow(), nm = uid => (ST.entries.find(e => e.id === uid) || {}).name || (ST.seats || []).flatMap(x => [x.lead, x.second]).find(x => x?.uid === uid)?.name || 'Judge', cls = id => (c.classes.find(k => k.id === id) || {}).name || '';
   const judges = ST.live?.judges || {};
   const deckKey = (c.courses || []).map(co => q.courses[co.id].onDeck[0]?.id || '').join('|'), alertKey = q.alerts.map(a => a.courseId + a.uid).sort().join('|');
   if (ST.rcInit) { if (deckKey !== ST.prevDeck && deckKey.replace(/\|/g, '')) onDeckChime(); if (alertKey && alertKey !== ST.prevAlert) reliefAlert(); }
@@ -297,8 +298,8 @@ function runControl() {
     ${o.onDeck.map((r, i) => `<div class="deck row"><div class="grow"><b>${esc(r.display)}</b> <span class="sub">${esc(cls(r.classId))}</span></div>${i === 0 && !o.called && !o.running ? `<button class="btn pri sm" data-a="st" data-r="${r.id}" data-v="called">Call</button>` : ''}<button class="btn sm" data-a="st" data-r="${r.id}" data-v="back">To back</button></div>`).join('') || '<div class="muted">Nobody ready. Check people in and tick tech.</div>'}
     ${TWO() ? `<div class="sub" style="margin-top:10px">Scoring seats</div><div class="row"><span class="pill">Lead: ${esc(seatDoc(co.id).lead?.name || 'open')}</span><span class="pill">Second: ${esc(seatDoc(co.id).second?.name || 'open')}</span>${seatDoc(co.id).lead || seatDoc(co.id).second ? `<button class="btn sm" data-a="clearseat" data-c="${co.id}">Clear seats</button>` : ''}</div>` : ''}
     <div class="sub" style="margin-top:10px">Judges on duty</div>
-    <div class="row">${(judges[co.id] || []).map(u => `<span class="pill">${esc(nm(u))} <button class="rm" data-a="relieve" data-c="${co.id}" data-u="${u}">✕</button></span>`).join('') || '<span class="muted">None</span>'}
-    <select data-a="addj" data-c="${co.id}"><option value="">+ add judge</option>${vols.filter(v => !(judges[co.id] || []).includes(v.uid)).map(v => `<option value="${v.uid}">${esc(v.name)}</option>`).join('')}</select></div></div>`; }).join('')
+    <div class="row">${(dutyMap()[co.id] || []).map(u => `<span class="pill">${esc(nm(u))} <button class="rm" data-a="relieve" data-c="${co.id}" data-u="${u}">✕</button></span>`).join('') || '<span class="muted">None</span>'}
+    <select data-a="addj" data-c="${co.id}"><option value="">+ add judge</option>${vols.filter(v => !(dutyMap()[co.id] || []).includes(v.uid)).map(v => `<option value="${v.uid}">${esc(v.name)}</option>`).join('')}</select></div></div>`; }).join('')
     + '<p class="sub">Judges score on the Judge tab. "End run (no score)" skips scoring; you can add a score later under Scores.</p>';
 }
 async function setState(rid, v) {
@@ -475,6 +476,61 @@ function get(o, p) { return p.split('.').reduce((a, k) => a?.[k], o) ?? ''; }
 function put(o, p, v) { const ks = p.split('.'); ks.slice(0, -1).reduce((a, k) => a[k], o)[ks.at(-1)] = v; }
 
 // ---------- judging ----------
+// ---------- judges on duty ----------
+// Who is judging a course = anyone the organizer added in Run control plus whoever holds a seat there.
+function dutyMap() {
+  const m = {}; Object.entries(ST.live?.judges || {}).forEach(([co, us]) => { m[co] = [...us]; });
+  (ST.seats || []).forEach(s => ['lead', 'second'].forEach(k => { const u = s[k]?.uid; if (u) { m[s.id] = m[s.id] || []; if (!m[s.id].includes(u)) m[s.id].push(u); } }));
+  return m;
+}
+const seatCourse = uid => (ST.seats || []).find(s => s.lead?.uid === uid || s.second?.uid === uid)?.id || null;
+const dutyCourse = uid => seatCourse(uid) || Object.entries(ST.live?.judges || {}).find(([, us]) => us.includes(uid))?.[0] || null;
+let jPick = null;   // a course the judge chose by tapping its tab; otherwise the Judge screen follows their assignment
+
+// ---------- break requests ----------
+// A seated judge asks for a break; every judge who isn't seated (standby) and every organizer is alerted.
+// A standby judge taps "I'll cover" and takes over the seat as soon as no run is in progress on that course.
+const openBreaks = () => (ST.breaks || []).filter(b => b.status === 'open' || b.status === 'covered');
+const myBreak = () => openBreaks().find(b => b.uid === user?.uid);
+const amStandby = () => !!user && (user.admin || ST.judgeDoc) && !seatCourse(user.uid);
+const courseName = co => (ST.c?.courses || []).find(x => x.id === co)?.name || 'a course';
+const seatLabel = b => TWO() ? (b.seat === 'lead' ? 'lead judge' : 'second judge') : 'judge';
+function standbyNote() { return amStandby() ? '<p class="sub">You\u2019re on standby. You\u2019ll be alerted when a judge asks for a break.</p>' : ''; }
+function breakNote() {
+  const b = myBreak(); if (!b) return '';
+  return b.status === 'covered' ? `<p class="note"><b>${esc(b.coverName)}</b> is covering you. They\u2019ll take your seat ${courseBusy(b.courseId) ? 'when this run ends' : 'now'}.</p>`
+    : `<p class="note">Break requested. Waiting for a standby judge\u2026 <button class="btn sm" data-a="brkcancel" data-id="${b.id}">Cancel</button></p>`;
+}
+const courseBusy = co => ST.runs.some(r => r.state === 'running' && (r.courseId || (ST.c.classes.find(k => k.id === r.classId) || {}).courseId) === co);
+function breakBanner() {
+  const el = $('#brk'); if (!el) return;
+  const list = openBreaks().filter(b => b.uid !== user?.uid && (amStandby() || user?.admin));
+  if (!list.length || !ST.c) { el.hidden = true; el.innerHTML = ''; return; }
+  el.hidden = false;
+  el.innerHTML = list.map(b => `<div class="brkrow"><span><b>${esc(b.name)}</b> (${seatLabel(b)}, ${esc(courseName(b.courseId))}) ${b.status === 'covered' ? `is being covered by <b>${esc(b.coverName)}</b>.` : 'needs a break.'}</span>
+    ${b.status === 'open' && amStandby() ? `<button class="btn pri sm" data-a="brkcover" data-id="${b.id}">I\u2019ll cover</button>` : ''}${b.status === 'open' && user?.admin ? `<button class="btn sm" data-a="brkcancel" data-id="${b.id}">Dismiss</button>` : ''}</div>`).join('');
+}
+function breakAlerts(list) {
+  const seen = ST.brSeen || new Set(), first = !ST.brSeen; ST.brSeen = seen;
+  list.forEach(b => {
+    const key = b.id + ':' + b.status; if (seen.has(key)) return; seen.add(key); if (first) return;
+    if (b.status === 'open' && b.uid !== user?.uid && (amStandby() || user?.admin)) { dingDong(); try { navigator.vibrate?.([300, 120, 300, 120, 300]); } catch (e) {} }
+    if (b.status === 'covered' && b.uid === user?.uid) { onDeckChime(); toast(`${b.coverName} is covering you on ${courseName(b.courseId)}.`, null, 8000); }
+    if (b.status === 'covered' && b.coverUid === user?.uid) toast(`You\u2019re covering ${b.name}. You\u2019ll take the seat when no run is in progress.`, null, 8000);
+  });
+}
+// The covering judge's phone does the swap, once the course is between runs.
+async function applyCovers() {
+  for (const b of (ST.breaks || []).filter(x => x.status === 'covered' && x.coverUid === user?.uid)) {
+    if (courseBusy(b.courseId) || ST.swapping === b.id) continue;
+    ST.swapping = b.id;
+    const s = seatDoc(b.courseId); if (s[b.seat]?.uid && s[b.seat].uid !== b.uid && s[b.seat].uid !== user.uid) { await db.set(`contests/${ST.cid}/breaks/${b.id}`, {status: 'cancelled'}); continue; }
+    await takeSeat(b.courseId, b.seat, true);
+    await db.set(`contests/${ST.cid}/breaks/${b.id}`, {status: 'done', doneAt: Date.now()});
+    J = {courseId: b.courseId}; if (ST.tab === 'judge') { ST.drawn = null; judge(); }
+  }
+}
+
 // ---------- two-judge scoring ----------
 const TWO = () => Number(ST.c?.judgesPerRun) === 2;
 const seatDoc = co => (ST.seats || []).find(s => s.id === co) || {};
@@ -488,18 +544,23 @@ function cardSave(run, extra = {}, now = false) {
   const write = () => db.set(`contests/${ST.cid}/cards/${run.id}_${user.uid}`, {runId: run.id, uid: user.uid, name: jName(), seat: mySeat(run.courseId), counts: {...J.counts}, timedOut: !!J.timedOut, pointOut: !!J.pointOut, ts: Date.now(), confirmed: false, ...extra});
   clearTimeout(J.cardT); if (now) return write(); J.cardT = setTimeout(write, 300);
 }
-async function takeSeat(co, seat) {
-  const s = seatDoc(co); if (s[seat]?.uid && s[seat].uid !== user.uid) return toast('That seat was just taken.');
+async function takeSeat(co, seat, force = false) {
+  const s = seatDoc(co); if (!force && s[seat]?.uid && s[seat].uid !== user.uid) return toast('That seat was just taken.');
+  jPick = null;
   for (const d of ST.seats || []) for (const k of ['lead', 'second']) if (d[k]?.uid === user.uid && !(d.id === co && k === seat)) await db.set(`contests/${ST.cid}/seats/${d.id}`, {[k]: null});
   await db.set(`contests/${ST.cid}/seats/${co}`, {[seat]: {uid: user.uid, name: jName()}});
 }
 function seatBar(co) {
   const s = seatDoc(co), m = mySeat(co), nm = x => x?.uid ? esc(x.name) + (x.uid === user.uid ? ' (you)' : '') : '<span class="muted">open</span>';
-  return `<div class="seatbar"><span><b>Lead:</b> ${nm(s.lead)}</span><span><b>Second:</b> ${nm(s.second)}</span>${m ? '<button class="btn sm" data-a="unseat">Leave seat</button>' : ''}</div>`;
+  const br = myBreak();
+  return `<div class="seatbar">${TWO() ? `<span><b>Lead:</b> ${nm(s.lead)}</span><span><b>Second:</b> ${nm(s.second)}</span>` : `<span><b>Judge:</b> ${nm(s.lead)}</span>`}
+  ${m ? (br ? '' : '<button class="btn sm" data-a="brkreq">Request a break</button>') + '<button class="btn sm" data-a="unseat">Leave seat</button>' : ''}</div>`;
 }
 function seatPicker(co, head) {
+  if (!TWO()) { const s = seatDoc(co);
+    $('#tabbody').innerHTML = head + standbyNote() + `<div class="course"><h3>Judge this course</h3>${s.lead?.uid ? `<p class="note">${esc(s.lead.name)} is judging this course.</p>` : `<button class="btn pri big" data-a="seat" data-s="lead">Take this course</button><p class="sub">Puts you on duty here, so you get relief alerts and can call for a break.</p>`}</div>`; return; }
   const s = seatDoc(co), btn = (k, l, d) => s[k]?.uid ? `<button class="btn big" disabled>${l}: ${esc(s[k].name)}</button>` : `<button class="btn pri big" data-a="seat" data-s="${k}">Take the ${l.toLowerCase()} seat</button><p class="sub">${d}</p>`;
-  $('#tabbody').innerHTML = head + `<div class="course"><h3>Pick your seat</h3><p class="sub">This course uses two judges. Both keep their own scorecard and must agree before a score is final.</p>
+  $('#tabbody').innerHTML = head + standbyNote() + `<div class="course"><h3>Pick your seat</h3><p class="sub">This course uses two judges. Both keep their own scorecard and must agree before a score is final.</p>
   ${btn('lead', 'Lead judge', 'Starts the run and stops the official clock.')}${btn('second', 'Second judge', 'Scores alongside the lead and checks their numbers.')}
   ${s.lead?.uid && s.second?.uid ? '<p class="note">Both seats are taken. An organizer can clear them in Run control.</p>' : ''}</div>`;
 }
@@ -590,14 +651,17 @@ function judge() {
     body.innerHTML = `<div class="card"><h3>Judge sign-in</h3><p class="sub">Enter the judge PIN from the contest organizer.</p><div class="row"><input type="text" id="pinin" inputmode="numeric" autocomplete="off" class="grow" placeholder="PIN"><button class="btn pri" data-a="pin">Unlock</button></div><div id="pinmsg" class="note" hidden></div></div>`; return;
   }
   const courses = c.courses || [];
+  { const want = jPick || dutyCourse(user.uid); if (want && courses.find(x => x.id === want) && want !== J.courseId && !J.runId) J = {courseId: want}; }
   if (!courses.find(x => x.id === J.courseId)) J.courseId = courses[0]?.id;
   const {q} = queueNow(), o = q.courses[J.courseId] || {onDeck: []}, run = o.running || o.called, cls = id => (c.classes.find(k => k.id === id) || {}).name || '';
-  let head = `<div class="tabs">${courses.map(co => `<button class="tab ${co.id === J.courseId ? 'on' : ''}" data-a="jc" data-c="${co.id}">${esc(co.name)}</button>`).join('')}</div>`;
+  const dc = dutyCourse(user.uid);
+  let head = `<div class="tabs">${courses.map(co => `<button class="tab ${co.id === J.courseId ? 'on' : ''}" data-a="jc" data-c="${co.id}">${esc(co.name)}${co.id === dc ? ' \u2022' : ''}</button>`).join('')}</div>`
+    + (dc && dc !== J.courseId ? `<p class="note">You\u2019re assigned to <b>${esc(courses.find(x => x.id === dc)?.name || '')}</b>. <button class="btn sm" data-a="jc" data-c="${dc}">Go there</button></p>` : '') + breakNote();
   const two = TWO();
   if (J.finishing && J.runId) { const prev = ST.runs.find(r => r.id === J.runId); if (prev?.state === 'done') { submitChime(); J = {courseId: J.courseId}; } }
+  if (!mySeat(J.courseId)) return seatPicker(J.courseId, head);
+  if (!run || run.state === 'called') head += seatBar(J.courseId);
   if (two) {
-    if (!mySeat(J.courseId)) return seatPicker(J.courseId, head);
-    if (!run || run.state === 'called') head += seatBar(J.courseId);
     if (!seatsFull(J.courseId) && (!run || run.state === 'called')) { body.innerHTML = head + `<div class="course"><p class="note">Waiting for a second judge to take a seat on this course. Runs can\u2019t start until both seats are filled.</p></div>`; return; }
   }
   if (!run) {
@@ -626,7 +690,7 @@ function judge() {
   <div class="timer" id="tm">--:--</div>
   ${(c.scoreButtons || []).map(b => `<div class="row" style="justify-content:space-between;padding:8px 0;border-top:1px dashed var(--line)"><div class="grow"><b>${esc(b.label)}</b><div class="sub">${b.pts >= 0 ? '+' : ''}${b.pts} per tap</div>${two ? `<div class="pc" id="pn_${b.id}"></div>` : ''}</div><span class="step"><button class="jb" data-a="jm" data-b="${b.id}">−</button><b id="n_${b.id}" style="font:800 32px var(--head);min-width:34px;text-align:center">${J.counts[b.id] || 0}</b><button class="jb plus" data-a="jp" data-b="${b.id}">+</button></span></div>`).join('')}
   <div class="row" style="justify-content:space-between;margin-top:10px"><b>Score</b><b class="now" id="tot">${tot().total}</b></div>
-  <p><button class="btn pri big" data-a="jfinish">${two ? (mySeat(run.courseId) === 'lead' ? 'Stop clock &amp; compare' : 'Finish &amp; compare') : 'Finish run'}</button></p><p class="jvoidrow"><button class="btn sm warn" data-a="jvoid" data-r="${run.id}">Void / restart</button></p></div>`;
+  <p><button class="btn pri big" data-a="jfinish">${two ? (mySeat(run.courseId) === 'lead' ? 'Stop clock &amp; compare' : 'Finish &amp; compare') : 'Finish run'}</button></p><p class="jvoidrow">${myBreak() ? '' : '<button class="btn sm" data-a="brkreq">Request a break</button> '}<button class="btn sm warn" data-a="jvoid" data-r="${run.id}">Void / restart</button></p></div>`;
   const tick = () => {
     const el = Date.now() - run.startedAt, rem = limit - el, s = Math.max(0, Math.ceil(rem / 1000)), tm = $('#tm'); if (!tm) return;
     if (J.lastS !== s) { J.lastS = s; if (rem > 0 && (s === 30 || s === 10)) doubleBeep(); else if (rem > 0 && s < 10 && s > 0) warnTick(); else if (rem <= 0 && !J.buzzed) { J.buzzed = true; buzzerEnd(); } }
@@ -817,7 +881,7 @@ async function startCountdown(rid) {
   if (J.cancel) { J.counting = false; return judge(); }
   body.innerHTML = `<div class="course" style="text-align:center"><div class="timer" style="font-size:150px;color:var(--moss)">GO!</div></div>`; beepHigh();
   await db.set(`contests/${ST.cid}/runs/${rid}`, {state: 'running', startedAt: Date.now()});
-  J.counting = false; setTimeout(() => { if (ST.drawn === 'judge') judge(); }, 400);
+  J.counting = false; setTimeout(() => { if (ST.tab === 'judge') { ST.drawn = 'judge'; judge(); } }, 400);
 }
 function checkPointOut() {
   const c = ST.c, thr = Number(c.pointOut) || 0; if (!thr || J.finishing) return false;
@@ -915,7 +979,7 @@ document.addEventListener('click', async e => {
     const r = snap[0][1], msg = {back: `${r?.display || 'Driver'} sent to the back of the line.`, done: `Run ended for ${r?.display || 'driver'} (no score).`}[v];
     if (msg) toast(msg, () => restoreDocs(snap)); }
   else if (a === 'pin') pinSubmit();
-  else if (a === 'jc') { J = {courseId: t.dataset.c}; judge(); }
+  else if (a === 'jc') { J = {courseId: t.dataset.c}; jPick = t.dataset.c === dutyCourse(user.uid) ? null : t.dataset.c; ST.drawn = null; judge(); }
   else if (a === 'jstart') startCountdown(t.dataset.r);
   else if (a === 'cdcancel') J.cancel = true;
   else if (a === 'sndpanel') sndPanel();
@@ -926,6 +990,9 @@ document.addEventListener('click', async e => {
     if (TWO()) await cardSave(r, {atFinish: {...J.counts}, ...(lead ? {timeMs: J.timeMs} : {})}, true); if (TWO() && lead) liveSave(r); judge(); }
   else if (a === 'jback') { J.finishing = false; J.pointOut = false; if (TWO()) cardSave(curRun(), {atFinish: null}, true); judge(); }
   else if (a === 'seat') takeSeat(J.courseId, t.dataset.s);
+  else if (a === 'brkreq') { const m = mySeat(J.courseId); if (m && confirm('Ask a standby judge to take over your seat for a while?')) { await db.add(`contests/${ST.cid}/breaks`, {courseId: J.courseId, seat: m, uid: user.uid, name: jName(), status: 'open', ts: Date.now()}); toast('Break requested. Standby judges have been alerted.'); if (ST.tab === 'judge') judge(); } }
+  else if (a === 'brkcancel') db.set(`contests/${ST.cid}/breaks/${t.dataset.id}`, {status: 'cancelled'});
+  else if (a === 'brkcover') { const b = (ST.breaks || []).find(x => x.id === t.dataset.id); if (b?.status === 'open') { await db.set(`contests/${ST.cid}/breaks/${b.id}`, {status: 'covered', coverUid: user.uid, coverName: jName(), coveredAt: Date.now()}); applyCovers(); } else toast('Someone else is already covering that.'); }
   else if (a === 'unseat') { const m = mySeat(J.courseId); if (m) db.set(`contests/${ST.cid}/seats/${J.courseId}`, {[m]: null}); }
   else if (a === 'clearseat') { const snap = snapSeat(t.dataset.c); await db.set(`contests/${ST.cid}/seats/${t.dataset.c}`, {lead: null, second: null}); toast('Judge seats cleared.', () => db.set(`contests/${ST.cid}/seats/${t.dataset.c}`, snap)); }
   else if (a === 'cp' || a === 'cm') { const b = t.dataset.b; J.counts[b] = Math.max(0, (J.counts[b] || 0) + (a === 'cp' ? 1 : -1)); clink((ST.c.scoreButtons || []).findIndex(x => x.id === b), a === 'cm'); const r = curRun(); if (r) liveSave(r); judge(); }
@@ -944,7 +1011,8 @@ document.addEventListener('click', async e => {
   else if (a === 'savescore') saveScore();
   else if (a === 'delscore') { const id = ST.editing.runId, snap = snapDocs([`contests/${ST.cid}/scores/${id}`, `contests/${ST.cid}/runs/${id}`]); await db.del(`contests/${ST.cid}/scores/${id}`); await db.set(`contests/${ST.cid}/runs/${id}`, {state: 'waiting', seq: Date.now(), startedAt: null}); ST.editing = null; scoresTab(); toast('Score deleted and the run put back in the queue.', () => restoreDocs(snap), 10000); }
 
-  else if (a === 'relieve') judgeEdit(0, j => (j[t.dataset.c] = (j[t.dataset.c] || []).filter(u => u !== t.dataset.u)));
+  else if (a === 'relieve') { const co = t.dataset.c, u = t.dataset.u, sd = seatDoc(co); judgeEdit(0, j => (j[co] = (j[co] || []).filter(x => x !== u)));
+    for (const k of ['lead', 'second']) if (sd[k]?.uid === u) await db.set(`contests/${ST.cid}/seats/${co}`, {[k]: null}); }
   else if (a === 'swap') judgeEdit(0, j => (j[t.dataset.c] = (j[t.dataset.c] || []).filter(u => u !== t.dataset.u).concat(t.dataset.n)));
   else if (D && ['adddate', 'deldate', 'addcourse', 'delcourse', 'addclass', 'delclass', 'addbtn', 'delbtn', 'genpin'].includes(a)) {
     const i = Number(t.dataset.i);

@@ -110,3 +110,11 @@ The `*.workers.dev` address keeps working as a backup.
 - If the driver has left, **Driver can't sign** submits the score marked "unsigned" for the organizer.
 - Signatures are private (judges and organizers only). In Scores, runs show "signed" or "unsigned", and opening a score shows the signature.
 - **Re-paste `firestore.rules`** into Firebase and publish (adds `sigs`).
+
+## Judge seats, assignments and breaks
+
+- Every judge now takes a seat on the Judge tab: **Take this course** (1-judge contests) or Lead / Second (2-judge contests). The seat is what puts them on duty.
+- **Run control → Judges on duty** shows everyone seated on a course plus anyone the organizer added by hand. Removing a seated judge there also frees their seat.
+- The Judge tab opens on the judge's assigned course (marked with •). If they look at another course, a note offers "Go there".
+- **Breaks:** a seated judge taps **Request a break**. Standby judges (unlocked with the PIN but not seated) and organizers get a sound, a vibration on Android, and a banner on any tab with **I'll cover**. The covering judge takes over the seat as soon as no run is in progress on that course; the judge on break becomes standby.
+- **Re-paste `firestore.rules`** into Firebase and publish (adds `breaks`).
