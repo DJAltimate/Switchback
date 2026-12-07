@@ -1,8 +1,17 @@
 // Pure scoring helpers (golf-style: lowest total wins, fastest time breaks ties).
-export function calcTotal({buttons = [], counts = {}, timedOut = false, timePenalty = 0}) {
-  const base = buttons.reduce((a, b) => a + (Number(counts[b.id]) || 0) * Number(b.pts || 0), 0);
-  const penalty = timedOut ? Number(timePenalty) || 0 : 0;
-  return {base, penalty, total: base + penalty};
+// Awards (negative points, such as gate progress) and penalties (positive points) are kept apart, because several
+// rulesets cap the run on penalties alone, and score a DNF as a fixed number plus the progress already earned.
+//   timeoutRule 'penalty' (default): running out of time adds timePenalty.
+//   timeoutRule 'dnf': running out of time scores dnfScore + awards.
+//   A point-out run scores dnfScore + awards when dnfScore is set; otherwise its actual points.
+export function calcTotal({buttons = [], counts = {}, timedOut = false, timePenalty = 0, pointOut = false, dnfScore = null, timeoutRule = 'penalty'}) {
+  let awards = 0, penaltyPts = 0;
+  buttons.forEach(b => { const v = (Number(counts[b.id]) || 0) * Number(b.pts || 0); if (v < 0) awards += v; else penaltyPts += v; });
+  const base = awards + penaltyPts, fixed = dnfScore === null || dnfScore === undefined || dnfScore === '' ? null : Number(dnfScore);
+  const dnf = fixed !== null && ((pointOut) || (timedOut && timeoutRule === 'dnf'));
+  if (dnf) return {base, penalty: fixed - penaltyPts, total: fixed + awards, awards, penaltyPts, dnf: true};
+  const penalty = timedOut && timeoutRule !== 'dnf' ? Number(timePenalty) || 0 : 0;
+  return {base, penalty, total: base + penalty, awards, penaltyPts, dnf: false};
 }
 export function rankClass(scores) {
   const sorted = scores.filter(s => s.status === 'final')

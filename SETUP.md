@@ -118,3 +118,12 @@ The `*.workers.dev` address keeps working as a backup.
 - The Judge tab opens on the judge's assigned course (marked with •). If they look at another course, a note offers "Go there".
 - **Breaks:** a seated judge taps **Request a break**. Standby judges (unlocked with the PIN but not seated) and organizers get a sound, a vibration on Android, and a banner on any tab with **I'll cover**. The covering judge takes over the seat as soon as no run is in progress on that course; the judge on break becomes standby.
 - **Re-paste `firestore.rules`** into Firebase and publish (adds `breaks`).
+
+## Rulesets
+
+- Setup → Scoring → **Start from a ruleset**: SORRCA (June 2024), WRCCA (2024-25), RCMCCA (2025) and W.E. R.C. Rock (2024) are built in. Apply loads their scoring buttons, time limit, point out and DNF rules plus a plain-language summary, then press Save.
+- **Save this scoring as a ruleset** stores the current contest's scoring under a name (for example Mini Rock Rumble) so any contest can reuse it.
+- Scoring now separates awards (negative points such as gate progress) from penalties. Point out counts penalty points only, and a DNF can be scored as a fixed number plus progress, as these rulebooks do.
+- Not automated: SORRCA scale points, W.E. R.C. Rock realism bonuses, WRCCA tie-breaks by best course. Add those by editing scores.
+- **Re-paste `firestore.rules`** into Firebase and publish (adds `rulesets`).
+- Point values were checked on 2026-12-06 from the sources linked in `public/lib/rulesets.js`. Rules change: re-check before a sanctioned event.

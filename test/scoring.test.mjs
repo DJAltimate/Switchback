@@ -1,7 +1,7 @@
 import {calcTotal, rankClass, fmtTime} from '../public/lib/scoring.js';
 import assert from 'node:assert/strict';
 const buttons = [{id:'t', pts:1}, {id:'m', pts:5}];
-assert.deepEqual(calcTotal({buttons, counts:{t:3, m:1}}), {base:8, penalty:0, total:8});
+{ const x = calcTotal({buttons, counts:{t:3, m:1}}); assert.deepEqual([x.base, x.penalty, x.total], [8, 0, 8]); }
 assert.equal(calcTotal({buttons, counts:{t:2}, timedOut:true, timePenalty:10}).total, 12);
 assert.equal(calcTotal({buttons, counts:{t:-1}}).total, -1); // minus taps below zero are allowed in math; UI blocks them
 const r = rankClass([
@@ -15,3 +15,27 @@ console.log('scoring tests passed');
 import {isPointOut} from '../public/lib/scoring.js';
 assert.equal(isPointOut(5, 5), true); assert.equal(isPointOut(4, 5), false); assert.equal(isPointOut(99, 0), false);
 console.log('point-out tests passed');
+// awards vs penalties, DNF scoring
+import {calcTotal as ct} from '../public/lib/scoring.js';
+import {RULESETS} from '../public/lib/rulesets.js';
+{
+  const B = [{id: 'p', pts: -2}, {id: 'g', pts: 10}, {id: 'r', pts: 1}];
+  let t = ct({buttons: B, counts: {p: 3, g: 1, r: 2}});
+  assert.equal(t.total, 6); assert.equal(t.awards, -6); assert.equal(t.penaltyPts, 12);
+  t = ct({buttons: B, counts: {p: 3, g: 5}, pointOut: true, dnfScore: 40});           // pointed out: 40 + progress
+  assert.equal(t.total, 34); assert.equal(t.dnf, true);
+  t = ct({buttons: B, counts: {p: 2}, timedOut: true, timeoutRule: 'dnf', dnfScore: 50});
+  assert.equal(t.total, 46);
+  t = ct({buttons: B, counts: {p: 2}, timedOut: true, timePenalty: 50});              // RCMCCA style: +50 on time-out
+  assert.equal(t.total, 46);
+  t = ct({buttons: B, counts: {g: 1}, timedOut: true, timePenalty: 10, dnfScore: null, timeoutRule: 'penalty'});
+  assert.equal(t.total, 20);
+  // every built-in ruleset is well formed
+  for (const r of RULESETS) {
+    assert.ok(r.name && r.summary && r.source && r.scoreButtons.length >= 5, r.id);
+    assert.equal(new Set(r.scoreButtons.map(b => b.id)).size, r.scoreButtons.length, r.id + ' button ids unique');
+    assert.ok(r.scoreButtons.some(b => b.pts < 0) && r.scoreButtons.some(b => b.pts > 0), r.id);
+    assert.ok(['dnf', 'penalty'].includes(r.timeoutRule), r.id);
+  }
+  console.log('ruleset scoring tests passed');
+}

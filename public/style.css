@@ -245,3 +245,4 @@ body.nosel{user-select:none;-webkit-user-select:none}
 .brk[hidden]{display:none}.brkrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;max-width:780px;margin:0 auto;width:100%}.brkrow span{flex:1;min-width:200px}
 .brk .btn{background:#fff;color:#1b1612;border-color:#fff}.brk .btn.pri{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
 :root .btn.btn.herebtn{border:3px solid var(--acc);background:color-mix(in srgb,var(--acc) 22%,var(--card));box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 30%,transparent);font-weight:800}
+.rsbox{padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--acc) 10%,var(--card));border:1.5px solid var(--line);margin-bottom:10px}.rsbox .btn{margin-top:6px}

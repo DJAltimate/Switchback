@@ -26,6 +26,10 @@ service cloud.firestore {
       allow read: if signedIn() && request.auth.uid == id;
       allow write: if false;            // add admins by hand in the Firebase console
     }
+    // Saved scoring rulesets that organizers can reuse across contests.
+    match /rulesets/{id} {
+      allow read, write: if isAdmin();
+    }
     // Anyone can file a bug report (create only); only admins can read, triage or delete them.
     match /bugs/{id} {
       allow create: if validBug(request.resource.data);
