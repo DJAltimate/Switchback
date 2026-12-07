@@ -748,7 +748,18 @@ function play(cat, notes) {
 }
 const PENTA = [1760, 1976, 2349, 2637, 3136];
 const beepLow = () => play('judging', [[440, 0, 0.16, 0.3]]);
-const beepHigh = () => play('judging', [[880, 0, 0.9, 0.36]]);
+// GO: a bright A major 9 chord (A, C#, E, G#, B), each note played by one square and two slightly detuned sawtooth
+// voices so it cuts through outdoors. It holds for about half its length, then fades.
+const beepHigh = () => {
+  if (!sset.master || !sset.judging) return; const a = audio(); if (!a) return; const st = a.currentTime + 0.01, d = 1.05, dest = out(a);
+  [[880, 0.14], [1108.73, 0.11], [1318.51, 0.11], [1661.22, 0.09], [1975.53, 0.08]].forEach(([f, amp]) =>
+    [['square', 1], ['sawtooth', 1.0035], ['sawtooth', 0.9965]].forEach(([type, det]) => {
+      const o = a.createOscillator(), g = a.createGain(), v = Math.max(0.0002, amp * 0.6 * sset.vol);
+      o.type = type; o.frequency.setValueAtTime(f * det, st);
+      g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(v, st + 0.008); g.gain.setValueAtTime(v, st + d * 0.55); g.gain.exponentialRampToValueAtTime(0.0001, st + d);
+      o.connect(g); g.connect(dest); o.start(st); o.stop(st + d + 0.03);
+    }));
+};
 const clink = (i, low) => { const f = PENTA[(i < 0 ? 0 : i) % PENTA.length] * (low ? 0.72 : 1); play('judging', [[f, 0, 0.09, 0.22, 'triangle'], [f * 1.5, 0, 0.07, 0.12]]); };
 const warnTick = () => play('judging', [[1000, 0, 0.05, 0.16, 'triangle']]);
 const doubleBeep = () => play('judging', [[880, 0, 0.1, 0.28], [880, 0.16, 0.1, 0.28]]);
