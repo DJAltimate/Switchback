@@ -155,7 +155,9 @@ The `*.workers.dev` address keeps working as a backup.
 
 ## Schedule (Run control → Full schedule, and the Schedule tab)
 
-Every run that hasn't happened yet is listed in order, with an estimated time and (for organizers) the judge or judges scheduled to score it. It updates on its own when someone checks in, backs out, walks in, takes a break or goes off duty.
+**Only fully checked-in runs are on the schedule:** the driver is marked present, the run is teched, and it's paid (or is one of their free entries). The moment the last of those is ticked on Check-in, the run joins the end of its course's line. Runs still missing something are listed at the top of Full schedule with what's missing, and the driver's screen tells them what to do (check in, get teched, or pay).
+
+Every scheduled run that hasn't happened yet is listed in order, with an estimated time and (for organizers) the judge or judges scheduled to score it. It updates on its own when someone checks in, backs out, walks in, takes a break or goes off duty.
 
 The schedule follows these rules:
 - **No family judging.** A judge never scores someone with the same last name (hyphenated names count each part) or their own run. When the seated judge is family, another judge is scheduled to sit in for just that run and gets a "Take the seat" prompt when the run comes up. One-word names can't be checked, so ask judges and drivers to register with full names.

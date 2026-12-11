@@ -267,7 +267,11 @@ function slotsFor(e) {
   applyFree(out, e.free || 0); return out;
 }
 const baseRun = (e, s) => ({uid: e.id, classId: s.k.id, courseId: s.k.courseId, k: s.i, young: s.young, display: s.i === 0 && e.adult ? disp(e.name) : `${disp(e.name)} (driver ${s.i + 1})`, present: !!e.present, seq: Date.now() + s.i, state: 'waiting', paid: false, tech: false});
-async function patchRun(e, s, patch) { await db.set(`contests/${ST.cid}/runs/${s.id}`, s.run.uid ? patch : {...baseRun(e, s), ...patch}); }
+// A run joins the end of its course's line the moment it becomes fully checked in (present, teched, paid or free),
+// so someone finishing check-in late doesn't push back people who were ready earlier.
+const ready = (r, free) => !!(r.present && r.tech && (r.paid || free));
+function joinLine(s, before, after) { return !ready(before, s.free) && ready(after, s.free) && (after.state || 'waiting') === 'waiting' ? {seq: Date.now() + s.i} : {}; }
+async function patchRun(e, s, patch) { const base = s.run.uid ? s.run : baseRun(e, s); await db.set(`contests/${ST.cid}/runs/${s.id}`, {...(s.run.uid ? {} : base), ...patch, ...joinLine(s, base, {...base, ...patch})}); }
 
 // ---------- check-in (admin) ----------
 function checkin() {
@@ -306,7 +310,7 @@ const slotById = (e, sid) => slotsFor(e).find(s => s.id === sid);
 async function setPresent(e) {
   const on = !e.present; presentTick(); await db.set(`contests/${ST.cid}/entries/${e.id}`, {present: on});
   const ee = {...e, present: on};
-  for (const s of slotsFor(ee)) await db.set(`contests/${ST.cid}/runs/${s.id}`, s.run.uid ? {present: on} : {...baseRun(ee, s), present: on});
+  for (const s of slotsFor(ee)) { const base = s.run.uid ? s.run : baseRun(ee, s); await db.set(`contests/${ST.cid}/runs/${s.id}`, {...(s.run.uid ? {} : base), present: on, ...joinLine(s, base, {...base, present: on})}); }
 }
 async function addDriver(e, kid, d) {
   const counts = {...(e.counts || {})}, n = Math.max(0, (counts[kid] || 0) + d);
@@ -332,7 +336,8 @@ function queueNow() {
   const vols = ST.entries.filter(e => e.present && e.judge && e.judge !== 'no').map(e => ({uid: e.id, name: e.name, tag: 'volunteer', pending: runs.filter(r => r.uid === e.id && r.state === 'waiting').length}));
   (ST.unlocked || []).forEach(j => { const v = vols.find(x => x.uid === j.id); if (v) v.tag = seatCourse(j.id) ? 'seated' : 'standby';
     else vols.push({uid: j.id, name: j.name || (j.email || 'Judge').split('@')[0], tag: seatCourse(j.id) ? 'seated' : 'standby', pending: runs.filter(r => r.uid === j.id && r.state === 'waiting').length}); });
-  return {runs, q: deriveQueue({runs, courses: c.courses || [], judges: dutyMap(), volunteers: vols, deckSize: c.deckSize || 2, requireTech: !!c.requireTech, rank: schedRank()}), vols};
+  const rank = schedRank();
+  return {runs, q: deriveQueue({runs, courses: c.courses || [], judges: dutyMap(), volunteers: vols, deckSize: c.deckSize || 2, requireTech: !!c.requireTech, rank, ok: r => !!rank && r.id in rank}), vols};
 }
 function runControl() {
   const c = ST.c, {q, vols} = queueNow(), nm = uid => (ST.entries.find(e => e.id === uid) || {}).name || (ST.seats || []).flatMap(x => [x.lead, x.second]).find(x => x?.uid === uid)?.name || (ST.unlocked || []).find(j => j.id === uid)?.name || 'Judge', cls = id => (c.classes.find(k => k.id === id) || {}).name || '';
@@ -342,7 +347,7 @@ function runControl() {
   ST.rcInit = true; ST.prevDeck = deckKey; ST.prevAlert = alertKey;
   const view = ST.rcView || (() => { try { return localStorage.getItem('sb_rcview'); } catch (e) { return null; } })() || 'courses';
   const seg = `<div class="seg"><button class="${view === 'courses' ? 'on' : ''}" data-a="rcview" data-v="courses">Courses</button><button class="${view === 'schedule' ? 'on' : ''}" data-a="rcview" data-v="schedule">Full schedule</button></div>`;
-  if (view === 'schedule') { $('#tabbody').innerHTML = seg + dutyPalette() + schedHTML(schedRows(), true) + '<p class="sub">Drag \u2807 (or use \u25b2\u25bc) to move a run in its course\u2019s line. A judge you pick stays with the run unless they go off duty, take a break, or would be judging family; the schedule then picks someone else.</p>'; return; }
+  if (view === 'schedule') { $('#tabbody').innerHTML = seg + dutyPalette() + notReady() + schedHTML(schedRows(), true) + '<p class="sub">Drag \u2807 (or use \u25b2\u25bc) to move a run in its course\u2019s line. A judge you pick stays with the run unless they go off duty, take a break, or would be judging family; the schedule then picks someone else.</p>'; return; }
   $('#tabbody').innerHTML = seg + (q.alerts.length ? q.alerts.map(a => `<div class="note"><b>${esc(nm(a.uid))}</b> is judging ${esc(c.courses.find(x => x.id === a.courseId).name)} but is ${a.reason}. Relieve them. Suggested: ${q.replacements.slice(0, 3).map(v => `<button class="btn sm" data-a="swap" data-c="${a.courseId}" data-u="${a.uid}" data-n="${v.uid}">${esc(v.name)}</button>`).join(' ') || 'no free volunteer present'} <button class="btn sm warn" data-a="relieve" data-c="${a.courseId}" data-u="${a.uid}">Just remove</button></div>`).join('') : '')
   + c.courses.map(co => { const o = q.courses[co.id];
     return `<div class="course"><h3>${esc(co.name)}</h3>
@@ -392,11 +397,15 @@ function judgeLoads() {
   if (TWO()) (ST.cards || []).forEach(cd => { const i = cd.id.lastIndexOf('_'), rid = cd.id.slice(0, i), u = cd.id.slice(i + 1), s = fin.get(rid); if (s && u !== s.judgeUid) l[u] = (l[u] || 0) + 1; });
   return l;
 }
+// Fully checked in: present, through tech, and paid (or the run is one of their free entries).
+// Only fully checked-in runs go on the schedule and can be called.
+function freeRunIds() { const s = new Set(); (ST.entries || []).forEach(e => slotsFor(e).forEach(x => { if (x.free) s.add(x.id); })); return s; }
+function checkStatus(r, free = freeRunIds()) { const miss = []; if (!r.present) miss.push('not here'); if (!r.tech) miss.push('no tech'); if (!r.paid && !free.has(r.id)) miss.push('not paid'); return miss; }
 let PLAN = null, PLANKEY = '';
 function schedPlan(withJudges = true) {
   const c = ST.c; if (!c) return null;
-  const runs = runsNow(), duty = withJudges ? onDutyJudges() : [], seats = withJudges ? seatsNow() : {}, loads = withJudges ? judgeLoads() : {};
-  const key = JSON.stringify([withJudges, Math.floor(now() / 60e3), runs.map(r => [r.id, r.state, r.seq, !!r.present, r.calledAt || 0, r.courseId, r.judges || null, !!r.judgesPinned, !!r.pinOrder, r.uid]),
+  const free = withJudges ? freeRunIds() : new Set(), runs = runsNow().filter(r => r.state !== 'waiting' || !checkStatus(r, free).length), duty = withJudges ? onDutyJudges() : [], seats = withJudges ? seatsNow() : {}, loads = withJudges ? judgeLoads() : {};
+  const key = JSON.stringify([withJudges, Math.floor(now() / 60e3), runs.map(r => [r.id, r.state, r.seq, !!r.present, !!r.tech, !!r.paid, r.calledAt || 0, r.courseId, r.judges || null, !!r.judgesPinned, !!r.pinOrder, r.uid]),
     duty, seats, loads, TWO(), c.minGap, c.judgeBlock, (c.courses || []).map(x => x.id), withJudges ? duty.map(personName).concat(runs.map(r => personName(r.uid))) : 0]);
   if (key === PLANKEY && PLAN) return PLAN;
   PLANKEY = key;
@@ -500,7 +509,7 @@ function schedHTML(rows, staff) {
   const fc = ST.schedCourse || '', mineOnly = !staff && ST.schedMine && user;
   const list = rows.map((r, i) => ({r, n: i + 1})).filter(({r}) => (!fc || r.courseId === fc) && (!mineOnly || r.uid === user.uid));
   const when = r => r.state === 'running' ? '<b>Running</b>' : r.state === 'called' ? '<b>At the line</b>' : `${fmtClock(r.start)}<small>${r.start - t < 60e3 ? 'next' : `in ${Math.round((r.start - t) / 60e3)} min`}</small>`;
-  const flag = (r) => [!r.present && r.state === 'waiting' ? '<span class="pill">not checked in</span>' : '',
+  const flag = (r) => [
     staff && r.flags.includes('tight') ? '<span class="pill w" title="Less time than the setting between this driver’s runs">close to their other run</span>' : '',
     staff && r.flags.includes('swap-in') ? '<span class="pill" title="The usual judge is family or busy, so someone sits in for this run">swap for this run</span>' : '',
     staff && r.flags.includes('no-judge') ? '<span class="pill w">no judge available</span>' : '',
@@ -525,6 +534,13 @@ function schedHTML(rows, staff) {
   const filters = `<div class="row schedf"><span class="sub">Course</span><button class="chip ${fc ? '' : 'on'}" data-a="schedc" data-v="">All</button>${(c.courses || []).map(co => `<button class="chip ${fc === co.id ? 'on' : ''}" data-a="schedc" data-v="${co.id}">${esc(co.name)}</button>`).join('')}
     ${!staff && user && rows.some(r => r.uid === user.uid) ? `<button class="chip ${ST.schedMine ? 'on' : ''}" data-a="schedmine">Only my runs</button>` : ''}</div>`;
   return filters + `<div class="sched ${staff ? 'staff' : ''} slots${slots}">${body || '<div class="muted" style="padding:12px">No runs scheduled yet.</div>'}</div>`;
+}
+function notReady() {
+  const free = freeRunIds(), cls = id => (ST.c.classes.find(k => k.id === id) || {}).name || '';
+  const list = runsNow().filter(r => r.state === 'waiting').map(r => ({r, miss: checkStatus(r, free)})).filter(x => x.miss.length);
+  if (!list.length) return '';
+  return `<details class="card"><summary><b>${list.length} run${list.length > 1 ? 's' : ''} not on the schedule yet</b> <span class="sub">\u00b7 they join when the driver is marked present, teched and paid on Check-in</span></summary>
+    ${list.map(({r, miss}) => `<div class="deck row"><div class="grow"><b>${esc(r.display)}</b> <span class="sub">${esc(cls(r.classId))}</span></div>${miss.map(m => `<span class="pill w">${m}</span>`).join('')}</div>`).join('')}</details>`;
 }
 function dutyPalette() {
   const duty = onDutyJudges(), off = (ST.unlocked || []).filter(j => j.off), loads = PLAN?.loads || {};
@@ -656,7 +672,8 @@ function myRuns() {
     else if (r.state === 'done') { const sc = ST.scores.find(s => s.id === r.id && s.status === 'final'), rk = sc && rankClass(ST.scores.filter(s => s.classId === r.classId)).find(x => x.id === r.id);
       text = sc ? `Done: ${sc.total} pts, ${fmtTime(sc.timeMs)}${rk ? ` \u00b7 ${ord(rk.rank)} place so far` : ''}` : 'Done. Waiting for the score.'; }
     else if (!r.present) text = 'Check in at the front table first.';
-    else if (c.requireTech && !r.tech) text = 'Get your tech inspection done to join the line.';
+    else if (!r.tech) text = 'Get your tech inspection done to join the schedule.';
+    else if (pos < 0 && !r.paid) text = 'Pay your entry fee at the check-in table to join the schedule.';
     else if (pos >= 0) { lvl = 1; text = `In line on ${course(r.courseId)}: ${pos + 1}${pos ? ` (${pos} ahead of you)` : ''}.`; }
     else text = 'Waiting to be placed in line.';
     return {r, lvl, text, cls: cls(r.classId), driver: r.k > 0 ? `Driver ${r.k + 1}` : ''};
