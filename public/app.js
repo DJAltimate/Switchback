@@ -554,8 +554,8 @@ function dutyPalette() {
 }
 function scheduleTab() {
   const rows = schedRows(), mine = user ? rows.filter(r => r.uid === user.uid) : [];
-  $('#tabbody').innerHTML = (mine.length ? pushCard() : '') + `<p class="sub">Times are estimates and update as the day goes on. Order can change (walk-ins, breaks, schedule fixes).</p>` + schedHTML(rows, false);
-  if (mine.length) pushState();
+  $('#tabbody').innerHTML = (mine.length || user ? pushCard() : '') + `<p class="sub">Times are estimates and update as the day goes on. Order can change (walk-ins, breaks, schedule fixes).</p>` + schedHTML(rows, false);
+  if (mine.length || user) pushState();
 }
 // Move a run in its course's line and save the new order. Its judges come along with it when they can.
 async function reorderCourse(list, movedId) {
@@ -622,7 +622,7 @@ function pushCard() {
   else if (!pushOK() && isIOS && !standalone()) inner = '<b>Get alerts on iPhone:</b> tap the Share button, then <b>Add to Home Screen</b>. Open Switchback from your home screen, come back to this tab and tap <b>Turn on phone alerts</b>.';
   else if (!pushOK()) inner = 'This browser can’t show phone alerts. Keep this page open and it will chime instead.';
   else if (Notification.permission === 'denied') inner = 'Alerts are blocked for this site. Allow notifications for it in your phone’s settings, then come back here.';
-  else if (ST.pushOn) inner = '✓ Phone alerts are on for this device. <button class="btn sm" data-a="pushoff">Turn off</button>';
+  else if (ST.pushOn) inner = '✓ Phone alerts are on for this device. <button class="btn sm" data-a="pushtest">Send me a test alert</button> <button class="btn sm" data-a="pushoff">Turn off</button><div id="pushres" class="sub" role="status"></div>';
   else inner = 'Get a phone alert when your run order changes, when you’re 2 runs away, and when you’re up. <button class="btn pri sm" data-a="pushon">Turn on phone alerts</button>';
   return `<div class="card pushcard" id="pushcard">${inner}</div>`;
 }
@@ -644,6 +644,21 @@ async function pushOn() {
     ST.pushOn = true; toast('Phone alerts are on. You’ll get one when your run moves or you’re up.');
   } catch (e) { toast('Couldn’t turn on alerts: ' + (e.message || e)); }
   const el = $('#pushcard'); if (el) el.outerHTML = pushCard();
+}
+// Sends a real alert to this person's own devices and says what happened, so everyone can check their phone in seconds.
+async function pushTest() {
+  const out = $('#pushres'), say = h => { if (out) out.innerHTML = h; };
+  if (DEMO) return say('Demo mode can\u2019t send real alerts.');
+  say('Sending\u2026');
+  try {
+    const r = await fetch('/api/push/test', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, idToken: await db.idToken()})}), j = await r.json();
+    if (!r.ok && !j.results) return say('Not sent: ' + esc(j.error || 'error ' + r.status));
+    const why = s => s >= 200 && s < 300 ? 'sent' : s === 404 || s === 410 ? 'this device\u2019s alert address expired: tap Turn off, then turn alerts on again' : s === 403 || s === 401 ? 'the alert service refused the site\u2019s key (keys changed?): tap Turn off, then turn alerts on again' : s === -1 ? 'couldn\u2019t reach the alert service' : 'refused (' + s + ')';
+    const svc = h => /apple/.test(h) ? 'Apple' : /google|fcm/.test(h) ? 'Google (Android/Chrome)' : /mozilla/.test(h) ? 'Firefox' : /windows|notify/.test(h) ? 'Microsoft' : h;
+    blog(`test alert: ${j.sent}/${(j.results || []).length} sent`);
+    say((j.sent ? '<b>Sent.</b> It should show up in a few seconds (if it doesn\u2019t pop up while Switchback is open, lock the phone or switch apps and try again).' : '<b>Not delivered.</b>') +
+      `<br>${(j.results || []).map(x => `${esc(svc(x.service))}: ${esc(why(x.status))}`).join('<br>')}`);
+  } catch (e) { say('Not sent: ' + esc(e.message || String(e))); }
 }
 async function pushOff() {
   try { const reg = await navigator.serviceWorker.getRegistration(), s = await reg?.pushManager.getSubscription();
@@ -1541,6 +1556,7 @@ document.addEventListener('click', async e => {
   else if (a === 'swtake') { await takeSeat(t.dataset.c, t.dataset.k, true); jPick = t.dataset.c; ST.drawn = null; swapBanner(); if (ST.tab === 'judge') judge(); else location.hash = `#/c/${ST.cid}/judge`; }
   else if (a === 'pushon') pushOn();
   else if (a === 'pushoff') pushOff();
+  else if (a === 'pushtest') pushTest();
   else if (a === 'relieve') { const co = t.dataset.c, u = t.dataset.u, sd = seatDoc(co); judgeEdit(0, j => (j[co] = (j[co] || []).filter(x => x !== u)));
     for (const k of ['lead', 'second']) if (sd[k]?.uid === u) await db.set(`contests/${ST.cid}/seats/${co}`, {[k]: null}); }
   else if (a === 'swap') judgeEdit(0, j => (j[t.dataset.c] = (j[t.dataset.c] || []).filter(u => u !== t.dataset.u).concat(t.dataset.n)));

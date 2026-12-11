@@ -53,6 +53,26 @@ export async function sendOne(env, sub, msg) {
 }
 
 const fsUrl = (env, path) => `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${path}`;
+// A test alert to the caller's own devices only: the address list is read with their own sign-in, which can only open their own.
+export async function onPushTest({request, env}) {
+  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return json({sent: 0, error: 'Phone alerts are not set up on the server (VAPID keys missing).'}, 503);
+  let b; try { b = await request.json(); } catch (e) { return json({error: 'bad request'}, 400); }
+  const {cid, idToken} = b || {};
+  if (!/^[\w-]{1,80}$/.test(cid || '') || !idToken) return json({error: 'bad request'}, 400);
+  let uid = ''; try { uid = JSON.parse(atob(idToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).user_id || ''; } catch (e) {}
+  if (!/^[\w-]{1,128}$/.test(uid)) return json({error: 'bad sign-in'}, 401);
+  const r = await fetch(fsUrl(env, `contests/${cid}/push/${uid}`), {headers: {authorization: 'Bearer ' + idToken}});
+  if (r.status === 404) return json({sent: 0, error: 'No devices with alerts turned on for you in this contest.'}, 404);
+  if (!r.ok) return json({sent: 0, error: 'Could not read your alert settings (' + r.status + ').'}, 502);
+  const subs = Object.values(fromFirestore(await r.json()).subs || {}).filter(s => s?.endpoint && s.keys?.p256dh && s.keys?.auth && /^https:\/\//.test(s.endpoint));
+  if (!subs.length) return json({sent: 0, error: 'No devices with alerts turned on for you in this contest.'}, 404);
+  const url = `${new URL(request.url).origin}/#/c/${cid}/schedule`, results = [];
+  for (const s of subs.slice(0, 10)) {
+    let status = 0; try { status = await sendOne(env, s, {title: 'Switchback test alert', body: 'Phone alerts work on this device. You\u2019ll get one when your run order changes, when you\u2019re 2 runs away, and when you\u2019re up.', tag: 'test', url}); } catch (e) { status = -1; }
+    results.push({service: new URL(s.endpoint).hostname, status});
+  }
+  return json({sent: results.filter(x => x.status >= 200 && x.status < 300).length, results});
+}
 export async function onPushKey({env}) { return json({key: env.VAPID_PUBLIC_KEY || ''}); }
 export async function onPushPost({request, env}) {
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return json({sent: 0, reason: 'Phone alerts are not set up (VAPID keys missing).'}, 503);

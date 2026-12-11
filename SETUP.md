@@ -176,6 +176,7 @@ Drivers turn them on from the Schedule tab. They get an alert when their run ord
 - **iPhone (iOS 16.4+):** only after Share → Add to Home Screen, then opening Switchback from the home screen. The Schedule tab explains this.
 - **Setup, once:** Admin → Bugs → **Phone alerts setup** makes a key pair in your browser. In Cloudflare → switchback → Settings → Variables and Secrets add `VAPID_PUBLIC_KEY` (Text) and `VAPID_PRIVATE_KEY` (Secret), then deploy. Re-publish `firestore.rules` (new `push` rules and judges' off-duty rule).
 - Alerts are sent by Cloudflare directly; there's no cost and no third-party service.
+- **Testing:** after turning alerts on, tap **Send me a test alert** on the Schedule tab. It sends a real alert to that person's own devices only and shows the result for each one (sent, expired, or refused). Lock the phone or switch apps to see it pop up. For a dress rehearsal, have everyone do this on their own phone.
 
 ## Stress test
 
