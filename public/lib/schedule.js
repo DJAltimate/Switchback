@@ -33,6 +33,10 @@ const overlaps = (list, s, e) => (list || []).some(([a, b]) => a < e && s < b);
 
 export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle = {}, nameOf = () => '', onDuty = [], seats = {}, loads = {}, balance = 4}) {
   const cyc = id => cycle[id] || 360e3, rows = [], lastEnd = {}, T = {}, lists = {};
+  // Drivers who just finished a run need their rest too, counted from when that run really ended.
+  const lastDone = {};
+  runs.forEach(r => { if (r.state === 'done' && r.finishedAt) lastDone[r.uid] = Math.max(lastDone[r.uid] || 0, r.finishedAt); });
+  Object.assign(lastEnd, lastDone);
   const live = runs.filter(r => r.courseId && courses.some(c => c.id === r.courseId) && (r.state === 'waiting' || r.state === 'called' || r.state === 'running'));
   // 1. Who runs when. Runs already at the line or running keep their place.
   courses.forEach(c => {
@@ -50,12 +54,18 @@ export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle =
     if (!open.length) break;
     const c = open[0], L = lists[c.id], t = T[c.id], need = minGap * cyc(c.id);
     const ok = r => lastEnd[r.uid] == null || t - lastEnd[r.uid] >= need - 1000;
-    let i = -1;
-    for (let k = 0; k < L.length; k++) { if (ok(L[k])) { i = k; break; } if (L[k].pinOrder) break; }   // never jump ahead of a run moved by hand
+    let i = -1, lim = L.length;
+    for (let k = 0; k < L.length; k++) { if (ok(L[k])) { i = k; break; } if (L[k].pinOrder) { lim = k + 1; break; } }   // never jump ahead of a run moved by hand
     const flags = [];
-    if (i < 0) { i = 0; if (lastEnd[L[0].uid] != null) flags.push('tight'); }
+    if (i < 0) {
+      const head = L.slice(0, lim);
+      if (head[head.length - 1].pinOrder) { i = lim - 1; flags.push('tight'); }   // placed by hand: keep it, but tag it
+      else {   // nobody in line has rested enough yet: this course waits for the first one who will have
+        T[c.id] = Math.min(...head.map(r => lastEnd[r.uid] + need)); continue;
+      }
+    }
     const r = L.splice(i, 1)[0], e = t + cyc(c.id);
-    rows.push({r, start: t, end: e, flags}); lastEnd[r.uid] = Math.max(lastEnd[r.uid] || 0, e); T[c.id] = e;
+    rows.push({r, start: t, end: e, flags, restUntil: lastDone[r.uid] ? lastDone[r.uid] + need : 0}); lastEnd[r.uid] = Math.max(lastEnd[r.uid] || 0, e); T[c.id] = e;
   }
   rows.sort((a, b) => a.start - b.start || a.r.courseId.localeCompare(b.r.courseId));
 
@@ -84,8 +94,15 @@ export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle =
         if (base && !duty.has(base)) { base = null; cur[co][s] = null; }
         if (!base) { base = best(standby(x, used), co); if (base) { cur[co][s] = base; home[base] = co; } }
         else if (balance && fits(base, x, used)) {   // rotate a standby judge in when this one has done a lot more
-          const k = best(standby(x, used), co);
+          const k = standby(x, used).sort((a, b) => (load[a] || 0) - (load[b] || 0) || ((home[b] === co) - (home[a] === co)))[0];   // the least-used standby judge
           if (k && (load[k] || 0) + balance <= (load[base] || 0)) { cur[co][s] = k; home[k] = co; base = k; }
+          else {   // no standby judge to rotate in: trade seats with a judge on a quieter course who has scored far fewer runs
+            let swap = null;
+            courses.forEach(oc => { if (oc.id !== co) cur[oc.id].forEach((K, os) => {
+              if (K && K !== base && fits(K, x, used) && (load[K] || 0) + balance <= (load[base] || 0) && (!swap || (load[K] || 0) < (load[swap.K] || 0))) swap = {K, oc: oc.id, os};
+            }); });
+            if (swap) { cur[swap.oc][swap.os] = base; home[base] = swap.oc; cur[co][s] = swap.K; home[swap.K] = co; base = swap.K; }
+          }
         }
         if (base && fits(base, x, used)) j = base;
         else if (base) {   // same family, or driving around then: someone else sits in for just this run
@@ -97,11 +114,11 @@ export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle =
       if (j) { used.add(j); load[j] = (load[j] || 0) + 1; (busy[j] = busy[j] || []).push([x.start, x.end]); }
       out.push(j);
     }
-    x.judges = out; x.swap = out.map((j, s) => !!j && j !== ((seats[co] || [])[s] || null));
+    x.judges = out; x.swap = out.map((j, s) => { const sat = (seats[co] || [])[s] || null; return !!j && !!sat && j !== sat; });   // someone else is in that seat now
   });
   return {
     rows: rows.map((x, i) => ({id: x.r.id, uid: x.r.uid, courseId: x.r.courseId, classId: x.r.classId, state: x.r.state, present: !!x.r.present, display: x.r.display,
-      rank: i, start: Math.round(x.start), end: Math.round(x.end), judges: x.judges, swap: x.swap, flags: [...new Set(x.flags)]})),
+      rank: i, start: Math.round(x.start), end: Math.round(x.end), restUntil: Math.round(x.restUntil || 0), pinOrder: !!x.r.pinOrder, judges: x.judges, swap: x.swap, flags: [...new Set(x.flags)]})),
     loads: load
   };
 }

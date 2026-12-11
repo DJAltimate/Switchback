@@ -337,7 +337,7 @@ function queueNow() {
   (ST.unlocked || []).forEach(j => { const v = vols.find(x => x.uid === j.id); if (v) v.tag = seatCourse(j.id) ? 'seated' : 'standby';
     else vols.push({uid: j.id, name: j.name || (j.email || 'Judge').split('@')[0], tag: seatCourse(j.id) ? 'seated' : 'standby', pending: runs.filter(r => r.uid === j.id && r.state === 'waiting').length}); });
   const rank = schedRank();
-  return {runs, q: deriveQueue({runs, courses: c.courses || [], judges: dutyMap(), volunteers: vols, deckSize: c.deckSize || 2, requireTech: !!c.requireTech, rank, ok: r => !!rank && r.id in rank}), vols};
+  return {runs, q: deriveQueue({runs, courses: c.courses || [], judges: dutyMap(), volunteers: vols, deckSize: c.deckSize || 2, requireTech: !!c.requireTech, rank, ok: callable()}), vols};
 }
 function runControl() {
   const c = ST.c, {q, vols} = queueNow(), nm = uid => (ST.entries.find(e => e.id === uid) || {}).name || (ST.seats || []).flatMap(x => [x.lead, x.second]).find(x => x?.uid === uid)?.name || (ST.unlocked || []).find(j => j.id === uid)?.name || 'Judge', cls = id => (c.classes.find(k => k.id === id) || {}).name || '';
@@ -421,6 +421,9 @@ function schedRows() {
   return schedPlan(false)?.rows || [];
 }
 function schedRank() { const r = schedRows(); return r.length ? Object.fromEntries(r.map((x, i) => [x.id, i])) : null; }
+// May this run be called now? It must be on the schedule, and its driver must have had their rest since their last run
+// (unless an organizer placed it by hand).
+function callable() { const m = new Map(schedRows().map(r => [r.id, r])), t = now(); return r => { const x = m.get(r.id); return !!x && (x.pinOrder || !x.restUntil || t >= x.restUntil); }; }
 
 // ---- publishing, and phone alerts ----
 let pubT = null, pubKey = '', pubBusy = false;
@@ -533,7 +536,8 @@ function schedHTML(rows, staff) {
   </div>`).join('');
   const filters = `<div class="row schedf"><span class="sub">Course</span><button class="chip ${fc ? '' : 'on'}" data-a="schedc" data-v="">All</button>${(c.courses || []).map(co => `<button class="chip ${fc === co.id ? 'on' : ''}" data-a="schedc" data-v="${co.id}">${esc(co.name)}</button>`).join('')}
     ${!staff && user && rows.some(r => r.uid === user.uid) ? `<button class="chip ${ST.schedMine ? 'on' : ''}" data-a="schedmine">Only my runs</button>` : ''}</div>`;
-  return filters + `<div class="sched ${staff ? 'staff' : ''} slots${slots}">${body || '<div class="muted" style="padding:12px">No runs scheduled yet.</div>'}</div>`;
+  const empty = ST.runs.length && ST.runs.every(r => r.state === 'done' || r.state === 'noshow') ? `All runs are finished. <a href="#/c/${ST.cid}/results">See the results</a>.` : 'No runs on the schedule yet. Runs appear once the driver is checked in, teched and paid.';
+  return filters + `<div class="sched ${staff ? 'staff' : ''} slots${slots}">${body || `<div class="muted" style="padding:12px">${empty}</div>`}</div>`;
 }
 function notReady() {
   const free = freeRunIds(), cls = id => (ST.c.classes.find(k => k.id === id) || {}).name || '';

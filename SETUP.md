@@ -176,3 +176,7 @@ Drivers turn them on from the Schedule tab. They get an alert when their run ord
 - **iPhone (iOS 16.4+):** only after Share → Add to Home Screen, then opening Switchback from the home screen. The Schedule tab explains this.
 - **Setup, once:** Admin → Bugs → **Phone alerts setup** makes a key pair in your browser. In Cloudflare → switchback → Settings → Variables and Secrets add `VAPID_PUBLIC_KEY` (Text) and `VAPID_PRIVATE_KEY` (Secret), then deploy. Re-publish `firestore.rules` (new `push` rules and judges' off-duty rule).
 - Alerts are sent by Cloudflare directly; there's no cost and no third-party service.
+
+## Stress test
+
+`node test/stress/sim.mjs [seed]` runs a full simulated contest through the app's own schedule, queue, scoring and two-judge logic: 30 contestants (8 also judge, several sharing last names), 8 classes on 3 courses, youth runs, a scratch and a walk-in, breaks, timeouts and judge disagreements. It prints a report and checks the rules (no family judging, no judge driving while judging, no one on two courses, rest between runs, every run scored and ranked). `NJ=12` changes the number of judges and `BAL=2` the rotation setting.

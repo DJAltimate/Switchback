@@ -67,4 +67,16 @@ const o1 = [{id: 'a', courseId: 'c1'}, {id: 'b', courseId: 'c1'}, {id: 'c', cour
 assert.ok(!orderChanged(o1, o1.slice(1), 'c'), 'someone ahead finishing is not a change');
 assert.ok(orderChanged(o1, [o1[0], {id: 'w', courseId: 'c1'}, o1[1], o1[2]], 'c'), 'a walk-in put ahead is a change');
 assert.ok(orderChanged(o1, [o1[2], o1[0], o1[1]], 'c'), 'moved up is a change');
+// 9. A run that just finished counts: the driver's next run waits for their rest, even on another course.
+p = planSchedule({now, courses, cycle, runs: [R('a1', 'A', 'c1', 1, {state: 'done', finishedAt: now - M}), R('a2', 'A', 'c2', 2), R('b2', 'B', 'c2', 3)], minGap: 2});
+assert.deepEqual(p.rows.map(r => r.id), ['b2', 'a2']);
+assert.equal(p.rows.find(r => r.id === 'a2').restUntil, now - M + 12 * M);
+// ...and with nobody else in line, the course waits rather than running them back to back.
+p = planSchedule({now, courses: [{id: 'c2'}], cycle, runs: [R('a1', 'A', 'c1', 1, {state: 'done', finishedAt: now}), R('a2', 'A', 'c2', 2)], minGap: 2});
+assert.equal(p.rows[0].start, now + 12 * M); assert.ok(!p.rows[0].flags.includes('tight'));
+// 10. No standby judge: a judge on a quiet course trades seats with the busy course's judge to even out the load.
+const busy = Array.from({length: 12}, (_, i) => R('q' + i, 'D' + i, 'c1', i)).concat([R('z1', 'E', 'c2', 99)]);
+p = planSchedule({now, courses, cycle, nameOf, runs: busy, onDuty: ['J2', 'J3'], seats: {c1: ['J2'], c2: ['J3']}, balance: 3});
+const cnt = {}; p.rows.forEach(r => r.judges.forEach(j => cnt[j] = (cnt[j] || 0) + 1));
+assert.ok(Math.abs(cnt.J2 - cnt.J3) <= 4, 'loads evened across courses: ' + JSON.stringify(cnt));
 console.log('schedule ok');
