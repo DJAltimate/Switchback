@@ -1,0 +1,118 @@
+// The contest schedule: who runs when, on which course, and which judges score each run.
+// Pure logic, no browser or Firebase code, so it can be tested in Node and gives the same answer on every device.
+//
+// Rules, in order of strength:
+//  - A judge never scores someone who shares their last name (family), and never their own run.
+//  - A driver gets at least `minGap` other runs' worth of time between their own runs, across all courses.
+//  - Judges stay on their course; standby judges rotate in to keep the number of runs per judge even.
+//  - Runs an organizer moved by hand (pinOrder) and judges they picked by hand (judgesPinned) are kept
+//    when the rules allow it.
+
+const SUFFIX = new Set(['jr', 'sr', 'ii', 'iii', 'iv', 'v']);
+// The last name as a set of parts ("Smith-Jones" -> smith, jones). One-word names give nothing to compare.
+export function lastNames(name) {
+  const w = String(name || '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[^a-zÀ-ɏ\s'-]/g, ' ').split(/\s+/).filter(x => x && !SUFFIX.has(x.replace(/\./g, '')));
+  if (w.length < 2) return new Set();
+  return new Set(w[w.length - 1].replace(/'/g, '').split('-').filter(Boolean));
+}
+export function sameFamily(a, b) { const A = lastNames(a), B = lastNames(b); for (const x of A) if (B.has(x)) return true; return false; }
+
+// Typical time from one run being called to the next, per course: the median of recent gaps, else a guess from the time limit.
+export function cycleTimes(runs, courses, timeLimitSec = 480) {
+  const out = {}, guess = Math.round((timeLimitSec * 0.6 + 90) * 1000);
+  courses.forEach(c => {
+    const t = runs.filter(r => r.courseId === c.id && r.calledAt && (r.state === 'done' || r.state === 'running' || r.state === 'called')).map(r => r.calledAt).sort((a, b) => a - b);
+    const gaps = []; for (let i = 1; i < t.length; i++) { const g = t[i] - t[i - 1]; if (g > 30e3 && g < 30 * 60e3) gaps.push(g); }
+    const last = gaps.slice(-8).sort((a, b) => a - b);
+    out[c.id] = last.length >= 2 ? last[Math.floor(last.length / 2)] : guess;
+  });
+  return out;
+}
+
+const overlaps = (list, s, e) => (list || []).some(([a, b]) => a < e && s < b);
+
+export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle = {}, nameOf = () => '', onDuty = [], seats = {}, loads = {}, balance = 4}) {
+  const cyc = id => cycle[id] || 360e3, rows = [], lastEnd = {}, T = {}, lists = {};
+  const live = runs.filter(r => r.courseId && courses.some(c => c.id === r.courseId) && (r.state === 'waiting' || r.state === 'called' || r.state === 'running'));
+  // 1. Who runs when. Runs already at the line or running keep their place.
+  courses.forEach(c => {
+    let t = now;
+    live.filter(r => r.courseId === c.id && r.state !== 'waiting').sort((a, b) => (a.calledAt || 0) - (b.calledAt || 0)).forEach(r => {
+      const s = r.calledAt || now, e = Math.max(s + cyc(c.id), t + 30e3);
+      rows.push({r, start: s, end: e, flags: []}); lastEnd[r.uid] = Math.max(lastEnd[r.uid] || 0, e); t = e;
+    });
+    T[c.id] = t;
+    lists[c.id] = live.filter(r => r.courseId === c.id && r.state === 'waiting').sort((a, b) => (a.seq - b.seq) || a.id.localeCompare(b.id));
+  });
+  // Fill the courses side by side in time order, skipping a driver who ran too recently (another driver goes first).
+  for (;;) {
+    const open = courses.filter(c => lists[c.id].length).sort((a, b) => T[a.id] - T[b.id] || a.id.localeCompare(b.id));
+    if (!open.length) break;
+    const c = open[0], L = lists[c.id], t = T[c.id], need = minGap * cyc(c.id);
+    const ok = r => lastEnd[r.uid] == null || t - lastEnd[r.uid] >= need - 1000;
+    let i = -1;
+    for (let k = 0; k < L.length; k++) { if (ok(L[k])) { i = k; break; } if (L[k].pinOrder) break; }   // never jump ahead of a run moved by hand
+    const flags = [];
+    if (i < 0) { i = 0; if (lastEnd[L[0].uid] != null) flags.push('tight'); }
+    const r = L.splice(i, 1)[0], e = t + cyc(c.id);
+    rows.push({r, start: t, end: e, flags}); lastEnd[r.uid] = Math.max(lastEnd[r.uid] || 0, e); T[c.id] = e;
+  }
+  rows.sort((a, b) => a.start - b.start || a.r.courseId.localeCompare(b.r.courseId));
+
+  // 2. Which judges score each run.
+  const duty = new Set(onDuty), cur = {}, busy = {}, drive = {}, load = {...loads}, home = {};
+  courses.forEach(c => { cur[c.id] = Array.from({length: slots}, (_, s) => { const u = (seats[c.id] || [])[s] || null; if (u) home[u] = c.id; return u; }); });
+  rows.forEach(x => { const pad = cyc(x.r.courseId) / 2; (drive[x.r.uid] = drive[x.r.uid] || []).push([x.start - pad, x.end + pad]); });
+  const seatedNow = () => new Set(Object.values(cur).flat().filter(Boolean));
+  const free = (j, x) => !overlaps(busy[j], x.start, x.end) && !overlaps(drive[j], x.start, x.end);
+  const fits = (j, x, used) => j && duty.has(j) && j !== x.r.uid && !used.has(j) && !sameFamily(nameOf(j), nameOf(x.r.uid)) && free(j, x);
+  const best = (list, co) => list.sort((a, b) => ((home[b] === co) - (home[a] === co)) || ((load[a] || 0) - (load[b] || 0)) || String(nameOf(a)).localeCompare(String(nameOf(b))))[0] || null;
+  const standby = (x, used) => onDuty.filter(j => !seatedNow().has(j) && fits(j, x, used));
+  rows.forEach(x => {
+    const co = x.r.courseId, used = new Set(), out = [];
+    if (x.r.state !== 'waiting') {   // already at the line: whoever is in the seats
+      for (let s = 0; s < slots; s++) { const j = (seats[co] || [])[s] || null; out.push(j); if (j) { used.add(j); load[j] = (load[j] || 0) + 1; (busy[j] = busy[j] || []).push([x.start, x.end]); } }
+      x.judges = out; x.swap = out.map(() => false); return;
+    }
+    for (let s = 0; s < slots; s++) {
+      const pin = x.r.judgesPinned ? (x.r.judges || [])[s] : null;
+      let j = null;
+      if (pin && fits(pin, x, used)) j = pin;
+      else {
+        if (pin) x.flags.push('judge-changed');
+        let base = cur[co][s];
+        if (base && !duty.has(base)) { base = null; cur[co][s] = null; }
+        if (!base) { base = best(standby(x, used), co); if (base) { cur[co][s] = base; home[base] = co; } }
+        else if (balance && fits(base, x, used)) {   // rotate a standby judge in when this one has done a lot more
+          const k = best(standby(x, used), co);
+          if (k && (load[k] || 0) + balance <= (load[base] || 0)) { cur[co][s] = k; home[k] = co; base = k; }
+        }
+        if (base && fits(base, x, used)) j = base;
+        else if (base) {   // same family, or driving around then: someone else sits in for just this run
+          j = best(standby(x, used), co);
+          if (!j) j = best(onDuty.filter(k => k !== base && fits(k, x, used) && !Object.values(cur).some(v => v.includes(k))), co);
+          x.flags.push(j ? 'swap-in' : 'no-judge');
+        } else x.flags.push('no-judge');
+      }
+      if (j) { used.add(j); load[j] = (load[j] || 0) + 1; (busy[j] = busy[j] || []).push([x.start, x.end]); }
+      out.push(j);
+    }
+    x.judges = out; x.swap = out.map((j, s) => !!j && j !== ((seats[co] || [])[s] || null));
+  });
+  return {
+    rows: rows.map((x, i) => ({id: x.r.id, uid: x.r.uid, courseId: x.r.courseId, classId: x.r.classId, state: x.r.state, present: !!x.r.present, display: x.r.display,
+      rank: i, start: Math.round(x.start), end: Math.round(x.end), judges: x.judges, swap: x.swap, flags: [...new Set(x.flags)]})),
+    loads: load
+  };
+}
+
+// Did someone's place in line change for a reason other than runs ahead of them finishing?
+// (Someone was moved in front of them, they were moved, or they changed course.)
+export function orderChanged(prev, next, runId) {
+  const p = prev.findIndex(r => r.id === runId), n = next.findIndex(r => r.id === runId);
+  if (p < 0 || n < 0) return false;
+  if (prev[p].courseId !== next[n].courseId) return true;
+  const ids = new Set(next.map(r => r.id)), before = new Set(prev.slice(0, p).filter(r => ids.has(r.id) && r.courseId === prev[p].courseId).map(r => r.id));
+  const now = next.slice(0, n).filter(r => r.courseId === next[n].courseId).map(r => r.id);
+  return now.length !== before.size || now.some(id => !before.has(id));
+}

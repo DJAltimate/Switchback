@@ -1,13 +1,14 @@
 // Pure queue logic. No browser or Firebase code, so it can be tested in Node.
 // run: {id, uid, classId, courseId, state:'waiting'|'called'|'running'|'done'|'noshow', present, tech, seq, display}
-export function deriveQueue({runs, courses, judges = {}, volunteers = [], deckSize = 2, requireTech = false}) {
+// rank: optional {runId: place in the published schedule}; runs follow it, then their seq.
+export function deriveQueue({runs, courses, judges = {}, volunteers = [], deckSize = 2, requireTech = false, rank = null}) {
   const busy = new Set();
   runs.forEach(r => { if (r.state === 'running' || r.state === 'called') busy.add(r.uid); });
   const ready = r => r.state === 'waiting' && r.present && (!requireTech || r.tech);
   const cand = {};
   courses.forEach(c => {
     cand[c.id] = runs.filter(r => r.courseId === c.id && ready(r))
-      .sort((a, b) => (a.seq - b.seq) || a.id.localeCompare(b.id));
+      .sort((a, b) => (rank ? (rank[a.id] ?? 1e9) - (rank[b.id] ?? 1e9) : 0) || (a.seq - b.seq) || a.id.localeCompare(b.id));
   });
   const out = {};
   courses.forEach(c => out[c.id] = {

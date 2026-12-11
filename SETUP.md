@@ -152,3 +152,25 @@ The `*.workers.dev` address keeps working as a backup.
 - **Sync badge:** the Judge tab shows ✓ Synced, Saving N…, or Offline.
 - **Re-paste `firestore.rules`** into Firebase and publish (adds `clocks`).
 - **Testing tip:** browsers slow down background windows (timers fire about once a second, or once a minute after a while, and live updates arrive late). When testing several accounts on one computer, keep every window visible side by side, or use separate devices.
+
+## Schedule (Run control → Full schedule, and the Schedule tab)
+
+Every run that hasn't happened yet is listed in order, with an estimated time and (for organizers) the judge or judges scheduled to score it. It updates on its own when someone checks in, backs out, walks in, takes a break or goes off duty.
+
+The schedule follows these rules:
+- **No family judging.** A judge never scores someone with the same last name (hyphenated names count each part) or their own run. When the seated judge is family, another judge is scheduled to sit in for just that run and gets a "Take the seat" prompt when the run comes up. One-word names can't be checked, so ask judges and drivers to register with full names.
+- **Time between a driver's runs.** Setup → Scoring: "Runs between a driver's own runs" (default 2). It works across courses. If the line is too short to manage it, the run gets a "close to their other run" tag.
+- **Judges stay on their course.** Standby judges rotate in when the seated judge has scored more runs than them by the "Rotate judges every" number (default 4; 0 turns rotation off).
+- **On duty** means: entered the PIN, not marked off duty, and not waiting on a break. Judges can tap "Go off duty" on the Judge tab; organizers can tap ✕ on a judge's chip.
+
+Organizers can drag ⠇ (or tap ▲▼) to move a run in its course's line, and drag a judge chip onto a run or pick one from the run's list. A judge you pick stays with the run when it moves, unless they're off duty, on a break, driving at that time or family; then the schedule picks someone else and tags the run "picked judge changed".
+
+One organizer's screen keeps the schedule up to date for everyone (any signed-in organizer page that's open; if it closes, another takes over within a minute). Keep Run control open on a phone or laptop during the event.
+
+## Phone alerts
+
+Drivers turn them on from the Schedule tab. They get an alert when their run order changes, when they're 2 runs away, and when they're called to the line.
+- **Android:** works in Chrome after tapping "Allow".
+- **iPhone (iOS 16.4+):** only after Share → Add to Home Screen, then opening Switchback from the home screen. The Schedule tab explains this.
+- **Setup, once:** Admin → Bugs → **Phone alerts setup** makes a key pair in your browser. In Cloudflare → switchback → Settings → Variables and Secrets add `VAPID_PUBLIC_KEY` (Text) and `VAPID_PRIVATE_KEY` (Secret), then deploy. Re-publish `firestore.rules` (new `push` rules and judges' off-duty rule).
+- Alerts are sent by Cloudflare directly; there's no cost and no third-party service.

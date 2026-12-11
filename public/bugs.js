@@ -95,6 +95,7 @@ function onClick(e) {
   const a = t.dataset.bug;
   if (a === 'open') openForm(); else if (a === 'close') closeForm(); else if (a === 'send') send();
   else if (a === 'test') testEmail();
+  else if (a === 'pushkeys') pushSetup();
   else if (a === 'copy') copyReport(t.dataset.id);
   else if (a === 'del' && confirm('Delete this report?')) G.db().del('bugs/' + t.dataset.id);
 }
@@ -106,6 +107,20 @@ async function testEmail() {
   } catch (e) { n.textContent = 'Not sent: the /api/bug endpoint did not answer (' + (e.message || e) + '). This is normal in demo mode or if the Worker has not redeployed.'; }
 }
 function onChange(e) { const t = e.target; if (t.dataset?.bugstatus) G.db().set('bugs/' + t.dataset.bugstatus, {status: t.value}); }
+
+// ---- phone alerts setup: make the key pair in this browser; nothing secret leaves it except to you ----
+async function pushSetup() {
+  const box = document.getElementById('bgtest'); box.hidden = false; box.textContent = 'Checking\u2026';
+  let key = ''; try { key = (await (await fetch('/api/push/key')).json()).key; } catch (e) {}
+  if (key) { box.innerHTML = '\u2713 Phone alerts are set up. Drivers turn them on from the Schedule tab.'; return; }
+  const k = await crypto.subtle.generateKey({name: 'ECDSA', namedCurve: 'P-256'}, true, ['sign', 'verify']);
+  const u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const pub = u(await crypto.subtle.exportKey('raw', k.publicKey)), priv = (await crypto.subtle.exportKey('jwk', k.privateKey)).d;
+  box.innerHTML = `<b>Phone alerts aren\u2019t set up yet.</b> A new key pair was made in this browser. In Cloudflare: Workers &amp; Pages \u2192 switchback \u2192 Settings \u2192 Variables and Secrets, add:
+    <p><b>VAPID_PUBLIC_KEY</b> (type: Text)<br><input readonly style="width:100%" value="${pub}" onclick="this.select()"></p>
+    <p><b>VAPID_PRIVATE_KEY</b> (type: Secret)<br><input readonly style="width:100%" value="${priv}" onclick="this.select()"></p>
+    <p>Then deploy. Keep the private key secret; if you lose it, make a new pair (drivers then turn alerts on again).</p>`;
+}
 
 // ---- admin inbox ----
 let LAST = [];
@@ -128,7 +143,7 @@ async function copyReport(id) {
 }
 export function bugsPage(app, unsubs) {
   const user = G.user(); if (!user?.admin) { location.hash = '#/'; return; }
-  app.innerHTML = '<h1>Bug reports</h1><div class="row"><button class="btn sm" data-bug="test">Send test email</button></div><div id="bgtest" class="note" hidden></div><div class="row"><select id="bgf"><option value="open">New and seen</option><option value="new">New only</option><option value="all">All</option></select></div><div id="bglist"><p class="muted">Loading…</p></div>';
+  app.innerHTML = '<h1>Bug reports</h1><div class="row"><button class="btn sm" data-bug="test">Send test email</button><button class="btn sm" data-bug="pushkeys">Phone alerts setup</button></div><div id="bgtest" class="note" hidden></div><div class="row"><select id="bgf"><option value="open">New and seen</option><option value="new">New only</option><option value="all">All</option></select></div><div id="bglist"><p class="muted">Loading…</p></div>';
   let rows = [];
   const draw = () => {
     const f = $('#bgf').value, v = rows.filter(r => f === 'all' || (f === 'new' ? r.status === 'new' : r.status !== 'fixed')).sort((a, b) => b.ts - a.ts);

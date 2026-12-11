@@ -1,6 +1,7 @@
 import {onRequestPost} from './confirm.js';
 import {onBugPost} from './bug.js';
 import {onApplyPost, onDecisionPost} from './orgmail.js';
+import {onPushPost, onPushKey} from './push.js';
 
 // Static files in ./public are served by Cloudflare. Only /api/* reaches this Worker.
 export default {
@@ -10,6 +11,8 @@ export default {
     if (url.pathname === '/api/bug' && request.method === 'POST') return onBugPost({request, env});
     if (url.pathname === '/api/apply' && request.method === 'POST') return onApplyPost({request, env});
     if (url.pathname === '/api/decision' && request.method === 'POST') return onDecisionPost({request, env});
+    if (url.pathname === '/api/push/key' && request.method === 'GET') return onPushKey({request, env});
+    if (url.pathname === '/api/push' && request.method === 'POST') return onPushPost({request, env});
     if (url.pathname.startsWith('/api/')) return new Response('Not found', {status: 404});
     return env.ASSETS.fetch(request);
   }

@@ -7,6 +7,7 @@ import {RULESETS} from './lib/rulesets.js';
 import {formOf, fieldsHTML, readAnswer, missingAnswers, cleanAnswers, answersText, builderHTML, BUILT_IN_FORMS, newFieldId} from './forms.js';
 import {cardSig, compareCards, canFinalize} from './lib/twojudge.js';
 import {BUILD} from './build.js';
+import {planSchedule, cycleTimes, orderChanged, sameFamily} from './lib/schedule.js';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid8 = () => Math.random().toString(36).slice(2, 8);
@@ -128,7 +129,7 @@ function staffSubs() {
 // Two-judge data (seats and each judge's scorecard) is only readable by judges and admins, so it is watched once the person is one.
 function judgeWatch(cid) {
   if (ST.jw) return; ST.jw = true;
-  unsubs.push(db.watch(`contests/${cid}/seats`, s => { ST.seats = s; breakBanner(); draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/seats`, s => { ST.seats = s; breakBanner(); swapBanner(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/breaks`, b => { ST.breaks = b; breakAlerts(b); breakBanner(); applyCovers(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/cards`, c => { const old = new Map((ST.cards || []).map(k => [k.id, k])); ST.cards = c.map(k => { const o = old.get(k.id); return o && (o.ts || 0) > (k.ts || 0) && o.uid !== user?.uid ? o : k; });   // never step back to an older copy than a server fetch gave us
  if (ST.c && J.runId) { if (ST.tab === 'judge' && !J.finishing) paintPartner(); } draw(ST.tab); }));
@@ -138,8 +139,9 @@ function contestPage(cid, tab) {
   unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/live/schedule`, s => { const prev = ST.sched; ST.sched = s; schedArrived(prev, s); }));
   unsubs.push(db.watch(`contests/${cid}/scores`, r => { ST.scores = r; ST.loaded.scores = true; resultSounds(ST.tab); draw(ST.tab); }));
-  if (user) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { ST.judgeDoc = j; if (j) judgeWatch(cid); draw(ST.tab); }));
+  if (user) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { ST.judgeDoc = j; if (j) judgeWatch(cid); swapBanner(); draw(ST.tab); }));
   if (user) unsubs.push(db.watch(`contests/${cid}/entries/${user.uid}`, e => { ST.mine = e; draw(ST.tab); }));
 }
 let drawLock = false;
@@ -149,13 +151,15 @@ function draw(tab) {
   if (tab === 'judge' && !user) tab = 'info';
   if (tab === 'scores' && ST.editing && ST.drawn === 'scores') return;
   if (tab === 'judge' && J.counting) return;
+  if (ST.c && STAFF()) publishSoon();
+  if ((tab === 'run' || tab === 'schedule') && (ST.dragging || document.activeElement?.matches?.('select[data-a=sjudge]'))) return;
   if (tab === 'judge' && J.signing && ST.drawn === 'judge') return;   // never wipe a signature in progress
   if (tab === 'judge' && ST.drawn === 'judge' && J.runId && !J.finishing) { const r = curRun(); if (r && r.state === 'running') return; }
   // Do not redraw a form the person is typing in.
   if (tab === 'register' && ST.mine && !ST.mineApplied) { ST.mineApplied = true; reg.init = false; ST.drawn = null; }
   if (['setup', 'register'].includes(tab) && ST.drawn === tab) return;
   $('#tabbody')?.classList.remove('judgev'); wake(tab === 'judge' || tab === 'tv'); document.body.dataset.tab = tab;
-  const tabs = [['info', 'Info'], ['register', 'Register'], ['live', 'Live'], ['results', 'Results'], ['media', 'Videos'], ['tv', 'TV']];
+  const tabs = [['info', 'Info'], ['register', 'Register'], ['live', 'Live'], ['schedule', 'Schedule'], ['results', 'Results'], ['media', 'Videos'], ['tv', 'TV']];
   if (user) tabs.push(['judge', 'Judge']);
   const ADM = [['dash', 'Dashboard'], ['checkin', 'Check-in'], ['run', 'Run control'], ['scores', 'Scores'], ['setup', 'Setup']], inAdm = ADM.some(x => x[0] === tab);
   if (inAdm) ST.lastAdm = tab;
@@ -172,12 +176,12 @@ function draw(tab) {
   if (ST.shell !== shell || !$('#tabbody')) { app.innerHTML = shell + '<div id="tabbody"></div>'; ST.shell = shell; }
   ST.drawn = tab;
   if ((NEEDS[tab] || []).some(k => k === 'entries' ? STAFF() && !ST.loaded.entries : !ST.loaded[k])) { $('#tabbody').innerHTML = skLines(4); ST.drawn = null; return; }
-  ({info, register, live, results, media, tv, judge, dash, checkin, run: runControl, scores: scoresTab, setup}[tab] || info)();
+  ({info, register, live, schedule: scheduleTab, results, media, tv, judge, dash, checkin, run: runControl, scores: scoresTab, setup}[tab] || info)();
 }
 // ---------- loading skeletons ----------
 const skLines = (n = 3) => Array.from({length: n}, (_, i) => `<div class="sk sk-card"><i class="sk-l w${60 + (i * 13) % 35}"></i><i class="sk-l s w${30 + (i * 17) % 40}"></i></div>`).join('');
 const skPage = () => `<div class="sk sk-hero"><i class="sk-l w40 s"></i><i class="sk-l w70 big"></i><i class="sk-l w30 s"></i></div><div class="tabs">${'<span class="sk sk-pill"></span>'.repeat(5)}</div>${skLines(4)}`;
-const NEEDS = {checkin: ['entries', 'runs'], dash: ['entries', 'runs', 'scores'], live: ['runs', 'scores'], run: ['runs'], judge: ['runs', 'scores'], results: ['runs', 'scores'], scores: ['runs', 'scores']};
+const NEEDS = {schedule: ['runs'], checkin: ['entries', 'runs'], dash: ['entries', 'runs', 'scores'], live: ['runs', 'scores'], run: ['runs'], judge: ['runs', 'scores'], results: ['runs', 'scores'], scores: ['runs', 'scores']};
 const dateStr = c => (c.dates || []).filter(d => d.date).map(d => `${esc(d.label || '')} ${esc(d.date)}`).join(' · ');
 
 function info() {
@@ -320,14 +324,15 @@ async function walkIn() {
 }
 
 // ---------- run control (admin) ----------
+const runsNow = () => ST.runs.map(r => ({...r, courseId: r.courseId || (ST.c.classes.find(k => k.id === r.classId) || {}).courseId}));
 function queueNow() {
   const c = ST.c;
-  const runs = ST.runs.map(r => ({...r, courseId: r.courseId || (c.classes.find(k => k.id === r.classId) || {}).courseId}));
+  const runs = runsNow();
   // Anyone who can judge: checked-in volunteers, plus anyone who unlocked the Judge tab with the PIN (standby).
   const vols = ST.entries.filter(e => e.present && e.judge && e.judge !== 'no').map(e => ({uid: e.id, name: e.name, tag: 'volunteer', pending: runs.filter(r => r.uid === e.id && r.state === 'waiting').length}));
   (ST.unlocked || []).forEach(j => { const v = vols.find(x => x.uid === j.id); if (v) v.tag = seatCourse(j.id) ? 'seated' : 'standby';
     else vols.push({uid: j.id, name: j.name || (j.email || 'Judge').split('@')[0], tag: seatCourse(j.id) ? 'seated' : 'standby', pending: runs.filter(r => r.uid === j.id && r.state === 'waiting').length}); });
-  return {runs, q: deriveQueue({runs, courses: c.courses || [], judges: dutyMap(), volunteers: vols, deckSize: c.deckSize || 2, requireTech: !!c.requireTech}), vols};
+  return {runs, q: deriveQueue({runs, courses: c.courses || [], judges: dutyMap(), volunteers: vols, deckSize: c.deckSize || 2, requireTech: !!c.requireTech, rank: schedRank()}), vols};
 }
 function runControl() {
   const c = ST.c, {q, vols} = queueNow(), nm = uid => (ST.entries.find(e => e.id === uid) || {}).name || (ST.seats || []).flatMap(x => [x.lead, x.second]).find(x => x?.uid === uid)?.name || (ST.unlocked || []).find(j => j.id === uid)?.name || 'Judge', cls = id => (c.classes.find(k => k.id === id) || {}).name || '';
@@ -335,7 +340,10 @@ function runControl() {
   const deckKey = (c.courses || []).map(co => q.courses[co.id].onDeck[0]?.id || '').join('|'), alertKey = q.alerts.map(a => a.courseId + a.uid).sort().join('|');
   if (ST.rcInit) { if (deckKey !== ST.prevDeck && deckKey.replace(/\|/g, '')) onDeckChime(); if (alertKey && alertKey !== ST.prevAlert) reliefAlert(); }
   ST.rcInit = true; ST.prevDeck = deckKey; ST.prevAlert = alertKey;
-  $('#tabbody').innerHTML = (q.alerts.length ? q.alerts.map(a => `<div class="note"><b>${esc(nm(a.uid))}</b> is judging ${esc(c.courses.find(x => x.id === a.courseId).name)} but is ${a.reason}. Relieve them. Suggested: ${q.replacements.slice(0, 3).map(v => `<button class="btn sm" data-a="swap" data-c="${a.courseId}" data-u="${a.uid}" data-n="${v.uid}">${esc(v.name)}</button>`).join(' ') || 'no free volunteer present'} <button class="btn sm warn" data-a="relieve" data-c="${a.courseId}" data-u="${a.uid}">Just remove</button></div>`).join('') : '')
+  const view = ST.rcView || (() => { try { return localStorage.getItem('sb_rcview'); } catch (e) { return null; } })() || 'courses';
+  const seg = `<div class="seg"><button class="${view === 'courses' ? 'on' : ''}" data-a="rcview" data-v="courses">Courses</button><button class="${view === 'schedule' ? 'on' : ''}" data-a="rcview" data-v="schedule">Full schedule</button></div>`;
+  if (view === 'schedule') { $('#tabbody').innerHTML = seg + dutyPalette() + schedHTML(schedRows(), true) + '<p class="sub">Drag \u2807 (or use \u25b2\u25bc) to move a run in its course\u2019s line. A judge you pick stays with the run unless they go off duty, take a break, or would be judging family; the schedule then picks someone else.</p>'; return; }
+  $('#tabbody').innerHTML = seg + (q.alerts.length ? q.alerts.map(a => `<div class="note"><b>${esc(nm(a.uid))}</b> is judging ${esc(c.courses.find(x => x.id === a.courseId).name)} but is ${a.reason}. Relieve them. Suggested: ${q.replacements.slice(0, 3).map(v => `<button class="btn sm" data-a="swap" data-c="${a.courseId}" data-u="${a.uid}" data-n="${v.uid}">${esc(v.name)}</button>`).join(' ') || 'no free volunteer present'} <button class="btn sm warn" data-a="relieve" data-c="${a.courseId}" data-u="${a.uid}">Just remove</button></div>`).join('') : '')
   + c.courses.map(co => { const o = q.courses[co.id];
     return `<div class="course"><h3>${esc(co.name)}</h3>
     <div class="sub">Now running</div>${o.running ? `<div class="now">${esc(o.running.display)}</div><div class="sub">${esc(cls(o.running.classId))}</div><button class="btn ok" data-a="st" data-r="${o.running.id}" data-v="done">End run (no score)</button> <button class="btn warn" data-a="st" data-r="${o.running.id}" data-v="back">Back to line</button>` : '<div class="muted">Nobody</div>'}
@@ -355,6 +363,273 @@ async function setState(rid, v) {
   return db.set(p, {state: v, [ts]: Date.now()});
 }
 async function judgeEdit(cid, fn) { const j = JSON.parse(JSON.stringify(ST.live?.judges || {})); fn(j); await db.set(`contests/${ST.cid}/live/state`, {judges: j}, false); }
+
+// ---------- schedule ----------
+// Organizers' screens work out the schedule (they can see everyone's full names, which the family rule needs)
+// and publish it to live/schedule. Everyone else reads that copy. One organizer screen publishes at a time.
+const DEVICE = Math.random().toString(36).slice(2, 10);
+const personName = uid => (ST.entries || []).find(e => e.id === uid)?.name || (ST.unlocked || []).find(j => j.id === uid)?.name || (ST.seats || []).flatMap(x => [x.lead, x.second]).find(x => x?.uid === uid)?.name || '';
+const shortName = n => { const w = String(n || '').trim().split(/\s+/).filter(Boolean); return w.length > 1 ? `${w[0]} ${w[w.length - 1][0]}.` : (w[0] || 'Judge'); };
+const judgeLabel = u => ST.sched?.names?.[u] || shortName(personName(u));
+const fmtClock = ms => new Date(ms).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+function onDutyJudges() {
+  const ids = new Set();
+  (ST.unlocked || []).forEach(j => ids.add(j.id));
+  (ST.seats || []).forEach(s => ['lead', 'second'].forEach(k => { if (s[k]?.uid) ids.add(s[k].uid); }));
+  Object.values(ST.live?.judges || {}).flat().forEach(u => ids.add(u));
+  (ST.unlocked || []).filter(j => j.off).forEach(j => ids.delete(j.id));
+  (ST.breaks || []).filter(b => b.status === 'open').forEach(b => ids.delete(b.uid));   // asked for a break: not planned for later runs
+  return [...ids].sort();
+}
+function seatsNow() {
+  const m = {}, two = TWO(), duty = dutyMap();
+  (ST.c.courses || []).forEach(co => { const s = seatDoc(co.id); m[co.id] = two ? [s.lead?.uid || null, s.second?.uid || null] : [s.lead?.uid || (duty[co.id] || [])[0] || null]; });
+  return m;
+}
+function judgeLoads() {
+  const l = {}, fin = new Map((ST.scores || []).filter(s => s.status === 'final').map(s => [s.runId || s.id, s]));
+  fin.forEach(s => { if (s.judgeUid) l[s.judgeUid] = (l[s.judgeUid] || 0) + 1; });
+  if (TWO()) (ST.cards || []).forEach(cd => { const i = cd.id.lastIndexOf('_'), rid = cd.id.slice(0, i), u = cd.id.slice(i + 1), s = fin.get(rid); if (s && u !== s.judgeUid) l[u] = (l[u] || 0) + 1; });
+  return l;
+}
+let PLAN = null, PLANKEY = '';
+function schedPlan(withJudges = true) {
+  const c = ST.c; if (!c) return null;
+  const runs = runsNow(), duty = withJudges ? onDutyJudges() : [], seats = withJudges ? seatsNow() : {}, loads = withJudges ? judgeLoads() : {};
+  const key = JSON.stringify([withJudges, Math.floor(now() / 60e3), runs.map(r => [r.id, r.state, r.seq, !!r.present, r.calledAt || 0, r.courseId, r.judges || null, !!r.judgesPinned, !!r.pinOrder, r.uid]),
+    duty, seats, loads, TWO(), c.minGap, c.judgeBlock, (c.courses || []).map(x => x.id), withJudges ? duty.map(personName).concat(runs.map(r => personName(r.uid))) : 0]);
+  if (key === PLANKEY && PLAN) return PLAN;
+  PLANKEY = key;
+  PLAN = planSchedule({now: now(), courses: c.courses || [], runs, slots: TWO() ? 2 : 1, minGap: Number(c.minGap ?? 2), cycle: cycleTimes(runs, c.courses || [], Number(c.timeLimitSec) || 480),
+    nameOf: personName, onDuty: duty, seats, loads, balance: Number(c.judgeBlock ?? 4)});
+  return PLAN;
+}
+// The rows everyone works from: organizers use their own fresh plan; others use the published copy, or work out the order alone.
+function schedRows() {
+  if (!ST.c) return [];
+  if (STAFF()) return schedPlan(true)?.rows || [];
+  const p = ST.sched; if (p?.rows && now() - (p.at || 0) < 10 * 60e3) return p.rows;
+  return schedPlan(false)?.rows || [];
+}
+function schedRank() { const r = schedRows(); return r.length ? Object.fromEntries(r.map((x, i) => [x.id, i])) : null; }
+
+// ---- publishing, and phone alerts ----
+let pubT = null, pubKey = '', pubBusy = false;
+function publishSoon() { if (!ST.c || !STAFF() || pubT) return; pubT = setTimeout(() => { pubT = null; publishSched(); }, 1200); }   // at most once per 1.2 s, however often the screen redraws
+setInterval(() => { if (ST.c && STAFF() && !document.hidden) publishSched(); }, 20e3);
+async function publishSched() {
+  if (pubBusy || !ST.c || !STAFF() || !user || document.hidden || !ST.loaded.runs) return;
+  const L = ST.sched?.pub, t = now();
+  if (L && L.dev !== DEVICE && t - (L.ts || 0) < 50e3) return;   // another organizer's screen is keeping the schedule
+  const rows = schedRows(), names = {};
+  rows.forEach(r => (r.judges || []).forEach(u => { if (u) names[u] = shortName(personName(u)); }));
+  const key = JSON.stringify(rows.map(r => [r.id, r.courseId, r.state, r.present, r.judges, r.flags, Math.round(r.start / 60e3)]));
+  if (key === pubKey && L?.dev === DEVICE && t - (L.ts || 0) < 45e3) return;
+  pubBusy = true;
+  try {
+    const sent = {...(ST.sched?.sent || {})}, msgs = alertsFor(ST.sched?.rows || [], rows, sent);
+    Object.keys(sent).forEach(k => { const id = k.split(':')[0]; if (!k.endsWith(':moved') && !rows.some(r => r.id === id)) delete sent[k]; });
+    pubKey = key;
+    await db.set(`contests/${ST.cid}/live/schedule`, {rows, names, sent, at: t, pub: {dev: DEVICE, ts: t}}, false);
+    if (msgs.length) sendPush(msgs);
+  } catch (e) { blog('schedule publish failed: ' + (e.message || e)); console.warn('schedule publish failed', e); } finally { pubBusy = false; }
+}
+// Who needs a phone alert: their run was called, they're 2 or fewer runs away, or their place in line changed.
+function alertsFor(prev, next, sent) {
+  const msgs = [], t = now(), course = id => (ST.c.courses || []).find(x => x.id === id)?.name || 'the course';
+  next.forEach((r, i) => {
+    if (!r.uid) return;
+    if (r.state === 'called') { if (!sent[r.id + ':up']) { sent[r.id + ':up'] = t; msgs.push({uid: r.uid, title: 'You’re up!', body: `${r.display}: go to ${course(r.courseId)} now.`, tag: 'run-' + r.id}); } return; }
+    if (r.state !== 'waiting') return;
+    const ahead = next.slice(0, i).filter(x => x.courseId === r.courseId).length;
+    if (r.present && ahead <= 2 && !sent[r.id + ':soon']) { sent[r.id + ':soon'] = t; msgs.push({uid: r.uid, title: ahead ? `${ahead} run${ahead > 1 ? 's' : ''} ahead of you` : 'You’re next', body: `${r.display} on ${course(r.courseId)}. Head to the start area.`, tag: 'run-' + r.id}); return; }
+    if (prev.length && orderChanged(prev, next, r.id) && t - (sent[r.uid + ':moved'] || 0) > 120e3) {
+      sent[r.uid + ':moved'] = t;
+      msgs.push({uid: r.uid, title: 'Your run order changed', body: `${r.display}: now #${ahead + 1} on ${course(r.courseId)}, about ${fmtClock(r.start)}.`, tag: 'order-' + r.uid});
+    }
+  });
+  return msgs;
+}
+async function sendPush(msgs) {
+  msgs.forEach(m => blog(`phone alert: ${m.title} (${m.uid.slice(-6)})`));
+  if (DEMO) return;
+  try { await fetch('/api/push', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, idToken: await db.idToken(), msgs: msgs.slice(0, 60)})}); } catch (e) {}
+}
+// A new published schedule: redraw, update judges' seat prompts, and tell this driver if their place changed.
+function schedArrived(prev, s) {
+  if (user && prev?.rows && s?.rows && s.pub?.dev !== DEVICE) {
+    const moved = s.rows.filter(r => r.uid === user.uid && r.state === 'waiting' && orderChanged(prev.rows, s.rows, r.id));
+    if (moved.length) {
+      const r = moved[0], ahead = s.rows.slice(0, s.rows.indexOf(r)).filter(x => x.courseId === r.courseId).length;
+      onDeckChime(); try { navigator.vibrate?.([200, 100, 200]); } catch (e) {}
+      toast(`Your run order changed: ${r.display} is now #${ahead + 1}, about ${fmtClock(r.start)}. See the Schedule tab.`, null, 9000);
+    }
+  }
+  swapBanner();
+  if (['schedule', 'run'].includes(ST.tab) && !ST.dragging) draw(ST.tab);
+}
+
+// ---- judges: "you're scheduled for the next run" ----
+let swapSeen = new Set();
+function swapBanner() {
+  const el = $('#swp'); if (!el) return;
+  const rows = ST.sched?.rows, iJudge = !!ST.judgeDoc || (ST.seats || []).some(s => s.lead?.uid === user?.uid || s.second?.uid === user?.uid);
+  if (!user || !ST.c || !rows || !iJudge) { el.hidden = true; el.innerHTML = ''; return; }
+  const items = [];
+  (ST.c.courses || []).forEach(co => {
+    if (rows.some(r => r.courseId === co.id && r.state === 'running')) return;   // never swap mid-run
+    const r = rows.find(x => x.courseId === co.id && x.state === 'called') || rows.find(x => x.courseId === co.id && x.state === 'waiting' && x.present);
+    if (!r) return; const sd = seatDoc(co.id);
+    (r.judges || []).forEach((u, s) => {
+      const k = s ? 'second' : 'lead', label = TWO() ? (s ? 'second seat' : 'lead seat') : 'judge seat';
+      if (u === user.uid && sd[k]?.uid !== user.uid) items.push({key: r.id + k, take: true, html: `You’re scheduled to judge <b>${esc(r.display)}</b> on ${esc(co.name)} (${label}). <button class="btn pri sm" data-a="swtake" data-c="${co.id}" data-k="${k}">Take the ${label}</button>`});
+      else if (u && u !== user.uid && sd[k]?.uid === user.uid) items.push({key: r.id + k + 'o', html: `<b>${esc(judgeLabel(u))}</b> is scheduled to judge <b>${esc(r.display)}</b> in your ${label}. Hand it over when they get there.`});
+    });
+  });
+  if (!items.length) { el.hidden = true; el.innerHTML = ''; return; }
+  if (items.some(i => i.take && !swapSeen.has(i.key))) { dingDong(); try { navigator.vibrate?.([300, 120, 300]); } catch (e) {} }
+  items.forEach(i => swapSeen.add(i.key));
+  el.hidden = false; el.innerHTML = items.map(i => `<div class="brkrow"><span>${i.html}</span></div>`).join('');
+}
+
+// ---- the schedule table ----
+function schedHTML(rows, staff) {
+  const c = ST.c, cls = id => (c.classes.find(k => k.id === id) || {}).name || '', course = id => (c.courses.find(x => x.id === id) || {}).name || '';
+  const t = now(), slots = TWO() ? 2 : 1, duty = staff ? onDutyJudges() : [], runOf = id => ST.runs.find(x => x.id === id) || {};
+  const loads = staff ? (PLAN?.loads || {}) : {};
+  const fc = ST.schedCourse || '', mineOnly = !staff && ST.schedMine && user;
+  const list = rows.map((r, i) => ({r, n: i + 1})).filter(({r}) => (!fc || r.courseId === fc) && (!mineOnly || r.uid === user.uid));
+  const when = r => r.state === 'running' ? '<b>Running</b>' : r.state === 'called' ? '<b>At the line</b>' : `${fmtClock(r.start)}<small>${r.start - t < 60e3 ? 'next' : `in ${Math.round((r.start - t) / 60e3)} min`}</small>`;
+  const flag = (r) => [!r.present && r.state === 'waiting' ? '<span class="pill">not checked in</span>' : '',
+    staff && r.flags.includes('tight') ? '<span class="pill w" title="Less time than the setting between this driver’s runs">close to their other run</span>' : '',
+    staff && r.flags.includes('swap-in') ? '<span class="pill" title="The usual judge is family or busy, so someone sits in for this run">swap for this run</span>' : '',
+    staff && r.flags.includes('no-judge') ? '<span class="pill w">no judge available</span>' : '',
+    staff && r.flags.includes('judge-changed') ? '<span class="pill w" title="The judge you picked can’t do this run now">picked judge changed</span>' : ''].join('');
+  const jcell = r => {
+    if (!staff) return '';
+    if (r.state !== 'waiting') return `<div class="sj">${(r.judges || []).map(u => u ? esc(judgeLabel(u)) : '<span class="muted">none</span>').join('<br>')}</div>`;
+    const run = runOf(r.id), pins = run.judgesPinned ? (run.judges || []) : [], who = personName(r.uid);
+    return `<div class="sj">${Array.from({length: slots}, (_, s) => { const auto = r.judges?.[s];
+      return `<span class="sjslot" data-r="${r.id}" data-s="${s}">${slots > 1 ? `<small>${s ? '2nd' : 'Lead'}</small>` : ''}<select data-a="sjudge" data-r="${r.id}" data-s="${s}" aria-label="Judge for ${esc(r.display)}">
+        <option value="">${pins[s] ? 'Auto' : 'Auto: ' + esc(auto ? judgeLabel(auto) : 'none')}</option>
+        ${duty.map(u => { const fam = u === r.uid || sameFamily(personName(u), who); return `<option value="${u}" ${pins[s] === u ? 'selected' : ''} ${fam ? 'disabled' : ''}>${esc(shortName(personName(u)))}${fam ? ' (family)' : ` · ${loads[u] || 0}`}</option>`; }).join('')}
+      </select>${r.swap?.[s] ? '<span class="pill" title="Not the judge in this seat right now; they’ll be asked to swap in">swap in</span>' : ''}</span>`; }).join('')}</div>`;
+  };
+  const body = list.map(({r, n}) => `<div class="srow ${user && r.uid === user.uid ? 'mine' : ''} st-${r.state}" data-r="${r.id}" data-st="${r.state}">
+    ${staff ? (r.state === 'waiting' ? `<span class="sh" data-drag="${r.id}" title="Drag to move" aria-hidden="true">⠇</span>` : '<span></span>') : ''}
+    <span class="sn">${n}</span><span class="stime">${when(r)}</span>
+    <span class="sname"><b>${esc(r.display)}</b><small>${esc(cls(r.classId))} · ${esc(course(r.courseId))}</small>${flag(r)}</span>
+    ${jcell(r)}
+    ${staff ? (r.state === 'waiting' ? `<span class="smv"><button class="btn sm" data-a="smove" data-r="${r.id}" data-d="-1" aria-label="Move up">▲</button><button class="btn sm" data-a="smove" data-r="${r.id}" data-d="1" aria-label="Move down">▼</button></span>` : '<span></span>') : ''}
+  </div>`).join('');
+  const filters = `<div class="row schedf"><span class="sub">Course</span><button class="chip ${fc ? '' : 'on'}" data-a="schedc" data-v="">All</button>${(c.courses || []).map(co => `<button class="chip ${fc === co.id ? 'on' : ''}" data-a="schedc" data-v="${co.id}">${esc(co.name)}</button>`).join('')}
+    ${!staff && user && rows.some(r => r.uid === user.uid) ? `<button class="chip ${ST.schedMine ? 'on' : ''}" data-a="schedmine">Only my runs</button>` : ''}</div>`;
+  return filters + `<div class="sched ${staff ? 'staff' : ''} slots${slots}">${body || '<div class="muted" style="padding:12px">No runs scheduled yet.</div>'}</div>`;
+}
+function dutyPalette() {
+  const duty = onDutyJudges(), off = (ST.unlocked || []).filter(j => j.off), loads = PLAN?.loads || {};
+  return `<div class="card"><b>Judges on duty</b> <span class="sub">· runs scored or scheduled. Drag a judge onto a run, or pick from its list.</span>
+   <div class="row jpal">${duty.map(u => `<span class="jchip" draggable="true" data-u="${u}">${esc(shortName(personName(u)))} <b>${loads[u] || 0}</b><button class="rm" data-a="joff" data-u="${u}" title="Off duty">✕</button></span>`).join('') || '<span class="muted">No judges yet. Judges unlock the Judge tab with the PIN.</span>'}</div>
+   ${off.length ? `<div class="row"><span class="sub">Off duty:</span>${off.map(j => `<button class="chip" data-a="jon" data-u="${j.id}">+ ${esc(shortName(j.name || j.email || 'Judge'))}</button>`).join('')}</div>` : ''}</div>`;
+}
+function scheduleTab() {
+  const rows = schedRows(), mine = user ? rows.filter(r => r.uid === user.uid) : [];
+  $('#tabbody').innerHTML = (mine.length ? pushCard() : '') + `<p class="sub">Times are estimates and update as the day goes on. Order can change (walk-ins, breaks, schedule fixes).</p>` + schedHTML(rows, false);
+  if (mine.length) pushState();
+}
+// Move a run in its course's line and save the new order. Its judges come along with it when they can.
+async function reorderCourse(list, movedId) {
+  const runs = list.map(x => ST.runs.find(r => r.id === x.id)).filter(Boolean), seqs = runs.map(r => Number(r.seq) || 0).sort((a, b) => a - b);
+  for (let i = 1; i < seqs.length; i++) if (seqs[i] <= seqs[i - 1]) seqs[i] = seqs[i - 1] + 1;
+  const row = schedRows().find(x => x.id === movedId), moved = ST.runs.find(r => r.id === movedId);
+  await Promise.all(runs.map((r, i) => {
+    const d = r.seq !== seqs[i] ? {seq: seqs[i]} : {};
+    if (r.id === movedId) { d.pinOrder = true; if (!moved.judgesPinned && row?.judges?.some(Boolean)) { d.judges = row.judges; d.judgesPinned = true; } }
+    return Object.keys(d).length ? db.set(`contests/${ST.cid}/runs/${r.id}`, d) : null;
+  }));
+  ST.drawn = null; draw(ST.tab);
+}
+function moveRun(id, targetId, after) {
+  const rows = schedRows(), r = rows.find(x => x.id === id), tg = rows.find(x => x.id === targetId); if (!r || !tg || r.id === tg.id) return;
+  const L = rows.filter(x => x.courseId === r.courseId && x.state === 'waiting' && x.id !== id);
+  let i = tg.courseId === r.courseId ? L.findIndex(x => x.id === tg.id) + (after ? 1 : 0) : L.findIndex(x => after ? x.start > tg.start : x.start >= tg.start);
+  if (i < 0) i = L.length; L.splice(i, 0, r);
+  return reorderCourse(L, id);
+}
+function nudgeRun(id, d) {
+  const rows = schedRows(), r = rows.find(x => x.id === id); if (!r) return;
+  const L = rows.filter(x => x.courseId === r.courseId && x.state === 'waiting'), i = L.indexOf(r), j = i + d;
+  if (j < 0 || j >= L.length) return;
+  [L[i], L[j]] = [L[j], L[i]]; return reorderCourse(L, id);
+}
+async function pinJudge(rid, s, uid) {
+  const run = ST.runs.find(x => x.id === rid); if (!run) return;
+  if (uid) { const who = personName(run.uid); if (uid === run.uid || sameFamily(personName(uid), who)) return toast(`${shortName(personName(uid))} can’t judge ${run.display}: same family.`); }
+  const arr = Array.from({length: TWO() ? 2 : 1}, (_, k) => (run.judgesPinned ? (run.judges || [])[k] : null) || null);
+  arr[s] = uid || null;
+  if (uid && arr.filter(x => x === uid).length > 1) arr[1 - s] = null;   // one judge can't hold both seats
+  await db.set(`contests/${ST.cid}/runs/${rid}`, {judges: arr, judgesPinned: arr.some(Boolean)});
+}
+// Drag a run by its handle (works with a finger or a mouse).
+document.addEventListener('pointerdown', e => {
+  const h = e.target.closest?.('[data-drag]'); if (!h || !STAFF()) return;
+  e.preventDefault(); const id = h.dataset.drag, row = h.closest('.srow'); ST.dragging = true; row.classList.add('dragging');
+  let target = null, after = false;
+  const clear = () => document.querySelectorAll('.srow.dropb,.srow.dropa').forEach(x => x.classList.remove('dropb', 'dropa'));
+  const move = ev => {
+    clear(); const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('.srow[data-r]');
+    if (el && el !== row && el.dataset.st === 'waiting') { const b = el.getBoundingClientRect(); after = ev.clientY > b.top + b.height / 2; el.classList.add(after ? 'dropa' : 'dropb'); target = el.dataset.r; } else target = null;
+    if (ev.clientY < 70) scrollBy(0, -14); else if (ev.clientY > innerHeight - 70) scrollBy(0, 14);
+  };
+  const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); clear(); row.classList.remove('dragging'); ST.dragging = false;
+    if (target) moveRun(id, target, after); else draw(ST.tab); };
+  addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+});
+// Drag a judge chip onto a run's judge box (mouse; on phones use the list in the box).
+document.addEventListener('dragstart', e => { const c = e.target.closest?.('.jchip'); if (c) { e.dataTransfer.setData('text/plain', c.dataset.u); e.dataTransfer.effectAllowed = 'copy'; } });
+document.addEventListener('dragover', e => { const s = e.target.closest?.('.sjslot'); if (s) { e.preventDefault(); s.classList.add('over'); } });
+document.addEventListener('dragleave', e => { e.target.closest?.('.sjslot')?.classList.remove('over'); });
+document.addEventListener('drop', e => { const s = e.target.closest?.('.sjslot'); if (!s) return; e.preventDefault(); s.classList.remove('over'); const u = e.dataTransfer.getData('text/plain'); if (u) pinJudge(s.dataset.r, Number(s.dataset.s), u); });
+
+// ---- phone alerts (Web Push) ----
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const pushOK = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+function pushCard() {
+  let inner;
+  if (!user) inner = 'Sign in to get a phone alert when your run moves or you’re up.';
+  else if (!pushOK() && isIOS && !standalone()) inner = '<b>Get alerts on iPhone:</b> tap the Share button, then <b>Add to Home Screen</b>. Open Switchback from your home screen, come back to this tab and tap <b>Turn on phone alerts</b>.';
+  else if (!pushOK()) inner = 'This browser can’t show phone alerts. Keep this page open and it will chime instead.';
+  else if (Notification.permission === 'denied') inner = 'Alerts are blocked for this site. Allow notifications for it in your phone’s settings, then come back here.';
+  else if (ST.pushOn) inner = '✓ Phone alerts are on for this device. <button class="btn sm" data-a="pushoff">Turn off</button>';
+  else inner = 'Get a phone alert when your run order changes, when you’re 2 runs away, and when you’re up. <button class="btn pri sm" data-a="pushon">Turn on phone alerts</button>';
+  return `<div class="card pushcard" id="pushcard">${inner}</div>`;
+}
+async function pushState() {
+  if (!pushOK() || !user) return;
+  try { const reg = await navigator.serviceWorker.getRegistration(); const s = await reg?.pushManager.getSubscription(); const on = !!s && Notification.permission === 'granted';
+    if (on !== !!ST.pushOn) { ST.pushOn = on; const el = $('#pushcard'); if (el) el.outerHTML = pushCard(); } } catch (e) {}
+}
+const b64u = s => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, ch => ch.charCodeAt(0)); };
+const hashOf = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].slice(0, 8).map(x => x.toString(16).padStart(2, '0')).join('');
+async function pushOn() {
+  try {
+    const perm = await Notification.requestPermission();   // first, while the tap still counts as a tap (Safari)
+    if (perm !== 'granted') return toast('Alerts weren’t allowed. You can allow them later in your phone’s settings.');
+    const key = DEMO ? '' : (await (await fetch('/api/push/key')).json()).key;
+    if (!key) return toast('Phone alerts aren’t set up for this site yet. Ask the organizer.');
+    const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64u(key)}), j = sub.toJSON();
+    await db.set(`contests/${ST.cid}/push/${user.uid}`, {subs: {[await hashOf(j.endpoint)]: {endpoint: j.endpoint, keys: j.keys, ts: Date.now()}}}, true);
+    ST.pushOn = true; toast('Phone alerts are on. You’ll get one when your run moves or you’re up.');
+  } catch (e) { toast('Couldn’t turn on alerts: ' + (e.message || e)); }
+  const el = $('#pushcard'); if (el) el.outerHTML = pushCard();
+}
+async function pushOff() {
+  try { const reg = await navigator.serviceWorker.getRegistration(), s = await reg?.pushManager.getSubscription();
+    if (s) { await db.set(`contests/${ST.cid}/push/${user.uid}`, {subs: {[await hashOf(s.endpoint)]: null}}, true); await s.unsubscribe(); } } catch (e) {}
+  ST.pushOn = false; const el = $('#pushcard'); if (el) el.outerHTML = pushCard();
+}
 
 // ---------- live (public) ----------
 function live() {
@@ -542,6 +817,8 @@ function setup() {
   ${t('timePenalty', 'Penalty points for running out of time (when adding penalty points)', 'number')}${t('pointOut', 'Point OUT: stop the run when penalty points reach this (0 = off; awards don\u2019t count)', 'number')}
   <label class="f">DNF score (blank = keep the actual points)</label><input type="text" inputmode="numeric" data-p="dnfScore" data-nn="1" value="${D.dnfScore ?? ''}"><p class="sub">A pointed-out run, or a timed-out run scored as a DNF, gets this plus any awards (gate progress) already earned.</p>
   <label class="f">How scoring works (shown on the Info page)</label><textarea data-p="scoringSummary" rows="5">${esc(D.scoringSummary || '')}</textarea>
+  <label class="f">Runs between a driver's own runs</label><input type="number" min="0" max="10" style="width:80px" data-p="minGap" data-n="1" value="${D.minGap ?? 2}"><p class="sub">The schedule keeps at least this many runs' worth of time between one driver's runs, across all courses.</p>
+  <label class="f">Rotate judges every</label><div class="row"><input type="number" min="0" max="50" style="width:80px" data-p="judgeBlock" data-n="1" value="${D.judgeBlock ?? 4}"><span class="sub">runs of difference (0 = never rotate). A standby judge takes over a seat when the seated judge has scored this many more runs.</span></div>
   <label class="f">Judges per run</label><select data-p="judgesPerRun"><option value="1" ${Number(D.judgesPerRun) === 2 ? '' : 'selected'}>1 judge</option><option value="2" ${Number(D.judgesPerRun) === 2 ? 'selected' : ''}>2 judges (both must agree before a score is final)</option></select>
   <label class="f">Judge PIN (judges enter this once to unlock scoring; use 6 digits)</label><div class="row"><input type="text" inputmode="numeric" class="grow" data-p="_pin" value="${esc(D._pin || '')}"><button class="btn sm" data-a="genpin">Generate</button></div></div>
   <div class="card"><h3>Rules, run settings, videos</h3><label class="f">General rules (everyone sees these)</label><textarea data-p="generalRules">${esc(D.generalRules)}</textarea>
@@ -689,7 +966,7 @@ function seatBar(co) {
   const s = seatDoc(co), m = mySeat(co), nm = x => x?.uid ? esc(x.name) + (x.uid === user.uid ? ' (you)' : '') : '<span class="muted">open</span>';
   const br = myBreak();
   return `<div class="seatbar">${TWO() ? `<span><b>Lead:</b> ${nm(s.lead)}</span><span><b>Second:</b> ${nm(s.second)}</span>` : `<span><b>Judge:</b> ${nm(s.lead)}</span>`}
-  ${m ? (br ? '' : '<button class="btn sm" data-a="brkreq">Request a break</button>') + '<button class="btn sm" data-a="unseat">Leave seat</button>' : ''}</div>`;
+  ${m ? (br ? '' : '<button class="btn sm" data-a="brkreq">Request a break</button>') + '<button class="btn sm" data-a="unseat">Leave seat</button>' : ST.judgeDoc ? (ST.judgeDoc.off ? '<span class="pill w">Off duty</span><button class="btn sm" data-a="duty" data-v="on">Back on duty</button>' : '<button class="btn sm" data-a="duty" data-v="off">Go off duty</button>') : ''}</div>`;
 }
 function seatPicker(co, head) {
   if (!TWO()) { const s = seatDoc(co);
@@ -1140,6 +1417,7 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.closest('#rf')) { if (t.name === 'young' || t.dataset.cls) { if (t.name === 'young') reg.young = Number(t.value); register(); } }
   if (t.dataset.a === 'jto') { J.timedOut = t.checked; if (TWO()) cardSave(curRun(), {}, true); judge(); }
+  if (t.dataset.a === 'sjudge') { pinJudge(t.dataset.r, Number(t.dataset.s), t.value); t.blur(); return; }
   if (t.dataset.a === 'addj') { if (t.value) judgeEdit(0, j => (j[t.dataset.c] = [...(j[t.dataset.c] || []), t.value])); }
   if (t.dataset.a === 'ck') { const en = entryById(t.dataset.id), s = slotById(en, t.dataset.s), f = t.dataset.f, v = t.checked; patchRun(en, s, {[f]: v}); checkTick();
     if (f === 'paid') toast(`${v ? 'Paid' : 'Unpaid'}: ${en.name}, ${s.k.name} ($${s.fee}).`, () => patchRun(en, s, {paid: !v}), 5000); }
@@ -1233,6 +1511,15 @@ document.addEventListener('click', async e => {
   else if (a === 'savescore') saveScore();
   else if (a === 'delscore') { const id = ST.editing.runId, snap = snapDocs([`contests/${ST.cid}/scores/${id}`, `contests/${ST.cid}/runs/${id}`]); await db.del(`contests/${ST.cid}/scores/${id}`); await db.set(`contests/${ST.cid}/runs/${id}`, {state: 'waiting', seq: Date.now(), startedAt: null}); ST.editing = null; scoresTab(); toast('Score deleted and the run put back in the queue.', () => restoreDocs(snap), 10000); }
 
+  else if (a === 'rcview') { ST.rcView = t.dataset.v; try { localStorage.setItem('sb_rcview', t.dataset.v); } catch (e) {} draw('run'); }
+  else if (a === 'schedc') { ST.schedCourse = t.dataset.v; draw(ST.tab); }
+  else if (a === 'schedmine') { ST.schedMine = !ST.schedMine; draw(ST.tab); }
+  else if (a === 'smove') nudgeRun(t.dataset.r, Number(t.dataset.d));
+  else if (a === 'joff' || a === 'jon') await db.set(`contests/${ST.cid}/judges/${t.dataset.u}`, {off: a === 'joff'});
+  else if (a === 'duty') { await db.set(`contests/${ST.cid}/judges/${user.uid}`, {off: t.dataset.v === 'off'}); toast(t.dataset.v === 'off' ? 'You\u2019re off duty. The schedule won\u2019t give you runs until you\u2019re back.' : 'You\u2019re back on duty.'); }
+  else if (a === 'swtake') { await takeSeat(t.dataset.c, t.dataset.k, true); jPick = t.dataset.c; ST.drawn = null; swapBanner(); if (ST.tab === 'judge') judge(); else location.hash = `#/c/${ST.cid}/judge`; }
+  else if (a === 'pushon') pushOn();
+  else if (a === 'pushoff') pushOff();
   else if (a === 'relieve') { const co = t.dataset.c, u = t.dataset.u, sd = seatDoc(co); judgeEdit(0, j => (j[co] = (j[co] || []).filter(x => x !== u)));
     for (const k of ['lead', 'second']) if (sd[k]?.uid === u) await db.set(`contests/${ST.cid}/seats/${co}`, {[k]: null}); }
   else if (a === 'swap') judgeEdit(0, j => (j[t.dataset.c] = (j[t.dataset.c] || []).filter(u => u !== t.dataset.u).concat(t.dataset.n)));

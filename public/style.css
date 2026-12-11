@@ -257,3 +257,31 @@ body.nosel{user-select:none;-webkit-user-select:none}
 html,body,button,a,input,select,label,summary,.btn,[data-a]{touch-action:manipulation}
 .judgev button,.judgev .btn{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .net.upd{background:#1f4e8c;color:#fff;display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap}
+/* schedule */
+.seg{display:inline-flex;border:1.5px solid var(--line);border-radius:10px;overflow:hidden;margin:0 0 12px}
+.seg button{border:0;background:var(--card);color:var(--ink);padding:8px 14px;font:600 14px var(--body);cursor:pointer}
+.seg button.on{background:var(--ink);color:var(--card)}
+.swp{background:#1f4e8c}
+.schedf{margin:6px 0 10px;flex-wrap:wrap;gap:6px}
+.chip.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.sched{display:flex;flex-direction:column;gap:4px}
+.srow{display:grid;grid-template-columns:34px 82px 1fr;gap:8px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.sched.staff .srow{grid-template-columns:22px 30px 78px minmax(140px,1fr) minmax(150px,auto) auto}
+.srow .sn{font-weight:700;opacity:.6;text-align:right}
+.srow .stime{font-size:14px;line-height:1.2}.srow .stime small,.srow .sname small{display:block;opacity:.65;font-size:12px}
+.srow .sname .pill{margin:3px 4px 0 0;font-size:11px}
+.srow.mine{border:2px solid var(--acc,#44d62c);box-shadow:0 0 0 2px color-mix(in srgb,var(--acc,#44d62c) 25%,transparent)}
+.srow.st-running,.srow.st-called{background:color-mix(in srgb,var(--acc,#44d62c) 14%,var(--card))}
+.srow .sh{cursor:grab;font-size:20px;line-height:1;opacity:.55;touch-action:none;user-select:none;text-align:center;padding:6px 0}
+.srow.dragging{opacity:.45}.srow.dropb{box-shadow:0 -3px 0 var(--acc,#44d62c)}.srow.dropa{box-shadow:0 3px 0 var(--acc,#44d62c)}
+.sj{display:flex;flex-direction:column;gap:4px}.sjslot{display:flex;align-items:center;gap:4px;border-radius:8px;padding:2px}
+.sjslot small{width:30px;opacity:.6;font-size:11px}.sjslot select{max-width:170px;padding:5px 6px;font-size:13px}
+.sjslot.over{outline:2px dashed var(--acc,#44d62c)}
+.smv{display:flex;gap:4px}.smv .btn{padding:4px 8px}
+.jpal{flex-wrap:wrap;gap:6px;margin-top:6px}
+.jchip{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--line);border-radius:999px;padding:4px 6px 4px 10px;background:var(--card);cursor:grab;font-size:14px}
+.jchip b{font-size:12px;opacity:.7}
+@media (max-width:700px){
+  .sched.staff .srow{grid-template-columns:22px 26px 1fr auto;grid-template-areas:"h n t m" "h n s s" "h n j j"}
+  .sched.staff .srow>.sh{grid-area:h}.sched.staff .srow>.sn{grid-area:n}.sched.staff .srow>.stime{grid-area:t}.sched.staff .srow>.sname{grid-area:s}.sched.staff .srow>.sj{grid-area:j}.sched.staff .srow>.smv{grid-area:m}
+}

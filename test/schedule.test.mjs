@@ -1,0 +1,70 @@
+import {planSchedule, lastNames, sameFamily, cycleTimes, orderChanged} from '../public/lib/schedule.js';
+import assert from 'node:assert/strict';
+
+const M = 60e3, now = 1_000_000_000;
+const courses = [{id: 'c1'}, {id: 'c2'}];
+const R = (id, uid, courseId, seq, o = {}) => ({id, uid, courseId, classId: 'k' + courseId, state: 'waiting', present: true, seq, display: uid, ...o});
+const names = {A: 'Amy Smith', B: 'Bo Jones', C: 'Cy Smith', D: 'Di Brown', E: 'Ed Green', J1: 'Jan Smith', J2: 'Kim Lee', J3: 'Lou Park', J4: 'Max Ortiz'};
+const nameOf = u => names[u] || '';
+const cycle = {c1: 6 * M, c2: 6 * M};
+
+// Last names
+assert.deepEqual([...lastNames('Mary Ann Smith-Jones')], ['smith', 'jones']);
+assert.deepEqual([...lastNames('Bob Smith Jr.')], ['smith']);
+assert.equal(lastNames('Alton').size, 0);
+assert.ok(sameFamily('Amy Smith', 'Jo Smith-Lee'));
+assert.ok(!sameFamily('Amy Smith', 'Alton'));
+
+// 1. A driver in two classes is not run back to back; others go between.
+let p = planSchedule({now, courses: [{id: 'c1'}], cycle, runs: [R('a1', 'A', 'c1', 1), R('a2', 'A', 'c1', 2), R('b1', 'B', 'c1', 3), R('d1', 'D', 'c1', 4)], minGap: 2});
+assert.deepEqual(p.rows.map(r => r.id), ['a1', 'b1', 'd1', 'a2']);
+// ...and across courses: A on c1 then c2 at the same time is impossible.
+p = planSchedule({now, courses, cycle, runs: [R('a1', 'A', 'c1', 1), R('a2', 'A', 'c2', 2), R('b2', 'B', 'c2', 3), R('d2', 'D', 'c2', 4), R('e2', 'E', 'c2', 5)], minGap: 2});
+const a1 = p.rows.find(r => r.id === 'a1'), a2 = p.rows.find(r => r.id === 'a2');
+assert.ok(a2.start - a1.end >= 2 * 6 * M - 1000, 'two runs of time between A\'s runs');
+assert.deepEqual(p.rows.filter(r => r.courseId === 'c2').map(r => r.id), ['b2', 'd2', 'e2', 'a2']);
+
+// 2. A run moved by hand is not jumped over; if it breaks the gap it is flagged, not moved.
+p = planSchedule({now, courses: [{id: 'c1'}], cycle, runs: [R('a1', 'A', 'c1', 1), R('a2', 'A', 'c1', 2, {pinOrder: true}), R('b1', 'B', 'c1', 3)], minGap: 2});
+assert.deepEqual(p.rows.map(r => r.id), ['a1', 'a2', 'b1']);
+assert.ok(p.rows[1].flags.includes('tight'));
+
+// 3. Judges stay on their course, and a judge never scores a family member: J1 Smith is seated on c1, A Smith runs.
+p = planSchedule({now, courses, cycle, nameOf, runs: [R('b1', 'B', 'c1', 1), R('a1', 'A', 'c1', 2), R('d1', 'D', 'c1', 3)],
+  onDuty: ['J1', 'J2', 'J3'], seats: {c1: ['J1'], c2: ['J2']}, balance: 0});
+const row = id => p.rows.find(r => r.id === id);
+assert.deepEqual(row('b1').judges, ['J1']);
+assert.deepEqual(row('a1').judges, ['J3']); assert.deepEqual(row('a1').swap, [true]); assert.ok(row('a1').flags.includes('swap-in'));
+assert.deepEqual(row('d1').judges, ['J1'], 'J1 goes back to their seat after the swap');
+
+// 4. Two-judge mode: two different judges, neither family.
+p = planSchedule({now, courses: [{id: 'c1'}], cycle, nameOf, slots: 2, runs: [R('c1r', 'C', 'c1', 1)], onDuty: ['J1', 'J2', 'J3'], seats: {c1: ['J1', 'J2']}});
+assert.deepEqual(p.rows[0].judges, ['J3', 'J2']);
+
+// 5. Even load: a standby judge rotates in once the seated judge has done `balance` more runs, then stays on that course.
+const many = Array.from({length: 10}, (_, i) => R('r' + i, 'D' + i, 'c1', i));
+p = planSchedule({now, courses: [{id: 'c1'}], cycle, nameOf, runs: many, onDuty: ['J2', 'J3'], seats: {c1: ['J2']}, balance: 3});
+const per = {}; p.rows.forEach(r => per[r.judges[0]] = (per[r.judges[0]] || 0) + 1);
+assert.ok(Math.abs(per.J2 - per.J3) <= 3, JSON.stringify(per));
+const switches = p.rows.filter((r, i) => i && r.judges[0] !== p.rows[i - 1].judges[0]).length;
+assert.ok(switches <= 4, 'judges work blocks, not every other run');
+
+// 6. Hand-picked judges stay with the run when it moves, unless they can't (signed out).
+p = planSchedule({now, courses: [{id: 'c1'}], cycle, nameOf, runs: [R('b1', 'B', 'c1', 1, {judges: ['J3'], judgesPinned: true}), R('d1', 'D', 'c1', 2)], onDuty: ['J2', 'J3'], seats: {c1: ['J2']}, balance: 0});
+assert.deepEqual(p.rows[0].judges, ['J3']);
+p = planSchedule({now, courses: [{id: 'c1'}], cycle, nameOf, runs: [R('b1', 'B', 'c1', 1, {judges: ['J4'], judgesPinned: true})], onDuty: ['J2'], seats: {c1: ['J2']}});
+assert.deepEqual(p.rows[0].judges, ['J2']); assert.ok(p.rows[0].flags.includes('judge-changed'));
+
+// 7. A judge who is also driving is not scheduled to judge while they're at the line.
+names.J2 = 'Kim Lee';
+p = planSchedule({now, courses, cycle, nameOf, runs: [R('x1', 'J2', 'c2', 1), R('b1', 'B', 'c1', 2)], onDuty: ['J2', 'J3'], seats: {c1: ['J2']}, balance: 0});
+assert.deepEqual(p.rows.find(r => r.id === 'b1').judges, ['J3']);
+
+// 8. Cycle times from history, and order-change detection.
+const hist = [0, 7, 13, 20].map((m, i) => ({courseId: 'c1', state: 'done', calledAt: now + m * M, id: 'h' + i}));
+assert.equal(cycleTimes(hist, [{id: 'c1'}]).c1, 7 * M);
+const o1 = [{id: 'a', courseId: 'c1'}, {id: 'b', courseId: 'c1'}, {id: 'c', courseId: 'c1'}];
+assert.ok(!orderChanged(o1, o1.slice(1), 'c'), 'someone ahead finishing is not a change');
+assert.ok(orderChanged(o1, [o1[0], {id: 'w', courseId: 'c1'}, o1[1], o1[2]], 'c'), 'a walk-in put ahead is a change');
+assert.ok(orderChanged(o1, [o1[2], o1[0], o1[1]], 'c'), 'moved up is a change');
+console.log('schedule ok');

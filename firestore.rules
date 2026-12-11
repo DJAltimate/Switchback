@@ -114,6 +114,13 @@ service cloud.firestore {
         allow create: if signedIn() && request.auth.uid == uid
           && request.resource.data.pin == get(/databases/$(database)/documents/contests/$(cid)/private/judging).data.pin;
         allow update, delete: if isStaff(cid);
+        // A judge can mark themselves off or back on duty (the schedule then skips or uses them).
+        allow update: if signedIn() && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['off']) && request.resource.data.off is bool;
+      }
+      // Phone alert addresses for one person's devices. Only organizers (who send the alerts) and the person can read them.
+      match /push/{uid} {
+        allow read: if isStaff(cid) || (signedIn() && request.auth.uid == uid);
+        allow write: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['subs']) && request.resource.data.subs is map && request.resource.data.subs.size() <= 10;
       }
       // Two-judge scoring: which judge holds the lead and second seat on each course.
       match /seats/{course} {
