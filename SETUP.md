@@ -298,3 +298,16 @@ already registered and anyone who unticked "Tell me when registration opens" in 
 few runs (progress in `contests/{id}/private/announce`), and moderators get a summary email when it's done. Moving the opening
 time later announces again. Openings more than 3 days old are not announced. Needs GOOGLE_SA_KEY. Email needs Resend,
 and phone alerts need the VAPID keys.
+
+## Home button and duplicating an event
+
+- **Home** (top bar, every page) goes to the events list, the same as tapping the Switchback logo.
+- **Setup → Duplicate event…** (admins and the competition's moderators) makes a new event from this one's *saved* setup.
+  The dialog asks for the new name, contest days (time zone carried over), registration (**Open right away**, the default,
+  meaning as soon as the event is published; or **Open on a date** with an optional early close), the About text (pre-filled
+  to check over), and whether to publish now (default: no).
+  - Copied: location, banner, theme and accent, competition, sound set, classes and limits, courses (including Crawlagon maps),
+    scoring, time limit and penalties, registration form, rules text, playlist.
+  - Moved: other dates (setup night and similar) shift by the same number of days as the start date.
+  - Not copied: entries, waitlists, runs, scores, check-ins, judge seats, schedule, and the registration announcement record.
+  - The new event records `copiedFrom`, and opens in Setup when it's created.

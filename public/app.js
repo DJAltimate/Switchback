@@ -46,7 +46,7 @@ async function main() {
   addEventListener('hashchange', route);
 }
 function who() {
-  const snd = '<button class="btn sm" data-a="sndpanel">♪ Sound</button> ';
+  const snd = '<a class="btn sm home" href="#/">\u2302 Home</a> <button class="btn sm" data-a="sndpanel">♪ Sound</button> ';
   $('#who').innerHTML = snd + (user ? `<span class="muted">${esc(user.email)}${user.admin ? ' · admin' : myComps().length ? ' · moderator' : ''}</span> ${user.admin ? '<a class="btn sm" href="#/admin">Admin <b id="appn" class="bugn" hidden></b></a> <a class="btn sm" href="#/bugs">Bugs <b id="bugn" class="bugn" hidden></b></a> ' : ''}<a class="btn sm" href="#/me">My garage</a> <button class="btn sm" data-a="out">Sign out</button>` : `<a class="btn sm" href="#/signin">Sign in</a>`);
 }
 let lastHash = '';
@@ -1146,10 +1146,64 @@ function regNowHTML(d) {
   if (d.regMode === 'auto' && s.from && s.until && s.from >= s.until) warn.push('The opening time is after registration closes, so it will never open.');
   return `<div class="${s.open ? 'good' : 'note'}"><b>Right now:</b> ${esc(regLine(s))}${s.why === 'before' && s.until ? `, until ${esc(fmtWhen(closeShown(s.until, s.tz), s.tz))}` : ''}.</div>${warn.map(w => `<div class="note">${esc(w)}</div>`).join('')}`;
 }
+// ---------- duplicate an event ----------
+// Copies the saved setup of this event to a new one. Not copied: entries, runs, scores, check-ins and other event-day
+// data (they live in sub-collections), the announcement record, and publishing (asked in the dialog).
+const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'regOpenAt', 'regCloseAt', 'start', 'end', 'dates', 'about', 'name'];
+const dayDiff = (a, b) => Math.round((Date.UTC(...b.split('-').map((x, i) => i === 1 ? x - 1 : +x)) - Date.UTC(...a.split('-').map((x, i) => i === 1 ? x - 1 : +x))) / 864e5);
+const addDays = (d, n) => { const [y, m, dd] = d.split('-').map(Number); return new Date(Date.UTC(y, m - 1, dd + n)).toISOString().slice(0, 10); };
+function dupDialog() {
+  const c = ST.c; if (!c) return; const old = eventDays(c);
+  const ov = document.createElement('div'); ov.className = 'modal'; ov.id = 'dupm';
+  ov.innerHTML = `<div class="modalbox" role="dialog" aria-label="Duplicate event"><h2 style="margin-top:0">Duplicate event</h2>
+  <p class="sub">Makes a new event with this one’s saved setup: classes and limits, courses, scoring, registration form, theme, competition and sounds. Entries, runs and scores are not copied.</p>
+  <label class="f">Name of the new event</label><input type="text" id="dp_name" value="${esc(c.name || '')}">
+  <h4 style="margin:14px 0 4px">Contest days</h4>
+  <div class="row wrap"><label class="f2">Start<input type="date" id="dp_start"></label><label class="f2">End<input type="date" id="dp_end"></label>
+  <label class="f2">Time zone<select id="dp_tz">${TZS.map(([k, v]) => `<option value="${k}" ${tzOf(c) === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+  <p class="sub">Leave End blank for a one-day event.</p>
+  ${(c.dates || []).filter(d => d.date).length ? `<p class="sub" id="dp_other">Other dates (${(c.dates || []).filter(d => d.date).map(d => esc(d.label || 'date')).join(', ')}) move by the same number of days as the start.</p>` : ''}
+  <h4 style="margin:14px 0 4px">Registration</h4>
+  <div class="radio"><label><input type="radio" name="dp_reg" value="now" checked> Open right away (as soon as the event is published)</label><label><input type="radio" name="dp_reg" value="at"> Open on a date</label></div>
+  <div id="dp_at" class="regat off"><label class="f">Opens</label><div class="row"><input type="date" id="dp_od"><input type="time" id="dp_ot" value="19:00"></div>
+    <label class="f">Closes early <span class="muted">(optional)</span></label><div class="row"><input type="date" id="dp_cd"><input type="time" id="dp_ct"></div></div>
+  <p class="sub">Either way, registration closes by itself when the last contest day ends.</p>
+  <label class="f">About this event <span class="muted">(check it over: dates, prices, anything that changed)</span></label><textarea id="dp_about" rows="7">${esc(c.about || '')}</textarea>
+  <div class="radio"><label><input type="checkbox" id="dp_pub"> Publish the new event now (visible to the public)</label></div>
+  <div id="dp_msg"></div>
+  <div class="row" style="margin-top:12px"><button class="btn pri" data-a="dupgo">Create the new event</button><button class="btn" data-a="dupx">Cancel</button></div></div>`;
+  document.body.appendChild(ov);
+  ov.addEventListener('change', e => { if (e.target.name === 'dp_reg') $('#dp_at').classList.toggle('off', e.target.value !== 'at');
+    if (e.target.id === 'dp_start') { const en = $('#dp_end'); en.min = e.target.value; if (en.value && en.value < e.target.value) en.value = ''; } });
+  setTimeout(() => $('#dp_start')?.focus(), 50);
+}
+async function dupCreate() {
+  const c = ST.c, msg = $('#dp_msg'), bad = t => { msg.innerHTML = `<div class="note">${esc(t)}</div>`; };
+  const name = $('#dp_name').value.trim(), start = $('#dp_start').value, end = $('#dp_end').value || start, tz = $('#dp_tz').value;
+  if (!name) return bad('Give the new event a name.');
+  if (!start) return bad('Pick the first contest day.');
+  if (end < start) return bad('The end date is before the start date.');
+  const at = document.querySelector('input[name=dp_reg]:checked')?.value === 'at';
+  const regOpenAt = at ? {date: $('#dp_od').value, time: $('#dp_ot').value} : {date: '', time: ''}, regCloseAt = at ? {date: $('#dp_cd').value, time: $('#dp_ct').value} : {date: '', time: ''};
+  if (at && !regOpenAt.date) return bad('Pick the date registration opens, or choose "Open right away".');
+  const old = eventDays(c).start, shift = old ? dayDiff(old, start) : 0;
+  const dates = old ? (c.dates || []).filter(d => d.date).map(d => ({...d, date: addDays(d.date, shift)})) : [];
+  const keep = Object.fromEntries(Object.entries(c).filter(([k]) => !DUP_SKIP.includes(k)));
+  const doc = {...keep, name, about: $('#dp_about').value, start, end, tz, dates, published: $('#dp_pub').checked, regMode: 'auto', regOpenAt, regCloseAt, regAnnounced: 0, createdBy: user.uid, copiedFrom: ST.cid};
+  Object.assign(doc, regFields(doc), {regOpen: true});
+  const w = regState(doc, now());
+  if (w.until && w.until <= now()) return bad('Those contest days are already over.');
+  if (at && w.from && w.until && w.from >= w.until) return bad('Registration would open after it closes. Check the dates.');
+  const id = slug(name).slice(0, 24) + '-' + uid8();
+  $('[data-a=dupgo]').disabled = true; msg.innerHTML = '<p class="muted">Creating…</p>';
+  try { await db.set('contests/' + id, doc, false); }
+  catch (e) { $('[data-a=dupgo]').disabled = false; return bad('Could not create the event: ' + e.message); }
+  $('#dupm')?.remove(); toast(`Created "${name}". Check the setup, then publish when it’s ready.`); location.hash = `#/c/${id}/setup`;
+}
 function setup() {
   if (!D || ST.cid !== D._cid) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.regForm = JSON.parse(JSON.stringify(formOf(D))); D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; D.pointOut = D.pointOut ?? 0; migrateDates(D); db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
   const t = (path, label, type = 'text') => `<label class="f">${label}</label><input type="${type}" data-p="${path}" value="${esc(get(D, path))}">`;
-  $('#tabbody').innerHTML = `<div class="card"><h3>Basics</h3>${t('name', 'Contest name')}${t('location', 'Location')}${t('bannerUrl', 'Banner image link (optional, https://)', 'url')}<label class="f">Theme</label><select data-p="theme">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}" ${(D.theme || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select><label class="f">Accent color <span class="muted">(${D.accent ? 'custom' : 'using the theme\u2019s color'})</span></label><div class="row"><input type="color" data-p="accent" value="${esc(D.accent || (D.theme === 'rumble' ? '#44d62c' : '#c4501b'))}">${D.accent ? '<button class="btn sm" data-a="accreset">Use theme color</button>' : ''}</div>
+  $('#tabbody').innerHTML = `${user?.admin || isModOf(D.compId || '') ? '' : '<!--'}<div class="card dupbar"><div><b>Running this event again?</b><div class="sub">Copy its setup (classes, courses, scoring, registration form, theme, sounds) to a new date.</div></div><button class="btn" data-a="dupe">Duplicate event\u2026</button></div>${user?.admin || isModOf(D.compId || '') ? '' : '-->'}<div class="card"><h3>Basics</h3>${t('name', 'Contest name')}${t('location', 'Location')}${t('bannerUrl', 'Banner image link (optional, https://)', 'url')}<label class="f">Theme</label><select data-p="theme">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}" ${(D.theme || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select><label class="f">Accent color <span class="muted">(${D.accent ? 'custom' : 'using the theme\u2019s color'})</span></label><div class="row"><input type="color" data-p="accent" value="${esc(D.accent || (D.theme === 'rumble' ? '#44d62c' : '#c4501b'))}">${D.accent ? '<button class="btn sm" data-a="accreset">Use theme color</button>' : ''}</div>
   <label class="f">About</label><textarea data-p="about">${esc(D.about)}</textarea>
   <h4 style="margin:16px 0 4px">Contest days</h4>
   <div class="row wrap"><label class="f2">Start<input type="date" data-p="start" value="${esc(D.start || '')}"></label><label class="f2">End<input type="date" data-p="end" value="${esc(D.end || '')}" min="${esc(D.start || '')}"></label>
@@ -2059,6 +2113,9 @@ document.addEventListener('click', async e => {
     if (a === 'genpin') D._pin = String(Math.floor(100000 + Math.random() * 900000));
     setup();
   }
+  else if (a === 'dupe') dupDialog();
+  else if (a === 'dupx') $('#dupm')?.remove();
+  else if (a === 'dupgo') dupCreate();
   else if (a === 'withdraw') {
     const m = ST.mine; if (!m || m.present) return;
     if (!confirm(`Withdraw from ${ST.c.name}? Your spots go to the next people on any waitlist.${regState(ST.c, now()).open ? ' You can register again while registration is open.' : ' Registration is closed, so you can\u2019t re-enter online.'}`)) return;
