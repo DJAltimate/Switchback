@@ -181,3 +181,40 @@ Drivers turn them on from the Schedule tab. They get an alert when their run ord
 ## Stress test
 
 `node test/stress/sim.mjs [seed]` runs a full simulated contest through the app's own schedule, queue, scoring and two-judge logic: 30 contestants (8 also judge, several sharing last names), 8 classes on 3 courses, youth runs, a scratch and a walk-in, breaks, timeouts and judge disagreements. It prints a report and checks the rules (no family judging, no judge driving while judging, no one on two courses, rest between runs, every run scored and ranked). `NJ=12` changes the number of judges and `BAL=2` the rotation setting.
+
+## Score change history and disputes
+
+Every score that is finalized, entered, edited, voided or deleted is recorded permanently (who, when, before, after). Changing or deleting a finished score requires a reason. Open a score on the Scores tab to see its history or log a dispute; open disputes are listed at the top of the Scores tab until someone resolves them (with a note).
+
+## After-event numbers
+
+The Dashboard shows them as the day goes: first call to last finish, average and longest wait in line, judge disagreements, edits and disputes, per course (runs, average drive time, call-to-done, call-to-call, idle time), runs per judge and per hour, and a runs-per-hour chart.
+
+## Home-screen app
+
+Phones get a one-time card on contest pages: Android shows an **Install** button; iPhone shows the Share → Add to Home Screen steps. "Not now" hides it for 14 days.
+
+## Driver profiles and garage (My garage)
+
+Signed-in people get **My garage**: first and last name and a car number that carry over to every registration, a garage of cars (name, make and model, build details, photo), and a history of every event, run and placing (each car's record too). When registering, drivers pick which car runs each class. Car numbers show as "#12" in the schedule, Live, Results and TV.
+
+## Class limits and waitlists
+
+Setup → Classes: **Limit** (drivers; blank = no limit). When a class is full, new entries join its waitlist in order; the registration page shows spots left or the person's place in line. When a spot opens, the first in line who fits is moved in and emailed, and the admin gets a note. Check-in shows each class's waitlist with a **Move in** button. Moving people in automatically needs the service account (next section); without it, use Move in.
+
+## Results wrap-up
+
+Results tab (organizers): **Send me a sample**, then **Email everyone their results** (each driver's runs, placing, and the podiums). TV: **Podium** shows each class's top three in turn. Drivers get **Share** next to their results, which makes a picture for their phone's share sheet.
+
+## Courses from Crawlagon
+
+Setup → Courses: paste a course's Crawlagon share link and tap **Import**. The course map (start, numbered and bonus gate markers as placed, and the driving line) shows on the Info tab and on the judge screen, with a link to open the course in 3D.
+
+## Nightly backups (and the service account)
+
+One-time setup:
+1. **Service account** (also used for waitlists): Google Cloud console → project switchback-f1c93 → IAM & Admin → Service accounts → Create. Name it `switchback-worker`, give it the role **Cloud Datastore User**, then Keys → Add key → JSON. In Cloudflare → switchback → Settings → Variables and Secrets, add a **Secret** named `GOOGLE_SA_KEY` and paste the whole file's contents. Delete the downloaded file afterwards.
+2. **R2 bucket:** Cloudflare → R2 → Create bucket named `switchback-backups`.
+3. In `wrangler.jsonc`, remove the `//` in front of the `"r2_buckets"` line and push (or ask Claude to).
+
+Backups run every night at 2 AM Central and are kept 30 days. Admin → Bugs → **Backups** lists them, makes one now, and downloads them (a gzipped JSON file with every document, exact Firestore values). If something fails, the admin gets an email.

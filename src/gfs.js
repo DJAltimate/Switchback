@@ -1,0 +1,57 @@
+// Server-side Firestore access with a Google service account (GOOGLE_SA_KEY secret = the whole key .json).
+// Used for jobs no single signed-in person could do: waitlist promotions and nightly backups.
+import {fromFirestore} from './confirm.js';
+const enc = new TextEncoder();
+const b64u = b => btoa(typeof b === 'string' ? b : String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+let tok = {v: '', exp: 0};
+export const hasSA = env => !!env.GOOGLE_SA_KEY;
+export async function gToken(env) {
+  if (tok.v && Date.now() < tok.exp - 120e3) return tok.v;
+  const sa = JSON.parse(env.GOOGLE_SA_KEY), now = Math.floor(Date.now() / 1000);
+  const unsigned = b64u(JSON.stringify({alg: 'RS256', typ: 'JWT'})) + '.' + b64u(JSON.stringify({iss: sa.client_email, scope: 'https://www.googleapis.com/auth/datastore', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600}));
+  const der = Uint8Array.from(atob(sa.private_key.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '')), c => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey('pkcs8', der, {name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256'}, false, ['sign']);
+  const jwt = unsigned + '.' + b64u(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, enc.encode(unsigned)));
+  const r = await fetch('https://oauth2.googleapis.com/token', {method: 'POST', headers: {'content-type': 'application/x-www-form-urlencoded'}, body: 'grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=' + jwt});
+  const j = await r.json(); if (!r.ok) throw new Error('Google sign-in for the service account failed: ' + (j.error_description || j.error || r.status));
+  tok = {v: j.access_token, exp: Date.now() + j.expires_in * 1000}; return tok.v;
+}
+export const base = env => `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
+export function toFS(v) {
+  if (v === null || v === undefined) return {nullValue: null};
+  if (typeof v === 'boolean') return {booleanValue: v};
+  if (typeof v === 'number') return Number.isInteger(v) ? {integerValue: String(v)} : {doubleValue: v};
+  if (typeof v === 'string') return {stringValue: v};
+  if (Array.isArray(v)) return {arrayValue: {values: v.map(toFS)}};
+  return {mapValue: {fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, toFS(x)]))}};
+}
+async function call(env, url, opt = {}) {
+  const r = await fetch(url, {...opt, headers: {authorization: 'Bearer ' + await gToken(env), 'content-type': 'application/json', ...(opt.headers || {})}});
+  if (!r.ok && r.status !== 404) throw new Error(`Firestore ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  return r.status === 404 ? null : r.json();
+}
+export async function getDoc(env, path) { const d = await call(env, `${base(env)}/${path}`); return d ? {id: path.split('/').pop(), _updateTime: d.updateTime, ...fromFirestore(d)} : null; }
+export async function listDocs(env, path) {
+  const out = []; let page = '';
+  do { const d = await call(env, `${base(env)}/${path}?pageSize=300${page ? '&pageToken=' + page : ''}`); (d?.documents || []).forEach(x => out.push({id: x.name.split('/').pop(), _updateTime: x.updateTime, ...fromFirestore(x)})); page = d?.nextPageToken || ''; } while (page);
+  return out;
+}
+// Change some fields; with `updateTime` it only applies if nobody changed the document since it was read.
+export async function patchDoc(env, path, data, {updateTime, remove = []} = {}) {
+  const mask = [...Object.keys(data), ...remove].map(f => 'updateMask.fieldPaths=' + encodeURIComponent(f.split('.').map(p => /^[a-zA-Z_][a-zA-Z_0-9]*$/.test(p) ? p : '`' + p + '`').join('.'))).join('&');
+  const pre = updateTime ? '&currentDocument.updateTime=' + encodeURIComponent(updateTime) : '';
+  return call(env, `${base(env)}/${path}?${mask}${pre}`, {method: 'PATCH', body: JSON.stringify({fields: toFS(data).mapValue.fields})});
+}
+// Every document of one collection name anywhere in the database (one request per 500).
+export async function collectionGroup(env, id, budget) {
+  const out = []; let after = null;
+  for (;;) {
+    if (budget && budget.left-- <= 0) { budget.partial = true; break; }
+    const q = {structuredQuery: {from: [{collectionId: id, allDescendants: true}], orderBy: [{field: {fieldPath: '__name__'}}], limit: 500, ...(after ? {startAt: {values: [{referenceValue: after}], before: false}} : {})}};
+    const rows = await call(env, `${base(env)}:runQuery`, {method: 'POST', body: JSON.stringify(q)});
+    const docs = (rows || []).filter(r => r.document).map(r => r.document);
+    docs.forEach(d => out.push({path: d.name.split('/documents/')[1], updateTime: d.updateTime, fields: d.fields || {}}));   // raw, so a restore is exact
+    if (docs.length < 500) break; after = docs[docs.length - 1].name;
+  }
+  return out;
+}

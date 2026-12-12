@@ -96,6 +96,9 @@ function onClick(e) {
   if (a === 'open') openForm(); else if (a === 'close') closeForm(); else if (a === 'send') send();
   else if (a === 'test') testEmail();
   else if (a === 'pushkeys') pushSetup();
+  else if (a === 'backups') backups();
+  else if (a === 'bknow') backups(true);
+  else if (a === 'bkget') bkGet(t.dataset.name);
   else if (a === 'copy') copyReport(t.dataset.id);
   else if (a === 'del' && confirm('Delete this report?')) G.db().del('bugs/' + t.dataset.id);
 }
@@ -108,6 +111,23 @@ async function testEmail() {
 }
 function onChange(e) { const t = e.target; if (t.dataset?.bugstatus) G.db().set('bugs/' + t.dataset.bugstatus, {status: t.value}); }
 
+// ---- backups: nightly copies of all data in the Cloudflare R2 bucket; list, make one now, download ----
+async function backups(now = false) {
+  const box = document.getElementById('bgtest'); box.hidden = false; box.textContent = now ? 'Backing up (this can take a minute)\u2026' : 'Loading backups\u2026';
+  const tok = await G.db().idToken?.();
+  try {
+    if (now) { const r = await fetch('/api/backups', {method: 'POST', headers: {authorization: 'Bearer ' + tok}}), j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); }
+    const r = await fetch('/api/backups', {headers: {authorization: 'Bearer ' + tok}}), j = await r.json();
+    if (!r.ok) { box.innerHTML = `<b>Backups aren\u2019t set up yet.</b> ${G.esc(j.error || '')}<br>See \u201cNightly backups\u201d in SETUP.md: a Google service account key (secret GOOGLE_SA_KEY) and an R2 bucket named switchback-backups.`; return; }
+    box.innerHTML = `<b>Backups</b> <span class="sub">every night at 2 AM Central, kept 30 days</span> <button class="btn sm" data-bug="bknow">Back up now</button>
+      ${(j.backups || []).map(x => `<div class="row"><span class="grow">${G.esc(x.name)} <span class="sub">${x.count} records \u00b7 ${(x.bytes / 1024).toFixed(0)} KB${x.partial ? ' \u00b7 partial' : ''}</span></span><button class="btn sm" data-bug="bkget" data-name="${G.esc(x.name)}">Download</button></div>`).join('') || '<p class="sub">No backups yet.</p>'}`;
+  } catch (e) { box.textContent = 'Backups: ' + e.message; }
+}
+async function bkGet(name) {
+  const r = await fetch('/api/backups/' + encodeURIComponent(name), {headers: {authorization: 'Bearer ' + await G.db().idToken()}});
+  if (!r.ok) return alert('Download failed (' + r.status + ')');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
 // ---- phone alerts setup: make the key pair in this browser; nothing secret leaves it except to you ----
 async function pushSetup() {
   const box = document.getElementById('bgtest'); box.hidden = false; box.textContent = 'Checking\u2026';
@@ -143,7 +163,7 @@ async function copyReport(id) {
 }
 export function bugsPage(app, unsubs) {
   const user = G.user(); if (!user?.admin) { location.hash = '#/'; return; }
-  app.innerHTML = '<h1>Bug reports</h1><div class="row"><button class="btn sm" data-bug="test">Send test email</button><button class="btn sm" data-bug="pushkeys">Phone alerts setup</button></div><div id="bgtest" class="note" hidden></div><div class="row"><select id="bgf"><option value="open">New and seen</option><option value="new">New only</option><option value="all">All</option></select></div><div id="bglist"><p class="muted">Loading…</p></div>';
+  app.innerHTML = '<h1>Bug reports</h1><div class="row"><button class="btn sm" data-bug="test">Send test email</button><button class="btn sm" data-bug="pushkeys">Phone alerts setup</button><button class="btn sm" data-bug="backups">Backups</button></div><div id="bgtest" class="note" hidden></div><div class="row"><select id="bgf"><option value="open">New and seen</option><option value="new">New only</option><option value="all">All</option></select></div><div id="bglist"><p class="muted">Loading…</p></div>';
   let rows = [];
   const draw = () => {
     const f = $('#bgf').value, v = rows.filter(r => f === 'all' || (f === 'new' ? r.status === 'new' : r.status !== 'fixed')).sort((a, b) => b.ts - a.ts);

@@ -1,0 +1,83 @@
+// Worker jobs with Google, Resend and Crawlagon faked: shapes of requests and results.
+import assert from 'node:assert/strict';
+import worker from '../src/worker.js';
+import {toFS, gToken} from '../src/gfs.js';
+import {fromFirestore} from '../src/confirm.js';
+import {syncContest} from '../src/jobs.js';
+import {decodeShare, summarize, onCrawlagon} from '../src/crawlagon.js';
+import {resultsEmail} from '../src/results.js';
+
+// toFS <-> fromFirestore round trip
+const v = {a: 1, b: 1.5, c: 'x', d: true, e: null, f: [1, 'y'], g: {h: {i: 2}}};
+assert.deepEqual(fromFirestore({fields: toFS(v).mapValue.fields}), v);
+
+// Service-account token: signs an RS256 JWT and trades it for an access token
+const kp = await crypto.subtle.generateKey({name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256'}, true, ['sign', 'verify']);
+const pkcs8 = Buffer.from(await crypto.subtle.exportKey('pkcs8', kp.privateKey)).toString('base64');
+const env = {GOOGLE_SA_KEY: JSON.stringify({client_email: 'sb@p.iam.gserviceaccount.com', private_key: `-----BEGIN PRIVATE KEY-----\n${pkcs8.match(/.{1,64}/g).join('\n')}\n-----END PRIVATE KEY-----\n`}), FIREBASE_PROJECT_ID: 'p', RESEND_API_KEY: 'k', MAIL_FROM: 'a@b.c', ADMIN_EMAIL: 'admin@b.c'};
+const calls = [], db = {};
+const put = (path, obj, ut = '2026-01-01T00:00:00Z') => { db[path] = {name: `projects/p/databases/(default)/documents/${path}`, fields: toFS(obj).mapValue.fields, updateTime: ut}; };
+put('contests/c1', {name: 'Rumble', classes: [{id: 'k1', name: 'SCX24', limit: 2}]});
+put('contests/c1/entries/a', {name: 'Amy Smith', email: 'amy@x', counts: {}, wait: {}});
+put('contests/c1/entries/w1', {name: 'Wes Ortiz', email: 'wes@x', counts: {}, wait: {k1: {n: 1, ts: 1}}});
+put('contests/c1/entries/w2', {name: 'Zoe Kim', email: 'zoe@x', counts: {}, wait: {k1: {n: 2, ts: 2}}});
+globalThis.fetch = async (url, o = {}) => {
+  url = String(url); calls.push({url, o});
+  if (url.includes('oauth2.googleapis.com')) {
+    const jwt = new URLSearchParams(o.body).get('assertion'), [h, p, s] = jwt.split('.');
+    const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', kp.publicKey, Buffer.from(s, 'base64url'), new TextEncoder().encode(h + '.' + p));
+    return new Response(JSON.stringify(ok ? {access_token: 'AT', expires_in: 3600} : {error: 'bad sig'}), {status: ok ? 200 : 400});
+  }
+  if (url.includes('api.resend.com')) return new Response('{}', {status: 200});
+  const m = /documents\/(.+?)(\?|$)/.exec(url), path = m && decodeURIComponent(m[1]);
+  assert.equal(o.headers.authorization, 'Bearer AT');
+  if (o.method === 'PATCH') { const cur = db[path]; if (url.includes('currentDocument.updateTime') && cur && !url.includes(encodeURIComponent(cur.updateTime))) return new Response('{}', {status: 412});
+    const mask = [...url.matchAll(/updateMask.fieldPaths=([^&]+)/g)].map(x => decodeURIComponent(x[1]));
+    const fields = {...(cur?.fields || {})}; mask.forEach(f => { const b = JSON.parse(o.body).fields; if (b[f]) fields[f] = b[f]; else delete fields[f]; });
+    db[path] = {name: 'x/' + path, fields, updateTime: '2026-01-02T00:00:00Z'}; return new Response(JSON.stringify(db[path]), {status: 200}); }
+  if (db[path]) return new Response(JSON.stringify(db[path]), {status: 200});
+  const kids = Object.entries(db).filter(([k]) => k.startsWith(path + '/') && !k.slice(path.length + 1).includes('/')).map(([, d]) => d);
+  return new Response(JSON.stringify(kids.length ? {documents: kids} : {}), {status: kids.length ? 200 : 404});
+};
+assert.equal(await gToken(env), 'AT');
+// Waitlist: limit 2, nobody entered, Wes (1) then Zoe (2) waiting -> Wes moves in; Zoe (2) doesn't fit in the 1 left.
+let r = await syncContest(env, 'c1', 'https://site');
+assert.equal(r.moved, 1);
+assert.deepEqual(fromFirestore(db['contests/c1/entries/w1']), {name: 'Wes Ortiz', email: 'wes@x', counts: {k1: 1}, wait: {}});
+assert.equal(fromFirestore(db['contests/c1/live/classes']).use.k1.used, 1);
+assert.ok(calls.some(c => c.url.includes('resend') && JSON.parse(c.o.body).to[0] === 'wes@x'), 'Wes emailed');
+assert.ok(calls.some(c => c.url.includes('resend') && JSON.parse(c.o.body).to[0] === 'admin@b.c'), 'admin told');
+r = await syncContest(env, 'c1', 'https://site'); assert.equal(r.moved, 0, 'running again moves nobody');
+
+// Crawlagon: a share is z1.<base64url deflate-raw JSON>
+const course = {format: 'crawlagon-course', v: 1, brand: 'mrr', dline: [[0, 0, 5], [10, 20, 5], [30, 40, 5]],
+  pieces: [{id: 't-crawlagon-gate-crawlagon-gate-start-stl', pos: [0, 0]}, {id: 't-crawlagon-gate-crawlagon-gate-number-3-stl', pos: [12, 22]}, {id: 't-crawlagon-gate-crawlagon-gate-bonus-stl', pos: [30, 40]}, {id: 'f-standard-tile-terrain-1', cell: [1, 2]}]};
+const z = 'z1.' + Buffer.from(await new Response(new Blob([JSON.stringify(course)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()).toString('base64url');
+const s = summarize(await decodeShare(z));
+assert.deepEqual(s.counts, {start: 1, 3: 1, bonus: 1}); assert.equal(s.pieces, 4); assert.deepEqual(s.bounds, [0, 0, 30, 40]);
+globalThis.fetch = async u => String(u).includes('crawlagon-sync') ? new Response(JSON.stringify({code: z}), {status: 200}) : new Response('', {status: 404});
+const cr = await (await onCrawlagon({request: new Request('https://x/api/crawlagon?link=' + encodeURIComponent('https://builder.crawlagon3d.com/c/6KFk08yT?sca_ref=1'))})).json();
+assert.equal(cr.code, '6KFk08yT'); assert.equal(cr.gates.length, 3);
+
+// Results email: placing and podium
+const html = resultsEmail({id: 'c1', name: 'Rumble', classes: [{id: 'k1', name: 'SCX24'}]}, {id: 'u1', name: 'Amy Smith'},
+  [{id: 'r1', uid: 'u1', classId: 'k1', display: 'Amy S.', state: 'done'}, {id: 'r2', uid: 'u2', classId: 'k1', display: 'Bo J.', state: 'done'}],
+  [{id: 'r1', classId: 'k1', status: 'final', total: 5, timeMs: 60000, display: 'Amy S.'}, {id: 'r2', classId: 'k1', status: 'final', total: 9, timeMs: 50000, display: 'Bo J.'}], 'https://site');
+assert.ok(html.includes('1st place') && html.includes('<b>1st</b> of 2'));
+assert.equal(typeof worker.scheduled, 'function');
+// Backups: one collection-group query per collection, gzipped JSON into R2, older than 30 days removed
+import('../src/jobs.js').then(async ({backupNow}) => {
+  const store = {'switchback-2020-01-01.json.gz': {uploaded: new Date('2020-01-01')}}, queries = [];
+  globalThis.fetch = async (url, o = {}) => { url = String(url);
+    if (url.includes('oauth2')) return new Response(JSON.stringify({access_token: 'AT', expires_in: 3600}));
+    if (url.endsWith(':runQuery')) { const q = JSON.parse(o.body).structuredQuery; queries.push(q.from[0].collectionId);
+      return new Response(JSON.stringify(q.from[0].collectionId === 'runs' ? [{document: {name: 'projects/p/databases/(default)/documents/contests/c1/runs/r1', fields: {state: {stringValue: 'done'}}, updateTime: 't'}}] : [{readTime: 't'}])); }
+    return new Response('', {status: 404}); };
+  const BACKUPS = {put: async (k, v, m) => { store[k] = {uploaded: new Date(), v, m}; }, list: async () => ({objects: Object.entries(store).map(([key, x]) => ({key, uploaded: x.uploaded}))}), delete: async k => { delete store[k]; }};
+  const r = await backupNow({...env, BACKUPS});
+  assert.equal(r.count, 1); assert.ok(queries.includes('entries') && queries.includes('profiles'));
+  assert.ok(!store['switchback-2020-01-01.json.gz'], 'old backup removed');
+  const saved = JSON.parse(await new Response(new Blob([store[r.name].v]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+  assert.equal(saved.docs[0].path, 'contests/c1/runs/r1'); assert.deepEqual(saved.docs[0].fields, {state: {stringValue: 'done'}});
+  console.log('worker ok');
+});

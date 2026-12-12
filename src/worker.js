@@ -2,6 +2,9 @@ import {onRequestPost} from './confirm.js';
 import {onBugPost} from './bug.js';
 import {onApplyPost, onDecisionPost} from './orgmail.js';
 import {onPushPost, onPushKey, onPushTest} from './push.js';
+import {onRegSync, onBackups, scheduled} from './jobs.js';
+import {onResultsEmail} from './results.js';
+import {onCrawlagon} from './crawlagon.js';
 
 // Static files in ./public are served by Cloudflare. Only /api/* reaches this Worker.
 export default {
@@ -14,7 +17,12 @@ export default {
     if (url.pathname === '/api/push/key' && request.method === 'GET') return onPushKey({request, env});
     if (url.pathname === '/api/push/test' && request.method === 'POST') return onPushTest({request, env});
     if (url.pathname === '/api/push' && request.method === 'POST') return onPushPost({request, env});
+    if (url.pathname === '/api/reg-sync' && request.method === 'POST') return onRegSync({request, env});
+    if (url.pathname.startsWith('/api/backups')) return onBackups({request, env});
+    if (url.pathname === '/api/results-email' && request.method === 'POST') return onResultsEmail({request, env});
+    if (url.pathname === '/api/crawlagon' && request.method === 'GET') return onCrawlagon({request, env});
     if (url.pathname.startsWith('/api/')) return new Response('Not found', {status: 404});
     return env.ASSETS.fetch(request);
-  }
+  },
+  scheduled
 };

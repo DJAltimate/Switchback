@@ -292,3 +292,9 @@ html,body,button,a,input,select,label,summary,.btn,[data-a]{touch-action:manipul
 .hb i{display:block;width:100%;background:var(--acc,#44d62c);border-radius:4px 4px 0 0;min-height:2px}.hb small{opacity:.6;font-size:11px}
 .inst{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:60;display:flex;gap:10px;align-items:center;background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:0 8px 30px rgba(0,0,0,.25);max-width:560px;margin:0 auto}
 .inst[hidden]{display:none}.inst img{width:42px;height:42px;border-radius:10px}.inst .grow{flex:1;font-size:14px}.inst .sub{font-size:13px}
+.cmap{width:100%;max-height:60vh;background:color-mix(in srgb,var(--ink) 4%,transparent);border-radius:10px;margin-top:6px}
+.cmkey{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;margin:4px 0 8px}.cmkey span[style]::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--k);margin-right:4px}
+.cgrow{margin:2px 0 4px}.cgrow input{font-size:13px}
+.tvpodium{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2vh;padding:2vh 4vw}
+.tvpod-h{font:800 calc(var(--u)*7)/1 var(--head,system-ui);text-transform:uppercase;letter-spacing:.02em}
+.tvpodium .podium{width:min(860px,60vw);transform:scale(1.45);transform-origin:top center;margin-bottom:24vh}

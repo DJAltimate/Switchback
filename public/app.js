@@ -9,6 +9,7 @@ import {cardSig, compareCards, canFinalize} from './lib/twojudge.js';
 import {BUILD} from './build.js';
 import {planSchedule, cycleTimes, orderChanged, sameFamily} from './lib/schedule.js';
 import {eventStats} from './lib/stats.js';
+import {classUsage, splitRequest, placeInLine} from './lib/waitlist.js';
 import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile} from './profile.js';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -130,7 +131,7 @@ function staffSubs() {
   unsubs.push(db.watch(`contests/${cid}/audit`, x => { ST.audit = x.sort((p, q) => q.at - p.at); if (ST.tab === 'scores' && !ST.editingLock) draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/disputes`, x => { ST.disputes = x.sort((p, q) => q.at - p.at); if (ST.tab === 'scores') draw(ST.tab); }));
   unsubs.push(db.watch('forms', f => { ST.forms = f.sort((a, b) => a.name.localeCompare(b.name)); }));
-  unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; ST.entries = e; ST.loaded.entries = true; draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; ST.entries = e; ST.loaded.entries = true; publishClassUse(); draw(ST.tab); }));
 }
 // Two-judge data (seats and each judge's scorecard) is only readable by judges and admins, so it is watched once the person is one.
 function judgeWatch(cid) {
@@ -145,6 +146,7 @@ function contestPage(cid, tab) {
   unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/live/classes`, u => { ST.classUse = u?.use || null; if (ST.tab === 'register') document.querySelectorAll('.spots[data-k]').forEach(el => { const k = (ST.c.classes || []).find(x => x.id === el.dataset.k); if (k) el.innerHTML = spotsPill(k); }); }));
   unsubs.push(db.watch(`contests/${cid}/live/schedule`, s => { const prev = ST.sched; ST.sched = s; schedArrived(prev, s); }));
   unsubs.push(db.watch(`contests/${cid}/scores`, r => { ST.scores = r; ST.loaded.scores = true; resultSounds(ST.tab); draw(ST.tab); }));
   if (user) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { ST.judgeDoc = j; if (j) judgeWatch(cid); swapBanner(); draw(ST.tab); }));
@@ -191,10 +193,24 @@ const skPage = () => `<div class="sk sk-hero"><i class="sk-l w40 s"></i><i class
 const NEEDS = {schedule: ['runs'], checkin: ['entries', 'runs'], dash: ['entries', 'runs', 'scores'], live: ['runs', 'scores'], run: ['runs'], judge: ['runs', 'scores'], results: ['runs', 'scores'], scores: ['runs', 'scores']};
 const dateStr = c => (c.dates || []).filter(d => d.date).map(d => `${esc(d.label || '')} ${esc(d.date)}`).join(' · ');
 
+// ---------- course maps (from the Crawlagon builder) ----------
+// Gate markers exactly as placed in the builder (start, numbered, bonus) and the driving line, drawn from above.
+function gateCountText(m) { const c = m.counts || {}, nums = Object.keys(c).filter(k => /^\d+$/.test(k)).sort((a, b) => a - b);
+  return [c.start ? `${c.start} start` : '', nums.length ? `numbered ${nums.map(n => `${n}\u00d7${c[n]}`).join(', ')}` : '', c.bonus ? `${c.bonus} bonus` : ''].filter(Boolean).join(' \u00b7 ') + ' markers'; }
+function courseMapSVG(m) {
+  if (!m?.bounds) return '';
+  const [x0, y0, x1, y1] = m.bounds, pad = 60, w = x1 - x0 + 2 * pad, h = y1 - y0 + 2 * pad, r = Math.max(w, h) / 45;
+  const col = {start: '#1f7a14', number: '#d9480f', bonus: '#1c7ed6', finish: '#111', other: '#888'};
+  return `<svg class="cmap" viewBox="${x0 - pad} ${y0 - pad} ${w} ${h}" role="img" aria-label="Course map with gate markers">
+    ${m.line?.length ? `<polyline points="${m.line.map(p => p.join(',')).join(' ')}" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="${r / 2.5}" stroke-dasharray="${r} ${r / 1.5}" stroke-linecap="round" stroke-linejoin="round"/>` : ''}
+    ${(m.gates || []).map(g => `<g><circle cx="${g.x}" cy="${g.y}" r="${r}" fill="${col[g.kind] || '#888'}"/><text x="${g.x}" y="${g.y}" dy=".35em" text-anchor="middle" font-size="${r * 1.15}" font-weight="700" fill="#fff">${g.kind === 'number' ? esc(g.label) : g.kind === 'start' ? 'S' : g.kind === 'bonus' ? 'B' : g.kind === 'finish' ? 'F' : '?'}</text></g>`).join('')}
+  </svg><div class="cmkey"><span style="--k:#1f7a14">Start</span><span style="--k:#d9480f">Numbered gate</span><span style="--k:#1c7ed6">Bonus</span><span class="sub">dashes: driving line</span></div>`;
+}
 function info() {
   const c = ST.c;
   $('#tabbody').innerHTML = `${myCard()}${c.theme === 'rumble' ? '<div class="mrrlogo"><img src="mrr/logo-full.jpg" alt="Mini Rock Rumble"></div>' : ''}${c.scoringSummary ? `<details class="card"><summary><b>How scoring works</b>${c.ruleset?.name ? ` <span class="sub">\u00b7 ${esc(c.ruleset.name)}${c.ruleset.version ? ' ' + esc(c.ruleset.version) : ''}</span>` : ''}</summary><div class="rules">${esc(c.scoringSummary)}</div>${c.ruleset?.source ? `<p class="sub"><a href="${esc(c.ruleset.source)}" target="_blank" rel="noopener">Official rules</a></p>` : ''}</details>` : ''}<div class="card"><div>${dateStr(c)}</div><div class="sub">${esc(c.location)}</div><p class="rules">${esc(c.about)}</p>
    ${c.regOpen ? `<a class="btn pri" href="#/c/${ST.cid}/register">Register</a>` : '<span class="pill w">Registration closed</span>'}</div>
+   ${(c.courses || []).some(co => co.map) ? `<h2>Courses</h2>${(c.courses || []).filter(co => co.map).map(co => `<details class="card"><summary><b>${esc(co.name)}</b> <span class="sub">${esc(gateCountText(co.map))}</span></summary>${courseMapSVG(co.map)}${co.crawlagon ? `<p><a href="${esc(co.crawlagon)}" target="_blank" rel="noopener">Open in the Crawlagon builder (3D)</a></p>` : ''}</details>`).join('')}` : ''}
    ${c.generalRules ? `<h2>General rules</h2><div class="card rules">${esc(c.generalRules)}</div>` : ''}
    <h2>Classes</h2>${(c.classes || []).map(k => `<details class="card"><summary>${esc(k.name)} <span class="sub">· $${k.feeAdult} (18+) / $${k.feeYoung} (17 &amp; under)</span></summary><div class="rules">${esc(k.rules || 'No class rules posted.')}</div></details>`).join('') || '<p class="muted">Classes coming soon.</p>'}`;
 }
@@ -229,18 +245,33 @@ function register() {
   ${F.judge ? `<label class="f">${esc(F.judgeLabel)}</label>${radio('judge', [['confident', 'Yes, I feel confident judging'], ['learn', "I haven't judged before but I'm willing to learn"], ['no', 'No']])}` : ''}
   ${F.freeAsk && F.freeAskLabel ? `<label class="f"><input type="checkbox" name="freeAsk" ${reg.freeAsk ? 'checked' : ''}> ${esc(F.freeAskLabel)}</label>` : ''}
   <h2>Classes</h2>${ST.cars && !ST.cars.length ? '<p class="sub">Tip: add your cars in <a href="#/me">My garage</a> to pick which car runs each class, and keep your car number between events.</p>' : ''}${F.classIntro ? `<p>${esc(F.classIntro)}</p>` : ''}<p class="sub">${maxD > 1 ? `Choose how many drivers you will enter in each class (0 for none). You can enter up to ${maxD}.` : 'Choose the classes you will enter.'}</p>
-  ${(c.classes || []).map(k => `<label class="f">${esc(k.name)} <span class="sub">$${k.feeAdult} / $${k.feeYoung}</span></label>
+  ${(c.classes || []).map(k => `<label class="f">${esc(k.name)} <span class="sub">$${k.feeAdult} / $${k.feeYoung}</span> <span class="spots" data-k="${k.id}">${spotsPill(k)}</span></label>
     <select data-cls="${k.id}">${Array.from({length: maxD + 1}, (_, n) => `<option ${Number(reg.counts[k.id] || 0) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
     ${Number(reg.counts[k.id] || 0) > 0 && ST.cars?.length ? `<div class="row carpick"><span class="sub">Car</span><select data-car="${k.id}"><option value="">Not picked yet</option>${ST.cars.map(x => `<option value="${x.id}" ${reg.cars?.[k.id] === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
     ${Number(reg.counts[k.id] || 0) > 0 && k.rules ? `<details><summary>Rules for ${esc(k.name)}</summary><div class="rules">${esc(k.rules)}</div></details>` : ''}`).join('')}
   <label class="f"><input type="checkbox" name="ack" ${reg.ack ? 'checked' : ''}> I have read the rules for the classes I chose.</label>
-  <p><button class="btn pri big" type="submit">${mine ? 'Update registration' : 'Submit registration'}</button></p><div id="rmsg"></div></form>`;
+  <p><button class="btn pri big" type="submit">${mine ? 'Update registration' : 'Submit registration'}</button></p><div id="rmsg">${ST.regMsg && ST.regMsg.cid === ST.cid ? ST.regMsg.html : ''}</div></form>`;
 }
 // Only someone 17 or younger needs to confirm the 13-or-older statement; for adults it's switched off.
 const isMinor = () => String(reg.adult || '').startsWith('No');
 function age13Box() {
   const on = isMinor();
   return `<label class="f age13 ${on ? '' : 'off'}" id="age13box"><input type="checkbox" name="age13" ${on ? '' : 'disabled'} ${on && reg.age13 ? 'checked' : ''}> I am 13 or older, OR I am a parent or guardian registering for myself and/or my child 12 or younger.${on ? ' <span class="req">*</span>' : '<span class="sub"> (only needed if you\u2019re 17 or younger)</span>'}</label>`;
+}
+// "3 spots left", "Full: 2 waiting", or your place in the waitlist.
+function othersUsage() {
+  const u = JSON.parse(JSON.stringify(ST.classUse || {})), m = ST.mine;
+  if (m) Object.entries(m.counts || {}).forEach(([k, n]) => { if (u[k]) u[k].used -= n; });
+  if (m) Object.keys(m.wait || {}).forEach(k => { if (u[k]) u[k].line = (u[k].line || []).filter(w => w.id !== m.id); });
+  return u;
+}
+function spotsPill(k) {
+  const lim = Number(k.limit) || 0; if (!lim) return '';
+  const u = ST.classUse?.[k.id], mineWait = ST.mine?.wait?.[k.id];
+  if (mineWait?.n) return `<span class="pill w">waitlist: you\u2019re #${placeInLine(ST.classUse || {}, k.id, ST.mine.id) || '?'}</span>`;
+  if (!u) return `<span class="pill">limit ${lim}</span>`;
+  const left = lim - u.used;
+  return left > 0 && !u.waiting ? `<span class="pill">${left} spot${left > 1 ? 's' : ''} left</span>` : `<span class="pill w">full${u.waiting ? ` \u00b7 ${u.waiting} waiting` : ''}: you can join the waitlist</span>`;
 }
 function radio(name, opts) {
   return '<div class="radio">' + opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<label><input type="radio" name="${name}" value="${esc(v)}" ${reg[name] === v ? 'checked' : ''}> ${esc(l)}</label>`; }).join('') + '</div>';
@@ -258,8 +289,9 @@ async function submitReg(form) {
   if (!total) return bad('Choose at least one class.');
   if (!r.ack) return bad('Please confirm you read the rules.');
   const answers = cleanAnswers(F, r.answers);
+  const split = splitRequest(counts, c.classes || [], othersUsage(), ST.mine?.wait || {}, Date.now(), ST.mine?.counts || {});
   const entry = {uid: user.uid, name: `${r.first.trim()} ${r.last.trim()}`, email: user.email, heard: String(answers.heard || ''), prev: answers.prev === 'Yes',
-    setup: F.setup ? String(r.setup).startsWith('Yes') : false, judge: F.judge ? r.judge : 'no', adult: r.adult.startsWith('Yes'), young: F.askYoung ? Number(r.young) : 0, counts, ack: true,
+    setup: F.setup ? String(r.setup).startsWith('Yes') : false, judge: F.judge ? r.judge : 'no', adult: r.adult.startsWith('Yes'), young: F.askYoung ? Number(r.young) : 0, counts: split.fit, wait: split.wait, ack: true,
     freeAsk: !!(F.freeAsk && r.freeAsk), answers,
     carNumber: String(ST.profile?.carNumber || ''), cars: Object.fromEntries(Object.entries(r.cars || {}).filter(([k, v]) => v && counts[k]).map(([k, v]) => [k, {id: v, name: (ST.cars || []).find(x => x.id === v)?.name || ''}])),
     ts: Date.now(), present: ST.mine ? !!ST.mine.present : false, free: ST.mine ? ST.mine.free || 0 : 0,
@@ -270,7 +302,10 @@ async function submitReg(form) {
     if (!ST.profile?.first || ST.profile.first !== r.first.trim() || ST.profile.last !== r.last.trim()) { saveProfile(user.uid, {first: r.first.trim(), last: r.last.trim()}).catch(() => {}); ST.profile = {...(ST.profile || {}), first: r.first.trim(), last: r.last.trim()}; }
     let emailed = false;
     if (!DEMO) { try { const res = await fetch('/api/confirm', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({contestId: ST.cid, idToken: await db.idToken()})}); emailed = res.ok; } catch (e) {} }
-    msg.innerHTML = `<div class="good"><h3>You're in!</h3>${emailed ? 'A confirmation email with your class rules is on its way.' : DEMO ? '(Demo: an email would be sent here.)' : 'We could not send the confirmation email, but your entry is saved.'}</div>`;
+    if (!DEMO) fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid})}).catch(() => {});
+    const waitK = Object.keys(split.wait).map(k => (c.classes.find(x => x.id === k) || {}).name).filter(Boolean);
+    msg.innerHTML = (ST.regMsg = {cid: ST.cid, html: `<div class="good"><h3>${Object.keys(split.fit).length ? 'You\u2019re in!' : 'You\u2019re on the waitlist'}</h3>${waitK.length ? `<p><b>Waitlist:</b> ${esc(waitK.join(', '))} ${waitK.length > 1 ? 'are' : 'is'} full. You\u2019re in line and will be moved in automatically, with an email, if a spot opens.</p>` : ''}${emailed ? 'A confirmation email with your class rules is on its way.' : DEMO ? '(Demo: an email would be sent here.)' : 'We could not send the confirmation email, but your entry is saved.'}</div>`}).html;
+    { const el = $('#rmsg'); if (el) el.innerHTML = ST.regMsg.html; }   // the form may have been redrawn while saving
   } catch (e) { bad('Could not save: ' + e.message); }
 }
 
@@ -301,9 +336,25 @@ function checkin() {
   if (!$('#ckhead')) $('#tabbody').innerHTML = `<div id="ckhead"><div class="row" id="ckstats"></div>
     <div class="row ckbar"><input type="search" id="q" class="grow" placeholder="Search first or last name…" autocomplete="off" enterkeyhint="search" value="${esc(ST.q || '')}"><button class="btn" data-a="walkin">+ Walk-in</button></div>
     <div class="seg ckf">${[['all', 'All'], ['away', 'Not here yet'], ['owes', 'Owes money'], ['tech', 'Needs tech']].map(([k, l]) => `<button data-a="ckf" data-f="${k}">${l}</button>`).join('')}</div></div><div id="cklist"></div>`;
-  $('#ckstats').innerHTML = `<span class="pill">${here}/${ST.entries.length} here</span><span class="pill">Collected $${coll} of $${owed}</span>`;
+  $('#ckstats').innerHTML = `<span class="pill">${here}/${ST.entries.length} here</span><span class="pill">Collected $${coll} of $${owed}</span>` + waitlistHTML();
   document.querySelectorAll('.ckf button').forEach(x => x.classList.toggle('on', x.dataset.f === f));
   ckList();
+}
+// Waitlists, for organizers: who is waiting for each full class, in order, with a button to move someone in by hand.
+function waitlistHTML() {
+  const use = classUsage(ST.entries, ST.c.classes || []), rows = (ST.c.classes || []).filter(k => use[k.id]?.line.length);
+  if (!rows.length) return '';
+  return `<details class="card wl" ${ST.wlOpen ? 'open' : ''} data-a="wlopen"><summary><b>Waitlists</b> <span class="sub">${rows.map(k => `${esc(k.name)}: ${use[k.id].waiting} waiting`).join(' \u00b7 ')}</span></summary>
+    ${rows.map(k => `<div class="sec">${esc(k.name)} <span class="sub">${use[k.id].used}/${use[k.id].limit || '\u221e'} entered</span></div>${use[k.id].line.map((w, i) => { const e = ST.entries.find(x => x.id === w.id) || {};
+      return `<div class="deck row"><b style="width:26px">${i + 1}</b><div class="grow">${esc(e.name || w.id)} <span class="sub">${w.n} driver${w.n > 1 ? 's' : ''} \u00b7 since ${new Date(w.ts).toLocaleDateString([], {month: 'short', day: 'numeric'})}</span></div><button class="btn sm" data-a="wlin" data-id="${w.id}" data-k="${k.id}">Move in</button></div>`; }).join('')}`).join('')}</details>`;
+}
+document.addEventListener('toggle', e => { if (e.target.matches?.('details.wl')) ST.wlOpen = e.target.open; if (e.target.matches?.('details.cmapj')) ST.cmapOpen = e.target.open; }, true);
+// Organizer screens keep the public spots-left numbers up to date.
+function publishClassUse() {
+  if (!STAFF() || !ST.c || !ST.entries) return;
+  const use = classUsage(ST.entries, ST.c.classes || []); Object.values(use).forEach(u => { u.line = u.line.map(w => ({id: w.id, n: w.n, ts: w.ts})); });
+  if (JSON.stringify(use) === JSON.stringify(ST.classUse)) return;
+  ST.classUse = use; db.set(`contests/${ST.cid}/live/classes`, {use, at: Date.now()}, false).catch(() => {});
 }
 function ckList() {
   const c = ST.c, f = ST.ckf || 'all', words = (ST.q || '').toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -716,7 +767,7 @@ function live() {
     <div class="sub" style="margin-top:8px">On deck</div>${o.onDeck.map(r => `<div class="deck"><b>${esc(dn(r))}</b> <span class="sub">${esc(cls(r.classId))}</span></div>`).join('') || '<div class="muted">—</div>'}</div>`; }).join('')
     + '<h2>Leaderboard</h2>' + boardHTML();
 }
-function results() { $('#tabbody').innerHTML = `<div class="row exrow"><span class="sub grow">Lowest score wins. Ties are broken by the faster time.</span>${ST.scores.some(s => s.status === 'final') ? '<button class="btn sm" data-a="excopy">Copy as text</button><button class="btn sm" data-a="excsv">Download CSV</button>' : ''}</div>` + boardHTML(); }
+function results() { $('#tabbody').innerHTML = resultsExtras() + `<div class="row exrow"><span class="sub grow">Lowest score wins. Ties are broken by the faster time.</span>${ST.scores.some(s => s.status === 'final') ? '<button class="btn sm" data-a="excopy">Copy as text</button><button class="btn sm" data-a="excsv">Download CSV</button>' : ''}</div>` + boardHTML(); }
 // ---------- my runs (signed-in racer) ----------
 const ord = n => { const x = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (x[(v - 20) % 10] || x[v] || x[0]); };
 function myRuns() {
@@ -827,6 +878,38 @@ async function exportText() {
   try { await navigator.clipboard.writeText(txt); toast('Results copied. Paste them into a post.'); }
   catch (e) { const w = document.createElement('textarea'); w.value = txt; document.body.appendChild(w); w.select(); try { document.execCommand('copy'); toast('Results copied.'); } catch (x) { toast('Could not copy. Use Download CSV instead.'); } w.remove(); }
 }
+// Results wrap-up: organizers email everyone their results; drivers get a picture of their result to share.
+function resultsExtras() {
+  const fin = ST.scores.filter(s => s.status === 'final'); if (!fin.length) return '';
+  const staff = STAFF() ? `<div class="card"><b>Wrap-up</b> <span class="sub">${ST.live?.resultsMailedAt ? 'Results emailed ' + new Date(ST.live.resultsMailedAt).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) : 'Email every driver their runs, scores and placing, with the podiums.'}</span>
+    <div class="row"><button class="btn sm" data-a="resmail" data-test="1">Send me a sample</button><button class="btn sm pri" data-a="resmail">Email everyone their results</button></div><div id="resmsg" class="sub" role="status"></div></div>` : '';
+  const mine = user ? ST.runs.filter(r => r.uid === user.uid && fin.some(s => (s.runId || s.id) === r.id)) : [];
+  const drv = mine.length ? `<div class="card"><b>Your results</b>${mine.map(r => { const k = ST.c.classes.find(x => x.id === r.classId) || {}, me = rankClass(fin.filter(s => s.classId === r.classId)).find(s => (s.runId || s.id) === r.id);
+    return `<div class="deck row"><div class="grow">${esc(k.name)} <span class="sub">${esc(dn(r))}</span></div><span>${me ? `<b>${ordn(me.rank)}</b> \u00b7 ${me.total} pts` : ''}</span><button class="btn sm" data-a="shareres" data-r="${r.id}">Share</button></div>`; }).join('')}</div>` : '';
+  return staff + drv;
+}
+const ordn = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
+// A 1080x1350 picture of one result, shared with the phone's share sheet (or downloaded).
+async function shareResult(rid) {
+  const c = ST.c, r = ST.runs.find(x => x.id === rid), fin = ST.scores.filter(s => s.status === 'final'), k = c.classes.find(x => x.id === r?.classId) || {};
+  const me = rankClass(fin.filter(s => s.classId === r.classId)).find(s => (s.runId || s.id) === rid); if (!me) return;
+  const cv = document.createElement('canvas'); cv.width = 1080; cv.height = 1350; const g = cv.getContext('2d'), css = getComputedStyle(document.documentElement);
+  const bg = css.getPropertyValue('--bg').trim() || '#efe6d2', ink = css.getPropertyValue('--ink').trim() || '#1b1612', acc = css.getPropertyValue('--acc').trim() || '#44d62c';
+  g.fillStyle = bg; g.fillRect(0, 0, 1080, 1350); g.fillStyle = acc; g.fillRect(0, 0, 1080, 26); g.fillRect(0, 1324, 1080, 26);
+  const img = src => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
+  const logo = await img(c.theme === 'rumble' ? 'mrr/logo-full.jpg' : 'icon-512.png');
+  if (logo) { const h = 300, w = logo.width * h / logo.height; g.drawImage(logo, (1080 - w) / 2, 80, w, h); }
+  g.fillStyle = ink; g.textAlign = 'center';
+  const fit = (t, size, y, weight = 800) => { let s = size; do { g.font = `${weight} ${s}px system-ui, sans-serif`; s -= 4; } while (g.measureText(t).width > 960 && s > 20); g.fillText(t, 540, y); };
+  fit(c.name, 56, 470); g.globalAlpha = .7; fit(k.name || '', 44, 540, 600); g.globalAlpha = 1;
+  g.fillStyle = acc; g.font = '900 260px system-ui, sans-serif'; g.fillText(ordn(me.rank), 540, 820);
+  g.fillStyle = ink; fit(`of ${rankClass(fin.filter(s => s.classId === r.classId)).length}`, 44, 880, 600);
+  fit(dn(r), 72, 1010); fit(`${me.total} pts \u00b7 ${fmtTime(me.timeMs)}`, 60, 1100, 700);
+  g.globalAlpha = .6; fit(location.host, 34, 1260, 600); g.globalAlpha = 1;
+  const blob = await new Promise(ok => cv.toBlob(ok, 'image/png')), file = new File([blob], `${(k.name || 'result').replace(/[^\w]+/g, '-')}.png`, {type: 'image/png'});
+  if (navigator.canShare?.({files: [file]})) { try { await navigator.share({files: [file], title: c.name, text: `${ordn(me.rank)} in ${k.name} at ${c.name}`}); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
 function podium(rows) {
   const t = rows.slice(0, 3); if (!t.length) return '';
   const order = [t[1], t[0], t[2]], pc = ['p2', 'p1', 'p3'];
@@ -857,9 +940,11 @@ function tv() {
     ${rows.length ? rows.slice(0, rowsN).map(r => `<div class="tvr"><b class="rk r${Math.min(r.rank, 4)}">${r.rank}</b><span class="nm">${esc(dn(r))}${r.pointOut ? ' <i class="out">OUT</i>' : ''}</span><b class="sc">${r.total}</b><span class="tm">${fmtTime(r.timeMs)}</span></div>`).join('') + (rows.length > rowsN ? `<div class="more">+${rows.length - rowsN} more</div>` : '') : '<div class="none">No scores yet</div>'}</div>`; }).join('');
   // Only the parts that change are redrawn, so the logo and title never reload (they flickered on every update).
   const title = `${c.theme === 'rumble' ? '<img class="jeepmark" src="mrr/jeep-320.png" alt="">' : ''}${titleHtml(c)}`, prog = `Runs done ${done} / ${total}${pages > 1 ? ` · page ${pg + 1}/${pages}` : ''}`;
-  const snd = actx && actx.state === 'running' ? '' : '<span class="sub">Tap anywhere once to enable sound</span> ', main = `<div class="tvleft">${left}</div><div class="tvboard">${board || '<div class="none">No classes yet</div>'}</div>`;
+  const withScores = cl.filter(k => ST.scores.some(s => s.classId === k.id && s.status === 'final')), pk = withScores.length ? withScores[tvi % withScores.length] : null;
+  const podMain = pk ? `<div class="tvpodium"><div class="tvpod-h">${esc(pk.name)}</div>${podium(rankClass(ST.scores.filter(s => s.classId === pk.id)))}<div class="sub">${withScores.length > 1 ? `Class ${withScores.indexOf(pk) + 1} of ${withScores.length}` : ''}</div></div>` : '<div class="none">No results yet</div>';
+  const snd = actx && actx.state === 'running' ? '' : '<span class="sub">Tap anywhere once to enable sound</span> ', main = ST.tvPodium ? podMain : `<div class="tvleft">${left}</div><div class="tvboard">${board || '<div class="none">No classes yet</div>'}</div>`;
   const root = $('#tabbody .tvroot'), put = (sel, html) => { const el = root.querySelector(sel); if (el && el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; } };
-  if (!root) $('#tabbody').innerHTML = `<div class="tvroot"><div class="tvhead"><div class="t" data-h="${esc(title)}">${title}</div><div class="prog">${prog}</div><div><span class="tvsnd">${snd}</span><button class="btn sm" data-a="fs">Full screen</button> <a class="btn sm" href="#/c/${ST.cid}/live">Exit</a></div></div>
+  if (!root) $('#tabbody').innerHTML = `<div class="tvroot"><div class="tvhead"><div class="t" data-h="${esc(title)}">${title}</div><div class="prog">${prog}</div><div><span class="tvsnd">${snd}</span><button class="btn sm" data-a="tvpod">${ST.tvPodium ? 'Live board' : 'Podium'}</button> <button class="btn sm" data-a="fs">Full screen</button> <a class="btn sm" href="#/c/${ST.cid}/live">Exit</a></div></div>
   <div class="tvmain">${main}</div></div>`;
   else { const t = root.querySelector('.tvhead .t'); if (t.dataset.h !== title) { t.innerHTML = title; t.dataset.h = title; } put('.prog', prog); put('.tvsnd', snd); put('.tvmain', main); }
   clearInterval(tmr);
@@ -899,10 +984,12 @@ function setup() {
   <label class="f">Dates</label>${(D.dates || []).map((d, i) => `<div class="row"><input type="date" data-p="dates.${i}.date" value="${esc(d.date)}"><input type="text" class="grow" data-p="dates.${i}.label" value="${esc(d.label)}" placeholder="Label (e.g. Setup night)"><button class="rm" data-a="deldate" data-i="${i}">remove</button></div>`).join('')}<button class="btn sm" data-a="adddate">+ Add date</button>
   <div class="radio"><label><input type="checkbox" data-p="published" ${D.published ? 'checked' : ''}> Published (visible to the public)</label><label><input type="checkbox" data-p="regOpen" ${D.regOpen ? 'checked' : ''}> Registration open</label></div></div>
   ${user?.admin ? `<div class="card"><h3>Competition</h3><p class="sub">Which competition this event belongs to. Its moderators can run it. Only admins can change this.</p><select data-p="compId"><option value="">None (admins only)</option>${comps().map(k => `<option value="${k.id}" ${D.compId === k.id ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</select></div>` : (compById(D.compId) ? `<p class="sub">Part of <a href="#/k/${D.compId}">${esc(compById(D.compId).name)}</a>.</p>` : '')}
-  <div class="card"><h3>Courses</h3>${(D.courses || []).map((co, i) => `<div class="row"><input type="text" class="grow" data-p="courses.${i}.name" value="${esc(co.name)}"><button class="rm" data-a="delcourse" data-i="${i}">remove</button></div>`).join('')}<button class="btn sm" data-a="addcourse">+ Add course</button></div>
+  <div class="card"><h3>Courses</h3>${(D.courses || []).map((co, i) => `<div class="row"><input type="text" class="grow" data-p="courses.${i}.name" value="${esc(co.name)}"><button class="rm" data-a="delcourse" data-i="${i}">remove</button></div>
+    <div class="row cgrow"><input type="url" class="grow" id="cg_${i}" placeholder="Crawlagon share link (optional)" value="${esc(co.crawlagon || '')}"><button class="btn sm" data-a="cgimport" data-i="${i}">${co.map ? 'Re-import' : 'Import'}</button></div>
+    ${co.map ? `<details><summary class="sub">Course map from Crawlagon: ${esc(gateCountText(co.map))}</summary>${courseMapSVG(co.map)}<button class="btn sm" data-a="cgclear" data-i="${i}">Remove map</button></details>` : ''}`).join('')}<button class="btn sm" data-a="addcourse">+ Add course</button></div>
   <div class="card"><h3>Classes</h3>${(D.classes || []).map((k, i) => `<div class="card"><div class="row"><input type="text" class="grow" data-p="classes.${i}.name" value="${esc(k.name)}" placeholder="Class name"><button class="rm" data-a="delclass" data-i="${i}">remove</button></div>
    <div class="row"><select data-p="classes.${i}.courseId">${(D.courses || []).map(co => `<option value="${co.id}" ${k.courseId === co.id ? 'selected' : ''}>${esc(co.name)}</option>`).join('')}</select>
-   <span class="sub">18+ $</span><input type="number" style="width:80px" data-p="classes.${i}.feeAdult" data-n="1" value="${k.feeAdult}"><span class="sub">17 &amp; under $</span><input type="number" style="width:80px" data-p="classes.${i}.feeYoung" data-n="1" value="${k.feeYoung}"></div>
+   <span class="sub">18+ $</span><input type="number" style="width:80px" data-p="classes.${i}.feeAdult" data-n="1" value="${k.feeAdult}"><span class="sub">17 &amp; under $</span><input type="number" style="width:80px" data-p="classes.${i}.feeYoung" data-n="1" value="${k.feeYoung}"><span class="sub">Limit (drivers, blank = none)</span><input type="number" min="0" style="width:80px" data-p="classes.${i}.limit" data-nn="1" value="${k.limit ?? ''}"></div>
    <label class="f">Rules for this class (shown on the sign-up page and in the confirmation email)</label><textarea data-p="classes.${i}.rules">${esc(k.rules)}</textarea></div>`).join('')}<button class="btn sm" data-a="addclass">+ Add class</button></div>
   ${builderHTML(D.regForm, esc, formTemplates())}
   <div class="card"><h3>Scoring (lowest total wins)</h3>
@@ -1064,7 +1151,7 @@ function seatBar(co) {
   const s = seatDoc(co), m = mySeat(co), nm = x => x?.uid ? esc(x.name) + (x.uid === user.uid ? ' (you)' : '') : '<span class="muted">open</span>';
   const br = myBreak();
   return `<div class="seatbar">${TWO() ? `<span><b>Lead:</b> ${nm(s.lead)}</span><span><b>Second:</b> ${nm(s.second)}</span>` : `<span><b>Judge:</b> ${nm(s.lead)}</span>`}
-  ${m ? (br ? '' : '<button class="btn sm" data-a="brkreq">Request a break</button>') + '<button class="btn sm" data-a="unseat">Leave seat</button>' : ST.judgeDoc ? (ST.judgeDoc.off ? '<span class="pill w">Off duty</span><button class="btn sm" data-a="duty" data-v="on">Back on duty</button>' : '<button class="btn sm" data-a="duty" data-v="off">Go off duty</button>') : ''}</div>`;
+  ${m ? (br ? '' : '<button class="btn sm" data-a="brkreq">Request a break</button>') + '<button class="btn sm" data-a="unseat">Leave seat</button>' : ST.judgeDoc ? (ST.judgeDoc.off ? '<span class="pill w">Off duty</span><button class="btn sm" data-a="duty" data-v="on">Back on duty</button>' : '<button class="btn sm" data-a="duty" data-v="off">Go off duty</button>') : ''}</div>` + ((ST.c.courses || []).find(x => x.id === co)?.map ? `<details class="card cmapj" ${ST.cmapOpen ? 'open' : ''}><summary><b>Course map</b> <span class="sub">${esc(gateCountText(ST.c.courses.find(x => x.id === co).map))}</span></summary>${courseMapSVG(ST.c.courses.find(x => x.id === co).map)}</details>` : '');
 }
 function seatPicker(co, head) {
   if (!TWO()) { const s = seatDoc(co);
@@ -1537,6 +1624,7 @@ document.addEventListener('input', e => {
   if (t.id === 'q') { ST.q = t.value; if (ST.drawn === 'checkin') ckList(); return; }
   if (t.dataset.lines && D) { put(D, t.dataset.lines, t.value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 30)); return; }
   if (t.dataset.p && D) { let v = t.type === 'checkbox' ? t.checked : t.dataset.nn ? (t.value.trim() === '' ? null : Number(t.value)) : (t.dataset.n || t.type === 'number' ? Number(t.value) : t.value); put(D, t.dataset.p, v); }
+  if (t.closest('#rf')) ST.regMsg = null;
   if (t.closest('#rf')) { if (t.dataset.q) readAnswer(t, reg.answers); else if (t.name === 'first' || t.name === 'last') { reg[t.name] = t.value; reg.typed = true; } else if (t.dataset.cls) reg.counts[t.dataset.cls] = Number(t.value); else if (t.dataset.car) { reg.cars = reg.cars || {}; reg.cars[t.dataset.car] = t.value; } else if (t.type === 'checkbox') reg[t.name] = t.checked; else if (t.name) reg[t.name] = t.value; }
 });
 document.addEventListener('change', e => {
@@ -1640,6 +1728,18 @@ document.addEventListener('click', async e => {
     audit(t.dataset.r, 'dispute', null, null, txt); $('#dtext').value = ''; toast('Dispute logged. It shows at the top of the Scores tab until resolved.'); }
   else if (a === 'dresolve') { const d = (ST.disputes || []).find(x => x.id === t.dataset.id), how = ($('#res_' + t.dataset.id)?.value || '').trim(); if (!d) return; if (!how) return toast('Say how it was resolved.');
     await db.set(`contests/${ST.cid}/disputes/${d.id}`, {status: 'resolved', resolution: how.slice(0, 300), resolvedBy: user.name || user.email || '', resolvedAt: Date.now()}); audit(d.runId, 'resolved', null, null, how); }
+  else if (a === 'wlin') { const e = entryById(t.dataset.id), k = t.dataset.k, w = e?.wait?.[k]; if (!w) return;
+    await db.set(`contests/${ST.cid}/entries/${e.id}`, {counts: {...(e.counts || {}), [k]: (e.counts?.[k] || 0) + w.n}, wait: {...e.wait, [k]: null}}); toast(`${e.name} moved into ${(ST.c.classes.find(x => x.id === k) || {}).name}.`);
+    if (!DEMO) fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, moved: [{entryId: e.id, classId: k}]})}).catch(() => {}); }
+  else if (a === 'tvpod') { ST.tvPodium = !ST.tvPodium; const r = $('#tabbody .tvroot'); if (r) r.remove(); ST.drawn = null; draw('tv'); }
+  else if (a === 'resmail') { const test = t.dataset.test === '1', out = $('#resmsg');
+    if (!test && !confirm('Email every driver who ran their results now?')) return;
+    if (DEMO) { if (out) out.textContent = 'Demo mode can\u2019t send email.'; return; }
+    if (out) out.textContent = 'Sending\u2026';
+    try { const r = await fetch('/api/results-email', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, idToken: await db.idToken(), test})}), j = await r.json();
+      if (out) out.textContent = r.ok ? (test ? `Sample sent to ${user.email}.` : `Sent to ${j.sent} of ${j.of} drivers.`) : 'Not sent: ' + (j.error || r.status);
+      if (r.ok && !test) db.set(`contests/${ST.cid}/live/state`, {resultsMailedAt: Date.now()}).catch(() => {}); } catch (e) { if (out) out.textContent = 'Not sent: ' + e.message; } }
+  else if (a === 'shareres') shareResult(t.dataset.r);
   else if (a === 'cancelscore') { ST.editing = null; scoresTab(); }
   else if (a === 'savescore') saveScore();
   else if (a === 'delscore') { const id = ST.editing.runId, why = ($('#ereason')?.value || '').trim(); if (!why) { $('#ereason')?.focus(); return toast('Please say why the score is being deleted.'); } audit(id, 'delete', ST.scores.find(x => x.id === id), null, why); const snap = snapDocs([`contests/${ST.cid}/scores/${id}`, `contests/${ST.cid}/runs/${id}`]); await db.del(`contests/${ST.cid}/scores/${id}`); await db.set(`contests/${ST.cid}/runs/${id}`, {state: 'waiting', seq: Date.now(), startedAt: null}); ST.editing = null; scoresTab(); toast('Score deleted and the run put back in the queue.', () => restoreDocs(snap), 10000); }
@@ -1657,6 +1757,15 @@ document.addEventListener('click', async e => {
   else if (a === 'relieve') { const co = t.dataset.c, u = t.dataset.u, sd = seatDoc(co); judgeEdit(0, j => (j[co] = (j[co] || []).filter(x => x !== u)));
     for (const k of ['lead', 'second']) if (sd[k]?.uid === u) await db.set(`contests/${ST.cid}/seats/${co}`, {[k]: null}); }
   else if (a === 'swap') judgeEdit(0, j => (j[t.dataset.c] = (j[t.dataset.c] || []).filter(u => u !== t.dataset.u).concat(t.dataset.n)));
+  else if (D && a === 'cgimport') {
+    const i = Number(t.dataset.i), link = ($('#cg_' + i)?.value || '').trim(); if (!link) return toast('Paste the course\u2019s share link from the Crawlagon builder first.');
+    t.disabled = true; t.textContent = 'Importing\u2026';
+    try { const r = await fetch('/api/crawlagon?link=' + encodeURIComponent(link)), j = await r.json(); if (!r.ok) throw new Error(j.error || 'error ' + r.status);
+      D.courses[i].crawlagon = j.link; D.courses[i].map = {gates: j.gates, line: j.line, bounds: j.bounds, counts: j.counts}; toast('Course imported. Save setup to keep it.'); }
+    catch (e) { toast('Couldn\u2019t import: ' + (DEMO ? 'demo mode can\u2019t reach Crawlagon' : e.message)); }
+    setup();
+  }
+  else if (D && a === 'cgclear') { const i = Number(t.dataset.i); delete D.courses[i].map; delete D.courses[i].crawlagon; setup(); }
   else if (D && ['adddate', 'deldate', 'addcourse', 'delcourse', 'addclass', 'delclass', 'addbtn', 'delbtn', 'genpin'].includes(a)) {
     const i = Number(t.dataset.i);
     if (a === 'adddate') D.dates.push({date: '', label: ''}); if (a === 'deldate') D.dates.splice(i, 1);
