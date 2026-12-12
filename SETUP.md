@@ -215,6 +215,6 @@ Setup → Courses: paste a course's Crawlagon share link and tap **Import**. The
 One-time setup:
 1. **Service account** (also used for waitlists): Google Cloud console → project switchback-f1c93 → IAM & Admin → Service accounts → Create. Name it `switchback-worker`, give it the role **Cloud Datastore User**, then Keys → Add key → JSON. In Cloudflare → switchback → Settings → Variables and Secrets, add a **Secret** named `GOOGLE_SA_KEY` and paste the whole file's contents. Delete the downloaded file afterwards.
 2. **R2 bucket:** Cloudflare → R2 → Create bucket named `switchback-backups`.
-3. In `wrangler.jsonc`, remove the `//` in front of the `"r2_buckets"` line and push (or ask Claude to).
+3. `wrangler.jsonc` connects the bucket as `BACKUPS` (done December 2026).
 
 Backups run every night at 2 AM Central and are kept 30 days. Admin → Bugs → **Backups** lists them, makes one now, and downloads them (a gzipped JSON file with every document, exact Firestore values). If something fails, the admin gets an email.

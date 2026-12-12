@@ -15,9 +15,8 @@
   },
   // Nightly jobs (times are UTC): 08:00 = 2 AM Central backup, 08:30 = waitlist sweep. See SETUP.md "Nightly backups".
   "triggers": { "crons": ["0 8 * * *", "30 8 * * *"] },
-  // Backups bucket. Create an R2 bucket named switchback-backups in Cloudflare FIRST, then remove the // on the next line
-  // (a binding to a bucket that doesn't exist makes the deploy fail).
-  // "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "switchback-backups" }],
+  // Backups bucket (R2, created in the Cloudflare dashboard). The deploy fails if this bucket doesn't exist.
+  "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "switchback-backups" }],
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
