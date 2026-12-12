@@ -51,14 +51,30 @@ service cloud.firestore {
         && request.resource.data.get('modEmails', []).size() > 0);
     }
     // A competition's sound pack: replacement countdown and timer sounds, read by every event's devices.
+    function validSound(slot, d) {
+      return slot in ['cd', 'go', 'warn30', 'tick', 'timeup', 'pointout', 'called', 'ondeck'] && d.kind in ['file', 'tone']
+        && (d.kind != 'file' || (d.wav is string && d.wav.size() < 400000))
+        && (d.kind != 'tone' || (d.notes is list && d.notes.size() <= 16));
+    }
     match /competitions/{compId}/sounds/{slot} {
       allow read: if true;
       allow delete: if isAdmin() || isMod(compId);
-      allow create, update: if (isAdmin() || isMod(compId))
-        && slot in ['cd', 'go', 'warn30', 'tick', 'timeup', 'pointout', 'called', 'ondeck']
-        && request.resource.data.kind in ['file', 'tone']
-        && (request.resource.data.kind != 'file' || (request.resource.data.wav is string && request.resource.data.wav.size() < 400000))
-        && (request.resource.data.kind != 'tone' || (request.resource.data.notes is list && request.resource.data.notes.size() <= 16));
+      allow create, update: if (isAdmin() || isMod(compId)) && validSound(slot, request.resource.data);
+    }
+    // Saved sets of sounds. Owned by one competition; its moderators manage them. Anyone can read, so every device
+    // at an event that picked a set can play it.
+    function setComp(id) { return get(/databases/$(database)/documents/soundsets/$(id)).data.get('compId', ''); }
+    match /soundsets/{id} {
+      allow read: if true;
+      allow create: if (isAdmin() || isMod(request.resource.data.get('compId', ''))) && request.resource.data.name is string
+        && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60;
+      allow update: if (isAdmin() || isMod(resource.data.get('compId', ''))) && request.resource.data.get('compId', '') == resource.data.get('compId', '');
+      allow delete: if isAdmin() || isMod(resource.data.get('compId', ''));
+      match /sounds/{slot} {
+        allow read: if true;
+        allow delete: if isAdmin() || isMod(setComp(id));
+        allow create, update: if (isAdmin() || isMod(setComp(id))) && validSound(slot, request.resource.data);
+      }
     }
     // Applications from organizers who want their competition set up. The applicant sees their own; admins decide.
     match /applications/{id} {

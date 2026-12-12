@@ -257,3 +257,18 @@ called to the line, and on deck. Anything not replaced keeps the built-in sound.
 Stored in Firestore at `competitions/{id}/sounds/{slot}`. Anyone can read it; only admins and that competition's
 moderators can write. **Publish the updated firestore.rules** for saving to work. Sound packs are included in the nightly backups.
 Devices load the pack when they open an event, so the countdown clips are booked on the audio clock like the built-in beeps.
+
+### Saved sound sets
+
+On the sound pack page, **Save this pack as a set…** stores the current sounds under a name (for example Standard,
+Halloween, Finals night). An all-built-in pack can be saved too. Each saved set can be:
+- previewed (**▶ Countdown**),
+- **loaded into this pack**, which replaces the competition's sounds for every event using the pack,
+- **shared with all competitions** (moderators of other competitions can then pick it or load it),
+- deleted. Events that used it go back to their competition pack.
+
+A single event can use a saved set instead of the competition pack: **Setup → Sounds → Sounds for this event**. This takes effect
+on every device right away. Moderators see their own competitions' sets and shared ones.
+
+Stored at `soundsets/{id}` (name, owning compId, shareAll, slots) with sounds in `soundsets/{id}/sounds/{slot}`.
+Readable by anyone and written only by the owning competition's moderators and admins. **Publish the updated firestore.rules.** Included in nightly backups.

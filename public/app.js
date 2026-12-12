@@ -1,6 +1,6 @@
 import {init, DEMO} from './lib/store.js';
 import {initBugs, bugsPage, watchBugCount, blog, feedSeen} from './bugs.js';
-import {initOrgs, watchComps, onComps, compById, myComps, isStaffOf, applyPage, adminPage, compPage, orgClick, comps} from './orgs.js';
+import {initOrgs, watchComps, onComps, compById, myComps, isStaffOf, isModOf, applyPage, adminPage, compPage, orgClick, comps} from './orgs.js';
 import {deriveQueue, applyFree} from './lib/queue.js';
 import {calcTotal, rankClass, fmtTime} from './lib/scoring.js';
 import {RULESETS} from './lib/rulesets.js';
@@ -13,14 +13,14 @@ import {classUsage, splitRequest, placeInLine} from './lib/waitlist.js';
 import {qrSVG} from './lib/qr.js';
 import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile} from './profile.js';
 import {SLOTS, slotOf, mapsToNotes, parseWav, fromB64} from './lib/sounds.js';
-import {initSounds, soundsPage} from './sounds.js';
+import {initSounds, soundsPage, watchSets, onSets, visibleSets, setById} from './sounds.js';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid8 = () => Math.random().toString(36).slice(2, 8);
 const slug = n => n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
 let db, user = null, unsubs = [], ST = {}, tmr = null, wt = null, tvt = null, tvi = 0, J = {}, actx = null; // ST = live data for the current contest
 
-function clearSubs() { unsubs.forEach(u => u()); unsubs = []; ST = {}; clearInterval(tmr); clearTimeout(wt); clearInterval(tvt); tvt = null; }
+function clearSubs() { stopPack(); unsubs.forEach(u => u()); unsubs = []; ST = {}; clearInterval(tmr); clearTimeout(wt); clearInterval(tvt); tvt = null; }
 function disp(name) { const p = String(name).trim().split(/\s+/); return p.length > 1 ? p[0] + ' ' + p[p.length - 1][0] + '.' : p[0]; }
 
 async function main() {
@@ -34,7 +34,9 @@ async function main() {
     addUnsub: f => unsubs.push(f), theme: t => applyTheme(t), titleHtml: c => titleHtml(c), themes: () => THEMES, dateStr: c => dateStr(c).replace(/&amp;/g, '&'), contests: () => CONTESTS, onContests,
     newContest: base => newContest(base)});
   document.addEventListener('click', orgClick);
-  initSounds({db: () => db, user: () => user, esc, toast, sk: n => skLines(n), theme: t => applyTheme(t), preview: previewSlot, stop: stopPreview, unlock: unlockAudio});
+  initSounds({db: () => db, user: () => user, esc, toast, sk: n => skLines(n), theme: t => applyTheme(t), preview: previewSlot, stop: stopPreview, unlock: unlockAudio,
+    isMod: id => isModOf(id), isStaffOf: c => isStaffOf(c), compName: id => compById(id)?.name || '', contests: () => CONTESTS || []});
+  onSets(() => { const el = $('#ssel'); if (el && D) el.innerHTML = soundSetOptions(); });
   watchComps(); watchContests(); onComps(() => { if (ST.c) { staffSubs(); draw(ST.tab); } who(); });
   if (DEMO) { $('#demo').hidden = false; seedDemo(); }
   let bugSub = null;
@@ -149,7 +151,7 @@ function judgeWatch(cid) {
 }
 function contestPage(cid, tab) {
   clearSubs(); ST = {cid, tab, runs: [], entries: [], scores: [], live: null, c: null, loaded: {}};
-  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } followPack(c.compId || ''); staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
+  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } followPack(c.compId || '', c.soundSet || ''); staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/classes`, u => { ST.classUse = u?.use || null; if (ST.tab === 'register') document.querySelectorAll('.spots[data-k]').forEach(el => { const k = (ST.c.classes || []).find(x => x.id === el.dataset.k); if (k) el.innerHTML = spotsPill(k); }); }));
@@ -1096,6 +1098,11 @@ async function formAction(t) {
 const rsOptions = () => `<option value="">Choose a ruleset\u2026</option>
   <optgroup label="Standard rulesets">${RULESETS.map(r => `<option value="b:${r.id}">${esc(r.name)} \u00b7 ${esc(r.version)}</option>`).join('')}</optgroup>
   ${(ST.rulesets || []).length ? `<optgroup label="Saved rulesets">${ST.rulesets.map(r => `<option value="s:${r.id}">${esc(r.name)}</option>`).join('')}</optgroup>` : ''}`;
+function soundSetOptions() {
+  watchSets(); const cur = D?.soundSet || '', sets = visibleSets(D?.compId || ''), comp = compById(D?.compId);
+  return `<option value="">${comp ? `${esc(comp.name)} pack` : 'Built-in sounds'}</option>${sets.map(x => `<option value="${esc(x.id)}" ${x.id === cur ? 'selected' : ''}>Saved set: ${esc(x.name)}${x.compId !== D?.compId ? ` (from ${esc(compById(x.compId)?.name || 'another competition')})` : ''}</option>`).join('')}
+    ${cur && !setById(cur) ? `<option value="${esc(cur)}" selected>Saved set (deleted or not shared): using the ${comp ? 'competition pack' : 'built-in sounds'}</option>` : ''}`;
+}
 function setup() {
   if (!D || ST.cid !== D._cid) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.regForm = JSON.parse(JSON.stringify(formOf(D))); D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; D.pointOut = D.pointOut ?? 0; db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
   const t = (path, label, type = 'text') => `<label class="f">${label}</label><input type="${type}" data-p="${path}" value="${esc(get(D, path))}">`;
@@ -1104,7 +1111,9 @@ function setup() {
   <label class="f">Dates</label>${(D.dates || []).map((d, i) => `<div class="row"><input type="date" data-p="dates.${i}.date" value="${esc(d.date)}"><input type="text" class="grow" data-p="dates.${i}.label" value="${esc(d.label)}" placeholder="Label (e.g. Setup night)"><button class="rm" data-a="deldate" data-i="${i}">remove</button></div>`).join('')}<button class="btn sm" data-a="adddate">+ Add date</button>
   <div class="radio"><label><input type="checkbox" data-p="published" ${D.published ? 'checked' : ''}> Published (visible to the public)</label><label><input type="checkbox" data-p="regOpen" ${D.regOpen ? 'checked' : ''}> Registration open</label></div></div>
   ${user?.admin ? `<div class="card"><h3>Competition</h3><p class="sub">Which competition this event belongs to. Its moderators can run it. Only admins can change this.</p><select data-p="compId"><option value="">None (admins only)</option>${comps().map(k => `<option value="${k.id}" ${D.compId === k.id ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</select></div>` : (compById(D.compId) ? `<p class="sub">Part of <a href="#/k/${D.compId}">${esc(compById(D.compId).name)}</a>.</p>` : '')}
-  ${compById(D.compId) ? `<div class="card"><h3>Sounds</h3><p class="sub">This event uses the ${esc(compById(D.compId).name)} sound pack for the countdown, timer and call sounds. Changes there apply to all its events.</p><a class="btn sm" href="#/k/${D.compId}/sounds">Edit sound pack</a></div>` : ''}
+  <div class="card"><h3>Sounds</h3><p class="sub">${compById(D.compId) ? `By default this event uses the ${esc(compById(D.compId).name)} sound pack for the countdown, timer and call sounds. Pick a saved set to give just this event different sounds.` : 'Pick a saved set of sounds for this event, or keep the built-in sounds.'}</p>
+  <label class="f">Sounds for this event</label><select id="ssel" data-p="soundSet">${soundSetOptions()}</select><p class="sub">Changes apply right away on every device.</p>
+  ${compById(D.compId) ? `<a class="btn sm" href="#/k/${D.compId}/sounds">Edit sound pack and sets</a>` : ''}</div>
   <div class="card"><h3>Courses</h3>${(D.courses || []).map((co, i) => `<div class="row"><input type="text" class="grow" data-p="courses.${i}.name" value="${esc(co.name)}"><button class="rm" data-a="delcourse" data-i="${i}">remove</button></div>
     <div class="row cgrow"><input type="url" class="grow" id="cg_${i}" placeholder="Crawlagon share link (optional)" value="${esc(co.crawlagon || '')}"><button class="btn sm" data-a="cgimport" data-i="${i}">${co.map ? 'Re-import' : 'Import'}</button></div>
     ${co.map ? `<details><summary class="sub">Course map from Crawlagon: ${esc(gateCountText(co.map))}</summary>${courseMapSVG(co.map)}<button class="btn sm" data-a="cgclear" data-i="${i}">Remove map</button></details>` : ''}`).join('')}<button class="btn sm" data-a="addcourse">+ Add course</button></div>
@@ -1582,13 +1591,16 @@ let FORCE = false;        // previews on the sound pack page play even if this d
 // ---------- the competition's sound pack ----------
 // competitions/{id}/sounds/{slot}: an uploaded clip (16-bit mono WAV) or a designed tone. Loaded with the event, so
 // the clips are already on the phone and ready to be booked on the audio clock like the built-in beeps.
-let PACK = {}, packComp = null, packUnsub = null;
+// An event can pick a saved set instead (contest.soundSet). If that set is deleted, it falls back to the competition pack.
+let PACK = {}, packKey = null, packUnsubs = [];
 const clipCache = new Map();   // slot -> {ts, ctx, buf}
-function followPack(compId) {
-  if (compId === packComp) return; packUnsub?.(); packUnsub = null; packComp = compId; PACK = {}; clipCache.clear();
-  if (!compId) return;
-  packUnsub = db.watch(`competitions/${compId}/sounds`, l => { PACK = Object.fromEntries((l || []).filter(d => slotOf(d.id)).map(d => [d.id, d])); });
-  unsubs.push(() => { packUnsub?.(); packUnsub = null; packComp = null; PACK = {}; });
+function stopPack() { packUnsubs.forEach(u => u()); packUnsubs = []; packKey = null; PACK = {}; }
+function followPack(compId, setId) {
+  const key = compId + '|' + setId; if (key === packKey) return; stopPack(); packKey = key; clipCache.clear();
+  let comp = {}, set = {}, setThere = false; const pick = () => { PACK = setId && setThere ? set : comp; };
+  const toMap = l => Object.fromEntries((l || []).filter(d => slotOf(d.id)).map(d => [d.id, d]));
+  if (compId) packUnsubs.push(db.watch(`competitions/${compId}/sounds`, l => { comp = toMap(l); pick(); }));
+  if (setId) { packUnsubs.push(db.watch('soundsets/' + setId, d => { setThere = !!d; pick(); })); packUnsubs.push(db.watch(`soundsets/${setId}/sounds`, l => { set = toMap(l); pick(); })); }
 }
 function clipBuffer(slot, d, a) {
   const c = clipCache.get(slot); if (c && c.ts === d.ts && c.ctx === a) return c.buf;
@@ -1845,7 +1857,8 @@ document.addEventListener('change', e => {
   if (t.dataset.a === 'ck') { const en = entryById(t.dataset.id), s = slotById(en, t.dataset.s), f = t.dataset.f, v = t.checked; patchRun(en, s, {[f]: v}); checkTick();
     if (f === 'paid') toast(`${v ? 'Paid' : 'Unpaid'}: ${en.name}, ${s.k.name} ($${s.fee}).`, () => patchRun(en, s, {paid: !v}), 5000); }
   if (t.dataset.p && D && t.closest('.fb') && (t.type === 'checkbox' || t.dataset.fbre)) { put(D, t.dataset.p, t.type === 'checkbox' ? t.checked : t.value); if (t.dataset.fbre && !D.regForm.fields[Number(t.dataset.p.split('.')[2])].options) D.regForm.fields[Number(t.dataset.p.split('.')[2])].options = ['Option 1', 'Option 2']; ST.drawn = null; setup(); return; }
-  if (t.dataset.p && D && t.tagName === 'SELECT') { put(D, t.dataset.p, t.value); if (t.dataset.p === 'theme') { applyTheme(t.value, ST.cid); db.set('contests/' + ST.cid, {theme: t.value}); } }
+  if (t.dataset.p && D && t.tagName === 'SELECT') { put(D, t.dataset.p, t.value); if (t.dataset.p === 'theme') { applyTheme(t.value, ST.cid); db.set('contests/' + ST.cid, {theme: t.value}); }
+    if (t.dataset.p === 'soundSet') db.set('contests/' + ST.cid, {soundSet: t.value}).then(() => toast(t.value ? `This event now uses the set "${setById(t.value)?.name || ''}".` : 'This event now uses the competition pack.')).catch(() => toast('Could not save. Check the connection.')); }
 });
 document.addEventListener('submit', e => { if (e.target.id === 'rf') { e.preventDefault(); submitReg(e.target); } });
 document.addEventListener('click', e => { const f = e.target.closest('[data-fb]'); if (f && D) formAction(f); });

@@ -2,6 +2,18 @@ import {SLOTS, slotOf, RATE, BUILTIN_NOTES, notesToMaps, NOTE_LIST, nearestNote,
 // The sound pack page (#/k/{competition}/sounds): moderators replace the countdown and timer sounds for every event
 // in their competition, by uploading short clips or by building a tone from notes.
 let G = {}, PAGE = null;
+// Saved sets: soundsets/{id} = {name, compId (the competition that owns it), shareAll, slots}, with the sounds in
+// soundsets/{id}/sounds/{slot}. A set can be loaded into a competition's pack, or picked by a single event.
+let SETS = [], setsUnsub = null; const setL = new Set();
+export function watchSets() {
+  if (setsUnsub) return;
+  setsUnsub = G.db().watch('soundsets', l => { SETS = (l || []).sort((a, b) => String(a.name).localeCompare(String(b.name))); setL.forEach(f => { try { f(); } catch (e) {} }); });
+}
+export const onSets = f => { setL.add(f); return () => setL.delete(f); };
+// Sets this person can use for a competition: its own, ones shared with everyone, and ones from other competitions they moderate.
+export const visibleSets = compId => SETS.filter(x => x.compId === compId || x.shareAll || G.user()?.admin || G.isMod(x.compId));
+export const setById = id => SETS.find(x => x.id === id) || null;
+const slug = t => String(t).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'set';
 const $ = s => document.querySelector(s);
 const esc = s => G.esc(s);
 const WAVE_NAMES = {sine: 'Smooth', triangle: 'Soft', square: 'Bright', sawtooth: 'Buzzy'};
@@ -24,6 +36,7 @@ export function soundsPage(app, unsubs, compId) {
   PAGE.draw = draw;
   unsubs.push(db.watch('competitions/' + compId, c => { PAGE.comp = c; if (c) G.theme(c.theme || ''); draw(); }));
   unsubs.push(db.watch(`competitions/${compId}/sounds`, l => { PAGE.docs = Object.fromEntries((l || []).filter(d => slotOf(d.id)).map(d => [d.id, d])); PAGE.loaded = true; if (!PAGE.open) draw(); else statusOnly(); }));
+  watchSets(); unsubs.push(onSets(() => { if (PAGE && !PAGE.open) draw(); }));
   unsubs.push(() => { G.stop(); PAGE = null; });
   draw();
 }
@@ -37,8 +50,54 @@ function view() {
   <p class="sub">These sounds play at every ${esc(c.name)} event: on judges’ phones, the TV, and drivers’ phones. Replace any of them by uploading a short clip or designing a tone. Anything you don’t replace keeps the built-in sound.</p>
   <div class="row"><button class="btn" data-sd="cdall">▶ Play the countdown</button><span class="sub">3, 2, 1, GO with this pack, at real speed.</span></div>
   ${!ed ? '<div class="note">Only this competition’s moderators can change its sounds.</div>' : ''}
+  ${setsCard(ed)}
+  <h2>Sounds in this pack</h2>
   ${SLOTS.map(s => slotCard(s, ed)).join('')}
   ${ed ? `<div class="card"><h3>Tips</h3><p class="sub">Make clips in any audio app (GarageBand, Audacity, a voice memo) and save them as MP3, WAV or M4A. Silence at the start is trimmed off automatically so the sound lands exactly on the second, and each clip is set to the same loudness as the built-in sounds. Up to ${'3'} seconds are kept. Phone speakers are weak below about 300 Hz, so deep booms come out quiet: give low sounds some higher notes too. Run a device check on each phone after changing sounds.</p></div>` : ''}`;
+}
+function setsCard(ed) {
+  const sets = visibleSets(PAGE.compId), mine = x => x.compId === PAGE.compId;
+  const use = id => (G.contests() || []).filter(e => e.soundSet === id).length;
+  return `<div class="card"><h3>Saved sets</h3><p class="sub">Keep named sets of sounds, such as Standard, Halloween or Finals night. Load one into this pack, or pick one for a single event under that event’s Setup → Sounds.</p>
+  ${sets.map(x => { const n = (x.slots || []).length, from = mine(x) ? '' : (G.compName(x.compId) || 'another competition'), u = use(x.id);
+    return `<div class="setrow"><div class="grow"><b>${esc(x.name)}</b> <span class="sub">${n ? `${n} custom sound${n > 1 ? 's' : ''}` : 'all built-in'}${from ? ` · from ${esc(from)}` : ''}${u ? ` · used by ${u} event${u > 1 ? 's' : ''}` : ''}</span>
+      ${ed && mine(x) ? `<label class="sub" style="display:block"><input type="checkbox" data-sx="share" data-id="${x.id}" ${x.shareAll ? 'checked' : ''}> Share with all competitions</label>` : (x.shareAll ? '<span class="pill">shared</span>' : '')}</div>
+      <div class="row wrap"><button class="btn sm" data-sd="setplay" data-id="${x.id}">▶ Countdown</button>${ed ? `<button class="btn sm" data-sd="setload" data-id="${x.id}">Load into this pack</button>` : ''}${ed && mine(x) ? `<button class="btn sm warn" data-sd="setdel" data-id="${x.id}">Delete</button>` : ''}</div></div>`; }).join('') || '<p class="muted">No saved sets yet.</p>'}
+  ${ed ? '<button class="btn" data-sd="setsave">Save this pack as a set…</button>' : ''}</div>`;
+}
+async function setSounds(id) { return Object.fromEntries((await G.db().list(`soundsets/${id}/sounds`)).filter(d => slotOf(d.id)).map(d => [d.id, d])); }
+async function saveSet() {
+  const name = (prompt('Name for this set of sounds:', '') || '').trim().slice(0, 60); if (!name) return;
+  const db = G.db(), same = SETS.find(x => x.compId === PAGE.compId && x.name.toLowerCase() === name.toLowerCase());
+  if (same && !confirm(`Replace the saved set "${same.name}" with this pack's sounds?`)) return;
+  const id = same?.id || slug(name) + '-' + Math.random().toString(36).slice(2, 7), docs = PAGE.docs, keys = Object.keys(docs);
+  try {
+    await db.set('soundsets/' + id, {name, compId: PAGE.compId, shareAll: !!same?.shareAll, slots: keys, by: G.user()?.uid || '', ts: Date.now()}, false);
+    for (const k of keys) { const {id: _i, ...d} = docs[k]; await db.set(`soundsets/${id}/sounds/${k}`, d, false); }
+    for (const k of (same?.slots || [])) if (!keys.includes(k)) await db.del(`soundsets/${id}/sounds/${k}`);
+    G.toast(`Saved the set "${name}".`);
+  } catch (e) { G.toast('Could not save the set. Check the connection.'); }
+}
+async function loadSet(id) {
+  const x = setById(id); if (!x) return;
+  if (!confirm(`Replace this competition's sounds with the set "${x.name}"? Every event that uses the competition pack changes right away. Save the current pack as a set first if you want to keep it.`)) return;
+  const db = G.db();
+  try {
+    const docs = await setSounds(id);
+    for (const k of Object.keys(docs)) { const {id: _i, ...d} = docs[k]; await db.set(`competitions/${PAGE.compId}/sounds/${k}`, {...d, ts: Date.now()}, false); }
+    for (const k of Object.keys(PAGE.docs)) if (!docs[k]) await db.del(`competitions/${PAGE.compId}/sounds/${k}`);
+    G.toast(`Loaded "${x.name}".`);
+  } catch (e) { G.toast('Could not load the set. Check the connection.'); }
+}
+async function delSet(id) {
+  const x = setById(id); if (!x) return; const evs = (G.contests() || []).filter(e => e.soundSet === id);
+  if (!confirm(`Delete the saved set "${x.name}"?${evs.length ? ` ${evs.length} event${evs.length > 1 ? 's use' : ' uses'} it and will go back to ${evs.length > 1 ? 'their' : 'its'} competition pack.` : ''} This can’t be undone.`)) return;
+  const db = G.db();
+  try {
+    for (const e of evs) if (G.isStaffOf(e)) await db.set('contests/' + e.id, {soundSet: ''});
+    for (const k of (x.slots || SLOTS.map(s => s.k))) await db.del(`soundsets/${id}/sounds/${k}`).catch(() => {});
+    await db.del('soundsets/' + id); G.toast(`Deleted "${x.name}".`);
+  } catch (e) { G.toast('Could not delete the set. Check the connection.'); }
 }
 function statusText(s) {
   const d = PAGE.docs[s.k];
@@ -97,6 +156,7 @@ const redrawRoll = () => { const el = document.getElementById('sroll-' + PAGE.op
 
 function edit(t, final) {
   const k = t.dataset.sx;
+  if (k === 'share') { if (final) G.db().set('soundsets/' + t.dataset.id, {shareAll: t.checked}).then(() => G.toast(t.checked ? 'Shared: moderators of every competition can now use this set.' : 'Only this competition can use this set now.')).catch(() => G.toast('Could not save. Check the connection.')); return; }
   if (k === 'from') { if (!final || !t.value) return; PAGE.draft = notesToMaps(BUILTIN_NOTES[t.value]); const card = document.getElementById('slot-' + PAGE.open); if (card) card.outerHTML = slotCard(slotOf(PAGE.open), true); G.preview(PAGE.open, toneDoc(PAGE.draft, '')); return; }
   if (k === 'gain') {
     const slot = t.dataset.k, v = Number(t.value), lab = document.getElementById('sg-' + slot); if (lab) lab.textContent = Math.round(v * 100) + '%';
@@ -115,7 +175,11 @@ async function click(t) {
   if (a === 'cdall') return G.preview('cd', null, {countdown: true, docs: PAGE.docs});
   if (a === 'play') return G.preview(k, PAGE.docs[k] || null);
   if (a === 'playbi') return G.preview(k, null);
+  if (a === 'setplay') { try { G.preview('cd', null, {countdown: true, docs: await setSounds(t.dataset.id)}); } catch (e) { G.toast('Could not load that set.'); } return; }
   if (!canEdit()) return;
+  if (a === 'setsave') return saveSet();
+  if (a === 'setload') return loadSet(t.dataset.id);
+  if (a === 'setdel') return delSet(t.dataset.id);
   if (a === 'design') {
     if (PAGE.open === k) { PAGE.open = null; PAGE.draft = null; }
     else { const d = PAGE.docs[k]; PAGE.open = k; PAGE.draft = notesToMaps(d?.kind === 'tone' ? d.notes : BUILTIN_NOTES[k]); }
