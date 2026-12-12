@@ -17,13 +17,15 @@ function fromFS(v) {
 }
 const doc = d => fromFS({mapValue: {fields: d.fields || {}}});
 export const fromFirestore = doc;
-export function buildEmail(contest, entry) {
+export function buildEmail(contest, entry, site = '', cid = '') {
+  const ck = site && cid ? `${site}/#/c/${cid}/ck/${entry.uid || ''}` : '';
   const picked = (contest.classes || []).filter(k => entry.counts?.[k.id]);
   const dates = (contest.dates || []).filter(d => d.date).map(d => `${esc(d.label)} ${esc(d.date)}`).join('<br>');
   return `<div style="font-family:system-ui,sans-serif;max-width:600px">
   <h2>You're registered for ${esc(contest.name)}</h2>
   <p>Hi ${esc(String(entry.name).split(' ')[0])}, thanks for signing up.</p>
   <p><b>When:</b><br>${dates || 'To be announced'}</p><p><b>Where:</b> ${esc(contest.location)}</p>
+  ${ck ? `<div style="text-align:center;margin:16px 0"><img src="${site}/api/qr.png?d=${encodeURIComponent(ck)}" width="200" height="200" alt="Your check-in code"><div style="color:#666;font-size:13px">Show this code at the check-in table. It's also on the event page when you're signed in.</div></div>` : ''}
   <h3>Your classes</h3><ul>${picked.map(k => `<li><b>${esc(k.name)}</b> (${entry.counts[k.id]} driver${entry.counts[k.id] > 1 ? 's' : ''})</li>`).join('')}</ul>
   <p>Entry fees are collected at check-in: ${picked.map(k => `${esc(k.name)} $${k.feeAdult} (18+) / $${k.feeYoung} (17 and under)`).join('; ')}.</p>
   ${entry.setup ? '<p><b>Setup volunteer:</b> thank you for offering to help with setup. We will contact you with details.</p>' : ''}
@@ -47,7 +49,7 @@ export async function onRequestPost({request, env}) {
     const contest = doc(await cr.json()), entry = doc(await er.json());
     if (String(entry.email).toLowerCase() !== String(u.email).toLowerCase()) return json({error: 'email mismatch'}, 403);
     const r = await fetch('https://api.resend.com/emails', {method: 'POST', headers: {authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json'},
-      body: JSON.stringify({from: env.MAIL_FROM, to: [u.email], subject: `You're registered: ${contest.name}`, html: buildEmail(contest, entry)})});
+      body: JSON.stringify({from: env.MAIL_FROM, to: [u.email], subject: `You're registered: ${contest.name}`, html: buildEmail(contest, entry, new URL(request.url).origin, contestId)})});
     return r.ok ? json({ok: true}) : json({error: 'email failed'}, 502);
   } catch (e) { return json({error: 'server error'}, 500); }
 }

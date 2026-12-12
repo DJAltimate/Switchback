@@ -1,4 +1,5 @@
 import {RULESETS} from './lib/rulesets.js';
+import {seasonStandings, DEFAULT_POINTS} from './lib/season.js';
 // Competitions (series of events), moderators, organizer applications and the admin page.
 // Roles: admin (everything, everywhere), moderator (their own competitions and those competitions' events),
 // and everyone else (registrants, competitors, spectators).
@@ -101,6 +102,30 @@ async function decline(id, all) {
 }
 
 // ---------- competition page ----------
+// ---- season standings ----
+const SEASON = {}, SEASONTAB = {}; let lastSeason = null;
+async function loadSeason(c, evs) {
+  lastSeason = [c, evs];
+  const box = document.getElementById('season'); if (!box) return;
+  const key = c.id + ':' + evs.map(e => e.id).join(','), hit = SEASON[key];
+  if (!hit || Date.now() - hit.at > 60e3) {
+    if (!hit) box.innerHTML = '<p class="muted">Adding up the season\u2026</p>';
+    const events = [];
+    for (const e of evs.filter(x => x.published)) {
+      try { const [runs, scores] = await Promise.all([G.db().list(`contests/${e.id}/runs`), G.db().list(`contests/${e.id}/scores`)]); events.push({id: e.id, name: e.name, date: e.dates?.[0]?.date || '', classes: e.classes || [], runs, scores}); } catch (x) {}
+    }
+    events.sort((a, b) => a.date.localeCompare(b.date));
+    SEASON[key] = {at: Date.now(), s: seasonStandings(events, {points: c.points?.length ? c.points : DEFAULT_POINTS, bestN: Number(c.bestN) || 0})};
+  }
+  const s = SEASON[key].s, el = document.getElementById('season'); if (!el) return;
+  if (!s.overall.length) { el.innerHTML = '<p class="muted">No results yet this season.</p>'; return; }
+  const evh = s.events.map(e => `<th title="${esc(e.name)}">${esc(e.date ? e.date.slice(5) : e.name.slice(0, 6))}</th>`).join('');
+  const table = rows => `<div class="card scroll"><table class="ntab season"><tr><th>#</th><th>Driver</th>${evh}<th>Points</th></tr>${rows.map(r => `<tr class="${r.rank <= 3 ? 'top' : ''}"><td><b>${r.rank}</b></td><td>${r.carNumber ? '#' + esc(r.carNumber) + ' ' : ''}${esc(r.name)}</td>${s.events.map(e => { const x = r.perEvent[e.id]; return `<td>${x ? `${x.points}${x.place && x.place < 99 ? `<small> (${x.place})</small>` : ''}` : '\u2013'}</td>`; }).join('')}<td><b>${r.points}</b></td></tr>`).join('')}</table></div>`;
+  const tab = SEASONTAB.v || 'overall';
+  el.innerHTML = `<div class="row wrap schedf"><button class="chip ${tab === 'overall' ? 'on' : ''}" data-o="season" data-v="overall">Overall</button>${s.byClass.map((k, i) => `<button class="chip ${tab === String(i) ? 'on' : ''}" data-o="season" data-v="${i}">${esc(k.name)}</button>`).join('')}</div>
+    ${tab === 'overall' ? table(s.overall) : table(s.byClass[Number(tab)]?.rows || [])}
+    <p class="sub">Points by place in each class: ${(c.points?.length ? c.points : DEFAULT_POINTS).join(', ')}${Number(c.bestN) ? ` \u00b7 each driver\u2019s best ${Number(c.bestN)} event${Number(c.bestN) > 1 ? 's' : ''} count` : ' \u00b7 every event counts'}. Ties go to more wins, then more 2nds, and so on. Overall adds up a driver\u2019s classes at each event.</p>`;
+}
 export function compPage(app, unsubs, compId) {
   const draw = () => {
     const c = compById(compId), u = G.user(), staff = !!u?.admin || isModOf(compId);
@@ -111,7 +136,9 @@ export function compPage(app, unsubs, compId) {
     ${c.about ? `<p>${esc(c.about)}</p>` : ''}${c.website ? `<p><a href="${esc(/^https?:/.test(c.website) ? c.website : 'https://' + c.website)}" target="_blank" rel="noopener">${esc(c.website)}</a></p>` : ''}
     <h2>Events</h2>${staff ? '<button class="btn pri" data-o="newevent">+ New event</button>' : ''}
     ${evs.map(e => `<a class="card ev" href="#/c/${e.id}/info"><div class="band"></div><div class="in"><h3>${esc(e.name)} ${e.published ? '' : '<span class="pill w">draft</span>'}${e.regOpen ? '<span class="pill">registration open</span>' : ''}</h3><div class="sub">${esc(G.dateStr(e) || 'Dates coming soon')}</div></div></a>`).join('') || '<div class="empty">No events yet.</div>'}
+    <h2>Season standings</h2><div id="season"></div>
     ${staff ? compSettings(c) : ''}`;
+    loadSeason(c, evs);
   };
   draw(); unsubs.push(onComps(draw)); unsubs.push(G.onContests(draw));
 }
@@ -123,6 +150,8 @@ function compSettings(c) {
   <label class="f">Website</label><input type="text" id="cs-web" maxlength="200" value="${esc(c.website || '')}">
   <label class="f">About</label><textarea id="cs-about" rows="3">${esc(c.about || '')}</textarea>
   <label class="f">Theme for new events</label><select id="cs-theme">${Object.entries(G.themes()).map(([k, v]) => `<option value="${k}" ${(c.theme || '') === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
+  <label class="f">Season points by place</label><input type="text" id="cs-points" value="${esc((c.points?.length ? c.points : DEFAULT_POINTS).join(', '))}"><p class="sub">1st, 2nd, 3rd... in each class at each event. Places past the end of the list get 0.</p>
+  <label class="f">Events that count</label><select id="cs-best"><option value="0" ${!Number(c.bestN) ? 'selected' : ''}>Every event</option>${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<option value="${n}" ${Number(c.bestN) === n ? 'selected' : ''}>Each driver's best ${n}</option>`).join('')}</select>
   <button class="btn pri" data-o="savecomp" data-id="${c.id}">Save</button>
   ${u?.admin ? `<p class="sub" style="margin-top:14px">Delete this competition: it must have no events left. Delete or move its events first.</p><button class="btn warn sm" data-o="delcomp" data-id="${c.id}">Delete competition\u2026</button>` : ''}
   <h3>Moderators</h3><p class="sub">Moderators can create and run this competition’s events. Add someone by the email they sign in with.</p>
@@ -131,7 +160,8 @@ function compSettings(c) {
 }
 async function saveComp(id) {
   const v = s => ($(s)?.value || '').trim(), name = v('#cs-name'); if (name.length < 2) return G.toast('Enter a name.');
-  await G.db().set('competitions/' + id, {name, where: v('#cs-where'), website: v('#cs-web'), about: v('#cs-about'), theme: $('#cs-theme').value}); G.toast('Saved.');
+  const points = v('#cs-points').split(/[,\s]+/).map(Number).filter(n => Number.isFinite(n) && n >= 0).slice(0, 50);
+  await G.db().set('competitions/' + id, {name, where: v('#cs-where'), website: v('#cs-web'), about: v('#cs-about'), theme: $('#cs-theme').value, points: points.length ? points : DEFAULT_POINTS, bestN: Number($('#cs-best').value) || 0}); Object.keys(SEASON).forEach(k => delete SEASON[k]); G.toast('Saved.');
 }
 // Moderators are matched by the verified email they sign in with.
 async function modEdit(id, fn) {
@@ -149,6 +179,7 @@ async function newEvent(compId) {
 
 export async function orgClick(e) {
   const t = e.target.closest('[data-o]'); if (!t) return;
+  if (t.dataset.o === 'season') { SEASONTAB.v = t.dataset.v; if (lastSeason) loadSeason(...lastSeason); return; }
   const a = t.dataset.o, db = G.db();
   if (a === 'apply') sendApplication();
   else if (a === 'approve' || a === 'decline') (a === 'approve' ? approve : decline)(t.dataset.id, APPS);

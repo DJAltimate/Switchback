@@ -218,3 +218,23 @@ One-time setup:
 3. `wrangler.jsonc` connects the bucket as `BACKUPS` (done December 2026).
 
 Backups run every night at 2 AM Central and are kept 30 days. Admin → Bugs → **Backups** lists them, makes one now, and downloads them (a gzipped JSON file with every document, exact Firestore values). If something fails, the admin gets an email.
+
+## Season standings
+
+Each competition's page shows season standings: **Overall** and one table per class (classes are matched by name across events). Points by place in each class at each event: 25, 20, 16, 13, 11, 10, 9 ... 1 by default. Moderators can change the points list and choose whether every event counts or only each driver's best N (Competition settings). Ties go to more wins, then more 2nds, and so on. A parent and the child they enter are separate drivers. Results pages link to the standings.
+
+## QR code check-in
+
+Every registrant has a check-in code: in their confirmation email, and on the event's Info tab (signed in, until they're checked in). At the check-in table, an organizer either taps **Scan a check-in code** on the Check-in tab (Android Chrome), or points the phone's **Camera app** at the code and taps the link (iPhone). Either way Switchback marks the person present and shows what they still owe and which runs need tech. The code only checks people in when an organizer scans it.
+
+## Device check
+
+Judge tab → **Device check** (also on the TV): checks the newest version, connection speed, clock against the server, that the screen will stay awake, and that the countdown is loud enough (it plays 3-2-1-GO and asks). Results show in Run control under **Device checks**, so you can see which phones are ready.
+
+## Practice runs
+
+Judge tab → **Practice run**: a pretend driver with the full flow (countdown, timer, scoring buttons, stop, signature). Nothing is saved.
+
+## Where judges' counts split
+
+In two-judge mode each tap is recorded with the run time. When the cards don't match, each line that differs shows both judges' tap times (for example "You: 0:42 1:15 · Kim: 0:43"), with taps the other judge has no match for within 5 seconds highlighted.

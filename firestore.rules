@@ -152,6 +152,12 @@ service cloud.firestore {
           || (isJudge(cid) && request.resource.data.uid == request.auth.uid && id == request.resource.data.runId + '_' + request.auth.uid);
         allow delete: if isStaff(cid) || isJudge(cid);
       }
+      // Pre-event device check results, one per person and device; organizers see them in Run control.
+      match /checks/{id} {
+        allow read: if isStaff(cid);
+        allow create, update: if signedIn() && request.resource.data.uid == request.auth.uid && id.matches(request.auth.uid + '_[a-z0-9]{1,12}')
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'device', 'ok', 'items', 'offsetMs', 'at']);
+      }
       // Driver (or parent/guardian) signatures for each run. Private: only judges and organizers can see them.
       match /sigs/{runId} {
         allow read: if isStaff(cid) || isJudge(cid);

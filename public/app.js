@@ -10,6 +10,7 @@ import {BUILD} from './build.js';
 import {planSchedule, cycleTimes, orderChanged, sameFamily} from './lib/schedule.js';
 import {eventStats} from './lib/stats.js';
 import {classUsage, splitRequest, placeInLine} from './lib/waitlist.js';
+import {qrSVG} from './lib/qr.js';
 import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile} from './profile.js';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -128,6 +129,7 @@ function staffSubs() {
   judgeWatch(cid);
   unsubs.push(db.watch('rulesets', r => { ST.rulesets = r.sort((a, b) => a.name.localeCompare(b.name)); const sel = $('#rssel'); if (sel) { const v = sel.value; sel.innerHTML = rsOptions(); sel.value = v; } }));
   unsubs.push(db.watch(`contests/${cid}/judges`, j => { ST.unlocked = j; if (ST.tab === 'run') draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/checks`, x => { ST.checks = x; if (['run', 'dash'].includes(ST.tab) && !ST.dragging) draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/audit`, x => { ST.audit = x.sort((p, q) => q.at - p.at); if (ST.tab === 'scores' && !ST.editingLock) draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/disputes`, x => { ST.disputes = x.sort((p, q) => q.at - p.at); if (ST.tab === 'scores') draw(ST.tab); }));
   unsubs.push(db.watch('forms', f => { ST.forms = f.sort((a, b) => a.name.localeCompare(b.name)); }));
@@ -185,12 +187,12 @@ function draw(tab) {
   if (ST.shell !== shell || !$('#tabbody')) { app.innerHTML = shell + '<div id="tabbody"></div>'; ST.shell = shell; }
   ST.drawn = tab;
   if ((NEEDS[tab] || []).some(k => k === 'entries' ? STAFF() && !ST.loaded.entries : !ST.loaded[k])) { $('#tabbody').innerHTML = skLines(4); ST.drawn = null; return; }
-  ({info, register, live, schedule: scheduleTab, results, media, tv, judge, dash, checkin, run: runControl, scores: scoresTab, setup}[tab] || info)();
+  ({ck: ckTab, check: checkTab, practice: practiceTab, info, register, live, schedule: scheduleTab, results, media, tv, judge, dash, checkin, run: runControl, scores: scoresTab, setup}[tab] || info)();
 }
 // ---------- loading skeletons ----------
 const skLines = (n = 3) => Array.from({length: n}, (_, i) => `<div class="sk sk-card"><i class="sk-l w${60 + (i * 13) % 35}"></i><i class="sk-l s w${30 + (i * 17) % 40}"></i></div>`).join('');
 const skPage = () => `<div class="sk sk-hero"><i class="sk-l w40 s"></i><i class="sk-l w70 big"></i><i class="sk-l w30 s"></i></div><div class="tabs">${'<span class="sk sk-pill"></span>'.repeat(5)}</div>${skLines(4)}`;
-const NEEDS = {schedule: ['runs'], checkin: ['entries', 'runs'], dash: ['entries', 'runs', 'scores'], live: ['runs', 'scores'], run: ['runs'], judge: ['runs', 'scores'], results: ['runs', 'scores'], scores: ['runs', 'scores']};
+const NEEDS = {ck: ['entries', 'runs'], schedule: ['runs'], checkin: ['entries', 'runs'], dash: ['entries', 'runs', 'scores'], live: ['runs', 'scores'], run: ['runs'], judge: ['runs', 'scores'], results: ['runs', 'scores'], scores: ['runs', 'scores']};
 const dateStr = c => (c.dates || []).filter(d => d.date).map(d => `${esc(d.label || '')} ${esc(d.date)}`).join(' · ');
 
 // ---------- course maps (from the Crawlagon builder) ----------
@@ -208,7 +210,7 @@ function courseMapSVG(m) {
 }
 function info() {
   const c = ST.c;
-  $('#tabbody').innerHTML = `${myCard()}${c.theme === 'rumble' ? '<div class="mrrlogo"><img src="mrr/logo-full.jpg" alt="Mini Rock Rumble"></div>' : ''}${c.scoringSummary ? `<details class="card"><summary><b>How scoring works</b>${c.ruleset?.name ? ` <span class="sub">\u00b7 ${esc(c.ruleset.name)}${c.ruleset.version ? ' ' + esc(c.ruleset.version) : ''}</span>` : ''}</summary><div class="rules">${esc(c.scoringSummary)}</div>${c.ruleset?.source ? `<p class="sub"><a href="${esc(c.ruleset.source)}" target="_blank" rel="noopener">Official rules</a></p>` : ''}</details>` : ''}<div class="card"><div>${dateStr(c)}</div><div class="sub">${esc(c.location)}</div><p class="rules">${esc(c.about)}</p>
+  $('#tabbody').innerHTML = `${ST.mine && !ST.mine.present && user ? `<details class="card ckcode"><summary><b>My check-in code</b> <span class="sub">show it at the check-in table</span></summary>${ckCodeHTML(user.uid)}</details>` : ''}${myCard()}${c.theme === 'rumble' ? '<div class="mrrlogo"><img src="mrr/logo-full.jpg" alt="Mini Rock Rumble"></div>' : ''}${c.scoringSummary ? `<details class="card"><summary><b>How scoring works</b>${c.ruleset?.name ? ` <span class="sub">\u00b7 ${esc(c.ruleset.name)}${c.ruleset.version ? ' ' + esc(c.ruleset.version) : ''}</span>` : ''}</summary><div class="rules">${esc(c.scoringSummary)}</div>${c.ruleset?.source ? `<p class="sub"><a href="${esc(c.ruleset.source)}" target="_blank" rel="noopener">Official rules</a></p>` : ''}</details>` : ''}<div class="card"><div>${dateStr(c)}</div><div class="sub">${esc(c.location)}</div><p class="rules">${esc(c.about)}</p>
    ${c.regOpen ? `<a class="btn pri" href="#/c/${ST.cid}/register">Register</a>` : '<span class="pill w">Registration closed</span>'}</div>
    ${(c.courses || []).some(co => co.map) ? `<h2>Courses</h2>${(c.courses || []).filter(co => co.map).map(co => `<details class="card"><summary><b>${esc(co.name)}</b> <span class="sub">${esc(gateCountText(co.map))}</span></summary>${courseMapSVG(co.map)}${co.crawlagon ? `<p><a href="${esc(co.crawlagon)}" target="_blank" rel="noopener">Open in the Crawlagon builder (3D)</a></p>` : ''}</details>`).join('')}` : ''}
    ${c.generalRules ? `<h2>General rules</h2><div class="card rules">${esc(c.generalRules)}</div>` : ''}
@@ -335,6 +337,7 @@ function checkin() {
   // The search box and filters are drawn once, so live updates never steal the cursor while typing.
   if (!$('#ckhead')) $('#tabbody').innerHTML = `<div id="ckhead"><div class="row" id="ckstats"></div>
     <div class="row ckbar"><input type="search" id="q" class="grow" placeholder="Search first or last name…" autocomplete="off" enterkeyhint="search" value="${esc(ST.q || '')}"><button class="btn" data-a="walkin">+ Walk-in</button></div>
+    <div class="row"><button class="btn sm" data-a="ckscan">\u{1F4F7} Scan a check-in code</button></div>
     <div class="seg ckf">${[['all', 'All'], ['away', 'Not here yet'], ['owes', 'Owes money'], ['tech', 'Needs tech']].map(([k, l]) => `<button data-a="ckf" data-f="${k}">${l}</button>`).join('')}</div></div><div id="cklist"></div>`;
   $('#ckstats').innerHTML = `<span class="pill">${here}/${ST.entries.length} here</span><span class="pill">Collected $${coll} of $${owed}</span>` + waitlistHTML();
   document.querySelectorAll('.ckf button').forEach(x => x.classList.toggle('on', x.dataset.f === f));
@@ -418,8 +421,8 @@ function runControl() {
   ST.rcInit = true; ST.prevDeck = deckKey; ST.prevAlert = alertKey;
   const view = ST.rcView || (() => { try { return localStorage.getItem('sb_rcview'); } catch (e) { return null; } })() || 'courses';
   const seg = `<div class="seg"><button class="${view === 'courses' ? 'on' : ''}" data-a="rcview" data-v="courses">Courses</button><button class="${view === 'schedule' ? 'on' : ''}" data-a="rcview" data-v="schedule">Full schedule</button></div>`;
-  if (view === 'schedule') { $('#tabbody').innerHTML = seg + dutyPalette() + notReady() + schedHTML(schedRows(), true) + '<p class="sub">Drag \u2807 (or use \u25b2\u25bc) to move a run in its course\u2019s line. A judge you pick stays with the run unless they go off duty, take a break, or would be judging family; the schedule then picks someone else.</p>'; return; }
-  $('#tabbody').innerHTML = seg + (q.alerts.length ? q.alerts.map(a => `<div class="note"><b>${esc(nm(a.uid))}</b> is judging ${esc(c.courses.find(x => x.id === a.courseId).name)} but is ${a.reason}. Relieve them. Suggested: ${q.replacements.slice(0, 3).map(v => `<button class="btn sm" data-a="swap" data-c="${a.courseId}" data-u="${a.uid}" data-n="${v.uid}">${esc(v.name)}</button>`).join(' ') || 'no free volunteer present'} <button class="btn sm warn" data-a="relieve" data-c="${a.courseId}" data-u="${a.uid}">Just remove</button></div>`).join('') : '')
+  if (view === 'schedule') { $('#tabbody').innerHTML = seg + checksHTML() + dutyPalette() + notReady() + schedHTML(schedRows(), true) + '<p class="sub">Drag \u2807 (or use \u25b2\u25bc) to move a run in its course\u2019s line. A judge you pick stays with the run unless they go off duty, take a break, or would be judging family; the schedule then picks someone else.</p>'; return; }
+  $('#tabbody').innerHTML = seg + checksHTML() + (q.alerts.length ? q.alerts.map(a => `<div class="note"><b>${esc(nm(a.uid))}</b> is judging ${esc(c.courses.find(x => x.id === a.courseId).name)} but is ${a.reason}. Relieve them. Suggested: ${q.replacements.slice(0, 3).map(v => `<button class="btn sm" data-a="swap" data-c="${a.courseId}" data-u="${a.uid}" data-n="${v.uid}">${esc(v.name)}</button>`).join(' ') || 'no free volunteer present'} <button class="btn sm warn" data-a="relieve" data-c="${a.courseId}" data-u="${a.uid}">Just remove</button></div>`).join('') : '')
   + c.courses.map(co => { const o = q.courses[co.id];
     return `<div class="course"><h3>${esc(co.name)}</h3>
     <div class="sub">Now running</div>${o.running ? `<div class="now">${esc(o.running.display)}</div><div class="sub">${esc(cls(o.running.classId))}</div><button class="btn ok" data-a="st" data-r="${o.running.id}" data-v="done">End run (no score)</button> <button class="btn warn" data-a="st" data-r="${o.running.id}" data-v="back">Back to line</button>` : '<div class="muted">Nobody</div>'}
@@ -767,7 +770,7 @@ function live() {
     <div class="sub" style="margin-top:8px">On deck</div>${o.onDeck.map(r => `<div class="deck"><b>${esc(dn(r))}</b> <span class="sub">${esc(cls(r.classId))}</span></div>`).join('') || '<div class="muted">—</div>'}</div>`; }).join('')
     + '<h2>Leaderboard</h2>' + boardHTML();
 }
-function results() { $('#tabbody').innerHTML = resultsExtras() + `<div class="row exrow"><span class="sub grow">Lowest score wins. Ties are broken by the faster time.</span>${ST.scores.some(s => s.status === 'final') ? '<button class="btn sm" data-a="excopy">Copy as text</button><button class="btn sm" data-a="excsv">Download CSV</button>' : ''}</div>` + boardHTML(); }
+function results() { $('#tabbody').innerHTML = (ST.c.compId ? `<p><a class="btn sm" href="#/k/${ST.c.compId}">Season standings \u2192</a></p>` : '') + resultsExtras() + `<div class="row exrow"><span class="sub grow">Lowest score wins. Ties are broken by the faster time.</span>${ST.scores.some(s => s.status === 'final') ? '<button class="btn sm" data-a="excopy">Copy as text</button><button class="btn sm" data-a="excsv">Download CSV</button>' : ''}</div>` + boardHTML(); }
 // ---------- my runs (signed-in racer) ----------
 const ord = n => { const x = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (x[(v - 20) % 10] || x[v] || x[0]); };
 function myRuns() {
@@ -790,6 +793,119 @@ function myRuns() {
     return {r, lvl, text, cls: cls(r.classId), driver: r.k > 0 ? `Driver ${r.k + 1}` : ''};
   });
 }
+// ---------- pre-event device check ----------
+// One screen that checks a judge phone or the TV before the first run, and reports to Run control.
+const CHK = {};
+function checkTab() {
+  const body = $('#tabbody'), row = (k, label, help) => { const r = CHK[k]; return `<div class="chk ${r ? (r.ok ? 'ok' : r.warn ? 'warn' : 'bad') : ''}"><b>${r ? (r.ok ? '\u2713' : r.warn ? '!' : '\u2715') : '\u2022'}</b><div class="grow"><div><b>${label}</b></div><div class="sub">${r ? esc(r.msg) : help}</div></div></div>`; };
+  const all = ['version', 'net', 'clock', 'wake', 'sound'], done = all.every(k => CHK[k]), ready = done && all.every(k => CHK[k].ok || CHK[k].warn);
+  body.innerHTML = `<div class="card"><h2>Device check</h2><p class="sub">Run this on every judge phone and the TV before the first run.</p>
+    ${row('version', 'Newest version', 'Is this the latest Switchback?')}${row('net', 'Connection', 'Online, and how fast the database answers')}${row('clock', 'Clock', 'Matches the server, so both judges\u2019 timers agree')}
+    ${row('wake', 'Screen stays awake', 'The screen won\u2019t dim or lock during runs')}${row('sound', 'Sound', 'Loud enough to hear the countdown')}
+    ${CHK.sound?.ask ? '<div class="note">Did you hear the countdown clearly? <button class="btn sm pri" data-a="chkheard" data-v="1">Yes</button> <button class="btn sm" data-a="chkheard" data-v="0">No</button></div>' : ''}
+    ${row('alerts', 'Phone alerts (optional)', 'Only needed for drivers')}${row('home', 'Home-screen app (optional)', 'Full screen on iPhone')}
+    <p><button class="btn pri big" data-a="chkrun">${done ? 'Check again' : 'Start the check'}</button></p>
+    ${done ? (ready ? '<div class="good"><h3>\u2713 Ready for the event</h3></div>' : '<div class="note"><b>Fix the items marked \u2715, then check again.</b></div>') : ''}</div>`;
+}
+async function runChecks() {
+  for (const k in CHK) delete CHK[k]; checkTab();
+  // 1. version
+  try { const t = await (await fetch('build.js?v=' + Date.now(), {cache: 'no-store'})).text(), m = /BUILD = '([^']+)'/.exec(t); CHK.version = m?.[1] === BUILD ? {ok: true, msg: 'Up to date (' + BUILD + ')'} : {ok: false, msg: 'A newer version is out: reload the page'}; } catch (e) { CHK.version = {ok: false, msg: 'Couldn\u2019t check: ' + e.message}; }
+  checkTab();
+  // 2-3. connection and clock (one server round trip does both)
+  if (!navigator.onLine) { CHK.net = {ok: false, msg: 'Offline. Connect to Wi-Fi or turn on mobile data.'}; CHK.clock = {ok: false, msg: 'Needs a connection'}; }
+  else { const t0 = performance.now(); await syncClock(); const ms = Math.round(performance.now() - t0);
+    CHK.net = CLOCK_RTT != null ? (CLOCK_RTT < 800 ? {ok: true, msg: `Online \u00b7 database answers in ${CLOCK_RTT} ms`} : {warn: true, msg: `Slow (${CLOCK_RTT} ms). Move closer to Wi-Fi or use mobile data.`}) : {ok: false, msg: `Couldn\u2019t reach the database (${ms} ms)`};
+    CHK.clock = CLOCK_RTT != null && CLOCK_RTT < 1500 ? {ok: true, msg: `Matches the server (adjusted ${Math.abs(Math.round(OFFSET))} ms ${OFFSET >= 0 ? 'behind' : 'ahead'})`} : {ok: false, msg: 'Couldn\u2019t match the server clock. Check the connection and try again.'}; }
+  checkTab();
+  // 4. wake lock
+  await wake(true); CHK.wake = wl ? {ok: true, msg: 'Will stay on while Switchback is open'} : ('wakeLock' in navigator ? {ok: false, msg: 'Not allowed. In Settings, set Auto-Lock to Never during the event.'} : {warn: true, msg: 'This browser can\u2019t keep the screen on. Set Auto-Lock to Never in Settings.'});
+  // 5. sound (needs the tap that started this)
+  unlockAudio(); const a = audio(); if (!a) CHK.sound = {ok: false, msg: 'This browser can\u2019t play sound'};
+  else { for (let n = 0; n < 3; n++) beepLow(n); beepHigh(3); CHK.sound = {ask: true, warn: true, msg: 'Playing 3, 2, 1, GO\u2026 turn the volume all the way up and the ring/silent switch off'}; }
+  // 6-7. optional
+  CHK.alerts = !('Notification' in window) ? {warn: true, msg: 'Not available here'} : Notification.permission === 'granted' ? {ok: true, msg: 'Allowed'} : {warn: true, msg: 'Not turned on (drivers do this on the Schedule tab)'};
+  CHK.home = standalone() ? {ok: true, msg: 'Opened from the home screen'} : {warn: true, msg: isIOS ? 'Share \u2192 Add to Home Screen gives full screen' : 'Running in the browser'};
+  checkTab(); saveCheck();
+}
+function saveCheck() {
+  if (!user || !ST.cid) return;
+  const items = Object.fromEntries(Object.entries(CHK).map(([k, v]) => [k, v.ok ? 'ok' : v.warn ? 'warn' : 'bad']));
+  const ok = ['version', 'net', 'clock', 'wake', 'sound'].every(k => CHK[k] && (CHK[k].ok || (CHK[k].warn && !CHK[k].ask)));
+  const dev = (isIOS ? 'iPhone/iPad' : /Android/.test(navigator.userAgent) ? 'Android' : /Mac/.test(navigator.userAgent) ? 'Mac' : /Windows/.test(navigator.userAgent) ? 'Windows' : 'Device') + (standalone() ? ' app' : '');
+  db.set(`contests/${ST.cid}/checks/${user.uid}_${DEVICE}`, {uid: user.uid, name: user.name || user.email || '', device: dev, ok, items, offsetMs: Math.round(OFFSET), at: Date.now()}, false).catch(() => {});
+}
+function checksHTML() {
+  const today = (ST.checks || []).filter(c => Date.now() - c.at < 16 * 3600e3).sort((a, b) => b.at - a.at); if (!today.length) return '';
+  return `<details class="card"><summary><b>Device checks</b> <span class="sub">${today.filter(c => c.ok).length} of ${today.length} ready</span></summary>${today.map(c => `<div class="deck row"><span>${c.ok ? '\u2705' : '\u26a0\ufe0f'}</span><div class="grow">${esc(c.name)} <span class="sub">${esc(c.device)} \u00b7 ${new Date(c.at).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})}</span></div><span class="sub">${Object.entries(c.items || {}).filter(([, v]) => v === 'bad').map(([k]) => k).join(', ')}</span></div>`).join('')}</details>`;
+}
+
+// ---------- practice runs ----------
+// A pretend driver, run entirely on this phone: countdown, timer, scoring, finish and signature. Nothing is saved.
+let P = null, ptmr = null;
+function practiceTab() {
+  const c = ST.c, body = $('#tabbody'), btns = c.scoreButtons || [], lim = (c.timeLimitSec || 480) * 1000;
+  clearInterval(ptmr); body.classList.add('judgev');
+  if (!P) P = {phase: 'ready', counts: {}, classId: c.classes?.[0]?.id || '', timedOut: false};
+  const t = calcTotal({...rulesOf(), buttons: btns, counts: P.counts, timedOut: P.timedOut, pointOut: false});
+  const el = () => P.phase === 'running' ? now() - P.start : P.phase === 'done' ? P.stop - P.start : 0;
+  const head = `<div class="note practice"><b>Practice run</b>: nothing is saved. <button class="btn sm" data-a="pexit">Leave practice</button></div>`;
+  if (P.phase === 'ready') body.innerHTML = head + `<div class="card"><h2>Practice Driver</h2><label class="f">Class</label><select id="pcls">${(c.classes || []).map(k => `<option value="${k.id}" ${k.id === P.classId ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</select>
+    <p class="sub">Try the whole run: start, count with the buttons, stop the clock, then have someone sign.</p><button class="btn pri big" data-a="pstart">Start run and timer</button></div>`;
+  else if (P.phase === 'countdown') { body.innerHTML = head + `<div class="cdown"><div class="cdn" id="pcd">3</div><p>Get ready\u2026</p></div>`;
+    ptmr = setInterval(() => { const left = P.go - now(); if (left <= 0) { P.phase = 'running'; P.start = P.go; practiceTab(); return; } const g = $('#pcd'); if (g) g.textContent = Math.ceil(left / 1000); }, 50); }
+  else if (P.phase === 'running' || P.phase === 'done') {
+    body.innerHTML = head + `<div class="card"><div class="row"><b class="grow">Practice Driver</b><span class="sub">${esc((c.classes.find(k => k.id === P.classId) || {}).name || '')}</span></div>
+      <div class="jtimer" id="ptime">${fmtTime(el())}</div><div class="jtotal">${t.total} pts</div>
+      ${btns.map(b => `<div class="row" style="justify-content:space-between;padding:8px 0;border-top:1px dashed var(--line)"><div class="grow"><b>${esc(b.label)}</b><div class="sub">${b.pts >= 0 ? '+' : ''}${b.pts} per tap</div></div><span class="step"><button class="jb" data-a="pm" data-b="${b.id}" ${P.phase === 'done' ? 'disabled' : ''}>\u2212</button><b style="font:800 32px var(--head);min-width:34px;text-align:center">${P.counts[b.id] || 0}</b><button class="jb" data-a="pp" data-b="${b.id}" ${P.phase === 'done' ? 'disabled' : ''}>+</button></span></div>`).join('')}
+      ${P.phase === 'running' ? `<label class="f"><input type="checkbox" id="pto" ${P.timedOut ? 'checked' : ''}> Timed out</label><button class="btn pri big" data-a="pstop">Stop clock</button>`
+        : `<div class="good"><h3>${t.total} pts \u00b7 ${fmtTime(P.stop - P.start)}</h3><p>Now the driver signs:</p></div><canvas id="sigpad" class="sigpad"></canvas>
+           <div class="row"><button class="btn" data-a="pclear">Clear</button><button class="btn pri" data-a="pagain">Practice again</button></div>`}</div>`;
+    if (P.phase === 'done') sigPad($('#sigpad'));
+    if (P.phase === 'running') ptmr = setInterval(() => { const g = $('#ptime'), e = el(); if (g) g.textContent = fmtTime(e); if (e >= lim && !P.timedOut) { P.timedOut = true; buzzerEnd(); practiceTab(); } }, 100);
+  }
+}
+function practiceClick(a, t) {
+  if (!P) return false;
+  if (a === 'pstart') { P.classId = $('#pcls')?.value || P.classId; unlockAudio(); P.phase = 'countdown'; P.go = now() + 3000; for (let n = 0; n < 3; n++) beepLow(n); beepHigh(3); practiceTab(); return true; }
+  if (a === 'pp' || a === 'pm') { const b = t.dataset.b; P.counts[b] = Math.max(0, (P.counts[b] || 0) + (a === 'pp' ? 1 : -1)); warnTick(); practiceTab(); return true; }
+  if (a === 'pstop') { P.timedOut = !!$('#pto')?.checked || P.timedOut; P.stop = now(); P.phase = 'done'; practiceTab(); return true; }
+  if (a === 'pclear') { practiceTab(); return true; }
+  if (a === 'pagain') { P = null; practiceTab(); return true; }
+  if (a === 'pexit') { P = null; clearInterval(ptmr); location.hash = `#/c/${ST.cid}/judge`; return true; }
+  return false;
+}
+
+// ---------- QR check-in ----------
+// Each registrant's code is a link: /#/c/<event>/ck/<their id>. An organizer who scans it (in the app, or with the
+// phone's camera app, which opens the link) checks that person in. Anyone else opening it just sees the event.
+const ckLink = uid => `${location.origin}/#/c/${ST.cid}/ck/${uid}`;
+function ckCodeHTML(uid) { return `<div class="qrbox">${qrSVG(ckLink(uid), {px: 5})}<div class="sub">Show this at the check-in table</div></div>`; }
+async function ckTab() {
+  const body = $('#tabbody'), id = location.hash.split('/')[4] || '';
+  if (!STAFF()) { body.innerHTML = user && id === user.uid ? `<div class="card center"><h2>Your check-in code</h2>${ckCodeHTML(user.uid)}</div>` : '<div class="card">This is a check-in code. Show it at the check-in table.</div>'; return; }
+  if (!ST.loaded.entries) { body.innerHTML = '<div class="card">Loading\u2026</div>'; return; }
+  const e = entryById(id);
+  if (!e) { body.innerHTML = '<div class="card"><h2>Code not recognized</h2><p>This code isn\u2019t for someone registered at this event.</p></div>'; return; }
+  if (ST.ckDone !== e.id) { ST.ckDone = e.id; if (!e.present) await setPresent(e); }
+  const ee = entryById(id) || e, ss = slotsFor(ee), owe = ss.filter(s => !s.free && !s.run.paid).reduce((x, s) => x + s.fee, 0), tech = ss.filter(s => !s.run.tech).length;
+  body.innerHTML = `<div class="card ckok"><div class="big">\u2713</div><h2>${esc(ee.name)} is checked in</h2>
+    <p>${ss.length} run${ss.length === 1 ? '' : 's'}${owe ? ` \u00b7 <b>owes $${owe}</b>` : ' \u00b7 paid'}${tech ? ` \u00b7 <b>${tech} need${tech === 1 ? 's' : ''} tech</b>` : ' \u00b7 teched'}</p>
+    <div class="row"><a class="btn pri" href="#/c/${ST.cid}/checkin" data-a="ckopen" data-id="${ee.id}">Open in Check-in</a><button class="btn" data-a="ckscan">Scan the next code</button></div></div>`;
+}
+let scanStream = null;
+async function ckScan() {
+  if (!('BarcodeDetector' in window)) return toast('This browser can\u2019t scan codes. Use the phone\u2019s Camera app: point it at the code and tap the link. It opens Switchback and checks them in.', null, 9000);
+  const ov = document.createElement('div'); ov.className = 'scanov'; ov.innerHTML = '<video playsinline muted></video><div class="scanbox"></div><p>Point at a check-in code</p><button class="btn" data-a="ckscanx">Close</button>'; document.body.appendChild(ov);
+  try {
+    scanStream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment'}}); const v = ov.querySelector('video'); v.srcObject = scanStream; await v.play();
+    const det = new BarcodeDetector({formats: ['qr_code']});
+    const tick = async () => { if (!scanStream) return; try { const r = await det.detect(v), m = r.map(x => /#\/c\/([\w-]+)\/ck\/([\w-]+)/.exec(x.rawValue)).find(Boolean);
+      if (m) { ckScanStop(); if (m[1] !== ST.cid) return toast('That code is for a different event.'); dingDong(); location.hash = `#/c/${m[1]}/ck/${m[2]}`; return; } } catch (e) {} requestAnimationFrame(tick); };
+    tick();
+  } catch (e) { ckScanStop(); toast('Couldn\u2019t open the camera: ' + e.message); }
+}
+function ckScanStop() { scanStream?.getTracks().forEach(t => t.stop()); scanStream = null; document.querySelector('.scanov')?.remove(); }
 function myCard() {
   const m = myRuns(); if (!m.length) return '';
   return `<div class="card mine ${m.some(x => x.lvl >= 2) ? 'hot' : ''}"><h3>Your runs</h3>${m.map(x => `<div class="mrow lv${x.lvl}"><b>${esc(x.cls)}${x.driver ? ` <span class="sub">${x.driver}</span>` : ''}</b><span>${esc(x.text)}</span></div>`).join('')}
@@ -944,7 +1060,7 @@ function tv() {
   const podMain = pk ? `<div class="tvpodium"><div class="tvpod-h">${esc(pk.name)}</div>${podium(rankClass(ST.scores.filter(s => s.classId === pk.id)))}<div class="sub">${withScores.length > 1 ? `Class ${withScores.indexOf(pk) + 1} of ${withScores.length}` : ''}</div></div>` : '<div class="none">No results yet</div>';
   const snd = actx && actx.state === 'running' ? '' : '<span class="sub">Tap anywhere once to enable sound</span> ', main = ST.tvPodium ? podMain : `<div class="tvleft">${left}</div><div class="tvboard">${board || '<div class="none">No classes yet</div>'}</div>`;
   const root = $('#tabbody .tvroot'), put = (sel, html) => { const el = root.querySelector(sel); if (el && el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; } };
-  if (!root) $('#tabbody').innerHTML = `<div class="tvroot"><div class="tvhead"><div class="t" data-h="${esc(title)}">${title}</div><div class="prog">${prog}</div><div><span class="tvsnd">${snd}</span><button class="btn sm" data-a="tvpod">${ST.tvPodium ? 'Live board' : 'Podium'}</button> <button class="btn sm" data-a="fs">Full screen</button> <a class="btn sm" href="#/c/${ST.cid}/live">Exit</a></div></div>
+  if (!root) $('#tabbody').innerHTML = `<div class="tvroot"><div class="tvhead"><div class="t" data-h="${esc(title)}">${title}</div><div class="prog">${prog}</div><div><span class="tvsnd">${snd}</span><a class="btn sm" href="#/c/${ST.cid}/check">Check</a> <button class="btn sm" data-a="tvpod">${ST.tvPodium ? 'Live board' : 'Podium'}</button> <button class="btn sm" data-a="fs">Full screen</button> <a class="btn sm" href="#/c/${ST.cid}/live">Exit</a></div></div>
   <div class="tvmain">${main}</div></div>`;
   else { const t = root.querySelector('.tvhead .t'); if (t.dataset.h !== title) { t.innerHTML = title; t.dataset.h = title; } put('.prog', prog); put('.tvsnd', snd); put('.tvmain', main); }
   clearInterval(tmr);
@@ -1137,7 +1253,7 @@ const canRunClock = co => TWO() ? mySeat(co) === 'lead' : !!mySeat(co);
 const seatsFull = co => { const s = seatDoc(co); return !!(s.lead?.uid && s.second?.uid); };
 function cardSave(run, extra = {}, _now = false) {
   if (!run || !mySeat(run.courseId)) return;
-  const write = () => db.set(`contests/${ST.cid}/cards/${run.id}_${user.uid}`, {runId: run.id, uid: user.uid, name: jName(), seat: mySeat(run.courseId), counts: {...J.counts}, timedOut: !!J.timedOut, pointOut: !!J.pointOut, ts: Date.now(), confirmed: false, ...extra});
+  const write = () => db.set(`contests/${ST.cid}/cards/${run.id}_${user.uid}`, {runId: run.id, uid: user.uid, name: jName(), seat: mySeat(run.courseId), counts: {...J.counts}, taps: (J.taps || []).slice(-300), timedOut: !!J.timedOut, pointOut: !!J.pointOut, ts: Date.now(), confirmed: false, ...extra});
   // Written on every tap, not delayed: a background or locked phone may never run a delayed save.
   return write();
 }
@@ -1167,6 +1283,17 @@ function paintPartner() {
   cmp.lines.forEach(l => { const el = $('#pn_' + l.id); if (!el) return; el.className = 'pc ' + (l.partner === null ? '' : l.match ? 'ok' : 'bad');
     el.textContent = l.partner === null ? (p?.uid ? `${p.name}: waiting` : 'No partner yet') : `${p.name}: ${l.partner} ${l.match ? '\u2713' : '\u26a0'}`; });
 }
+// Where two judges' counts split: each judge's taps on a button, with the times; taps the other judge has no match
+// for within 5 seconds are marked, since that's usually the one to talk about.
+function splitHTML(bid, mine, theirs, pname) {
+  const tp = list => (list || []).filter(x => x.b === bid && x.t != null), a = tp(mine), b = tp(theirs);
+  if (!a.length && !b.length) return '';
+  const net = list => { const out = []; list.forEach(x => { if (x.d > 0) out.push({...x}); else { const i = out.length - 1; if (i >= 0) out.splice(i, 1); } }); return out; };   // a minus undoes the latest plus
+  const A = net(a), B = net(b), used = new Set();
+  A.forEach(x => { const j = B.findIndex((y, k) => !used.has(k) && Math.abs(y.t - x.t) <= 5000); if (j >= 0) { used.add(j); x.m = true; B[j].m = true; } });
+  const fmt = l => l.map(x => `<span class="${x.m ? '' : 'odd'}">${fmtTime(x.t).replace(/\.\d$/, '')}</span>`).join(' ') || '<span class="muted">none</span>';
+  return `<div class="splitrow"><div><span class="sub">You:</span> ${fmt(A)}</div><div><span class="sub">${esc(pname)}:</span> ${fmt(B)}</div></div>`;
+}
 function compareView(run, head) {
   if (J.finalizing === run.id) { $('#tabbody').innerHTML = head + '<div class="course"><p class="note">Saving the score\u2026</p></div>'; return; }
   { const s = seatDoc(run.courseId), btns = ST.c.scoreButtons || [], L = cardOf(run.id, s.lead?.uid), S2 = cardOf(run.id, s.second?.uid);
@@ -1184,7 +1311,7 @@ function compareView(run, head) {
   $('#tabbody').innerHTML = head + seatBar(run.courseId) + `<div class="course"><div class="now">${esc(run.display)}</div><div class="sub">${esc((c.classes.find(k => k.id === run.classId) || {}).name || '')}</div>
   ${J.pointOut ? `<div class="note out"><b>POINT OUT</b> at ${c.pointOut} points on your card.</div>` : ''}
   <h2>Compare cards</h2><div class="cmp"><div class="cmph"><span></span><span>You</span><span>${esc(p?.name || 'Partner')}</span><span></span></div>
-  ${cmp.lines.map(l => `<div class="cmpr ${l.match === false ? 'bad' : ''}"><span>${esc(l.label)}</span><span class="step"><button data-a="cm" data-b="${l.id}" ${iConf ? 'disabled' : ''}>\u2212</button><b>${l.mine}</b><button data-a="cp" data-b="${l.id}" ${iConf ? 'disabled' : ''}>+</button></span><b>${l.partner ?? '\u2014'}</b>${mark(l.match)}</div>`).join('')}
+  ${cmp.lines.map(l => (l.match === false && pc ? '<div class="splitwrap">' : '') + `<div class="cmpr ${l.match === false ? 'bad' : ''}"><span>${esc(l.label)}</span><span class="step"><button data-a="cm" data-b="${l.id}" ${iConf ? 'disabled' : ''}>\u2212</button><b>${l.mine}</b><button data-a="cp" data-b="${l.id}" ${iConf ? 'disabled' : ''}>+</button></span><b>${l.partner ?? '\u2014'}</b>${mark(l.match)}</div>` + (l.match === false && pc ? splitHTML(l.id, J.taps, pc.taps, p?.name || 'Partner') + '</div>' : '')).join('')}
   <div class="cmpr ${cmp.timedOut.match === false ? 'bad' : ''}"><span>Ran out of time (${toLabel(c)})</span><span><input type="checkbox" data-a="jto" ${J.timedOut ? 'checked' : ''} ${iConf ? 'disabled' : ''} aria-label="Ran out of time"></span><b>${cmp.timedOut.partner === null ? '\u2014' : cmp.timedOut.partner ? 'Yes' : 'No'}</b>${mark(cmp.timedOut.match)}</div></div>
   <div class="row" style="justify-content:space-between;margin-top:10px"><span>Official time <span class="sub">(lead judge)</span></span><b>${tLead != null ? fmtTime(tLead) : '<span class="muted">waiting for the lead to stop the clock</span>'}</b></div>
   <div class="row" style="justify-content:space-between"><b>Total</b><b class="now">${total}</b></div>
@@ -1256,6 +1383,7 @@ function judge() {
   const sync = !navigator.onLine ? '<span class="sync off">Offline: saving on this phone</span>' : pend ? `<span class="sync busy">Saving ${pend}\u2026</span>` : '<span class="sync ok">\u2713 Synced</span>';
   let head = `<div class="syncrow" id="syncrow">${sync}</div><div class="tabs">${courses.map(co => `<button class="tab ${co.id === J.courseId ? 'on' : ''}" data-a="jc" data-c="${co.id}">${esc(co.name)}${co.id === dc ? ' \u2022' : ''}</button>`).join('')}</div>`
     + (dc && dc !== J.courseId ? `<p class="note">You\u2019re assigned to <b>${esc(courses.find(x => x.id === dc)?.name || '')}</b>. <button class="btn sm" data-a="jc" data-c="${dc}">Go there</button></p>` : '') + breakNote();
+  if (!run && !J.runId) head += `<div class="row jtools"><a class="btn sm" href="#/c/${ST.cid}/check">Device check</a><a class="btn sm" href="#/c/${ST.cid}/practice">Practice run</a></div>`;
   const two = TWO();
   if (J.finishing && J.runId) { const prev = ST.runs.find(r => r.id === J.runId); if (prev?.state === 'done') { submitChime(); J = {courseId: J.courseId}; } }
   if (!mySeat(J.courseId)) return seatPicker(J.courseId, head);
@@ -1700,7 +1828,7 @@ document.addEventListener('click', async e => {
   else if (a === 'sndpanel') sndPanel();
   else if (a === 'sndtest') { dingDong(); setTimeout(() => clink(0), 1100); setTimeout(submitChime, 1400); }
   else if (a === 'jundo') { const b = (J.last || []).pop(); if (b) J.counts[b] = Math.max(0, (J.counts[b] || 0) - 1); J.pointOut = false; J.finishing = false; undoBloop(); const r = curRun(); if (r) liveSave(r); judge(); }
-  else if (a === 'jp' || a === 'jm') { const b = t.dataset.b, n = Math.max(0, (J.counts[b] || 0) + (a === 'jp' ? 1 : -1)); J.last = J.last || []; if (a === 'jp') J.last.push(b); else { const ix = J.last.lastIndexOf(b); if (ix >= 0) J.last.splice(ix, 1); } clink((ST.c.scoreButtons || []).findIndex(x => x.id === b), a === 'jm'); J.counts[b] = n; $('#n_' + b).textContent = n; const r = curRun(), c = ST.c; $('#tot').textContent = calcTotal({...rulesOf(), buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, pointOut: !!J.pointOut}).total; if (r) liveSave(r); if (a === 'jp') checkPointOut(); }
+  else if (a === 'jp' || a === 'jm') { const b = t.dataset.b, n = Math.max(0, (J.counts[b] || 0) + (a === 'jp' ? 1 : -1)); { const rr = curRun(); if (rr && n !== (J.counts[b] || 0)) { J.taps = J.taps || []; J.taps.push({b, d: a === 'jp' ? 1 : -1, t: rr.startedAt ? Math.max(0, Math.round(now() - rr.startedAt)) : null}); if (J.taps.length > 300) J.taps.shift(); } } J.last = J.last || []; if (a === 'jp') J.last.push(b); else { const ix = J.last.lastIndexOf(b); if (ix >= 0) J.last.splice(ix, 1); } clink((ST.c.scoreButtons || []).findIndex(x => x.id === b), a === 'jm'); J.counts[b] = n; $('#n_' + b).textContent = n; const r = curRun(), c = ST.c; $('#tot').textContent = calcTotal({...rulesOf(), buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, pointOut: !!J.pointOut}).total; if (r) liveSave(r); if (a === 'jp') checkPointOut(); }
   else if (a === 'jfinish') { const r = curRun(), lead = !TWO() || mySeat(r.courseId) === 'lead'; J.timeMs = lead ? Math.min(now() - r.startedAt, (ST.c.timeLimitSec || 180) * 1000) : null; J.finishing = true;
     if (lead) db.set(`contests/${ST.cid}/runs/${r.id}`, {stoppedMs: J.timeMs});
     if (TWO()) await cardSave(r, {atFinish: {...J.counts}, ...(lead ? {timeMs: J.timeMs} : {})}, true); if (TWO() && lead) liveSave(r); judge(); }
@@ -1740,6 +1868,12 @@ document.addEventListener('click', async e => {
       if (out) out.textContent = r.ok ? (test ? `Sample sent to ${user.email}.` : `Sent to ${j.sent} of ${j.of} drivers.`) : 'Not sent: ' + (j.error || r.status);
       if (r.ok && !test) db.set(`contests/${ST.cid}/live/state`, {resultsMailedAt: Date.now()}).catch(() => {}); } catch (e) { if (out) out.textContent = 'Not sent: ' + e.message; } }
   else if (a === 'shareres') shareResult(t.dataset.r);
+  else if (location.hash.includes('/practice') && practiceClick(a, t)) return;
+  else if (a === 'chkrun') runChecks();
+  else if (a === 'chkheard') { CHK.sound = t.dataset.v === '1' ? {ok: true, msg: 'Heard it clearly'} : {ok: false, msg: 'Too quiet: turn the volume up, flip the silent switch off, or use a speaker'}; checkTab(); saveCheck(); }
+  else if (a === 'ckscan') ckScan();
+  else if (a === 'ckscanx') ckScanStop();
+  else if (a === 'ckopen') { ST.q = (entryById(t.dataset.id)?.name || '').split(' ')[0]; }
   else if (a === 'cancelscore') { ST.editing = null; scoresTab(); }
   else if (a === 'savescore') saveScore();
   else if (a === 'delscore') { const id = ST.editing.runId, why = ($('#ereason')?.value || '').trim(); if (!why) { $('#ereason')?.focus(); return toast('Please say why the score is being deleted.'); } audit(id, 'delete', ST.scores.find(x => x.id === id), null, why); const snap = snapDocs([`contests/${ST.cid}/scores/${id}`, `contests/${ST.cid}/runs/${id}`]); await db.del(`contests/${ST.cid}/scores/${id}`); await db.set(`contests/${ST.cid}/runs/${id}`, {state: 'waiting', seq: Date.now(), startedAt: null}); ST.editing = null; scoresTab(); toast('Score deleted and the run put back in the queue.', () => restoreDocs(snap), 10000); }
