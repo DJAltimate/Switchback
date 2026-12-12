@@ -117,7 +117,7 @@ export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle =
     x.judges = out; x.swap = out.map((j, s) => { const sat = (seats[co] || [])[s] || null; return !!j && !!sat && j !== sat; });   // someone else is in that seat now
   });
   return {
-    rows: rows.map((x, i) => ({id: x.r.id, uid: x.r.uid, courseId: x.r.courseId, classId: x.r.classId, state: x.r.state, present: !!x.r.present, display: x.r.display,
+    rows: rows.map((x, i) => ({id: x.r.id, uid: x.r.uid, courseId: x.r.courseId, classId: x.r.classId, state: x.r.state, present: !!x.r.present, display: x.r.display, carNumber: x.r.carNumber || '',
       rank: i, start: Math.round(x.start), end: Math.round(x.end), restUntil: Math.round(x.restUntil || 0), pinOrder: !!x.r.pinOrder, judges: x.judges, swap: x.swap, flags: [...new Set(x.flags)]})),
     loads: load
   };

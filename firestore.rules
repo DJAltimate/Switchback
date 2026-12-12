@@ -75,6 +75,17 @@ service cloud.firestore {
       allow read, write: if signedIn() && request.auth.uid == uid;
     }
     // Anyone can file a bug report (create only); only admins can read, triage or delete them.
+    // Driver profile and garage: each person's own.
+    match /profiles/{uid} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['first', 'last', 'carNumber', 'updatedAt']) && request.resource.data.get('carNumber', '') is string && request.resource.data.get('carNumber', '').size() <= 4;
+      match /cars/{car} {
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['name', 'model', 'notes', 'photo', 'ts'])
+          && request.resource.data.name is string && request.resource.data.name.size() <= 40 && request.resource.data.get('photo', '') is string && request.resource.data.get('photo', '').size() <= 300000;
+      }
+    }
     match /bugs/{id} {
       allow create: if validBug(request.resource.data);
       allow read, update, delete: if isAdmin();
@@ -116,6 +127,14 @@ service cloud.firestore {
         allow update, delete: if isStaff(cid);
         // A judge can mark themselves off or back on duty (the schedule then skips or uses them).
         allow update: if signedIn() && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['off']) && request.resource.data.off is bool;
+      }
+      // Score change history: anyone who scores can add an entry; nobody can change or delete one.
+      match /audit/{id} {
+        allow read: if isStaff(cid);
+        allow create: if (isStaff(cid) || isJudge(cid)) && request.resource.data.by == request.auth.uid && request.resource.data.keys().hasOnly(['runId', 'display', 'classId', 'action', 'before', 'after', 'reason', 'by', 'byName', 'at']);
+      }
+      match /disputes/{id} {
+        allow read, write: if isStaff(cid);
       }
       // Phone alert addresses for one person's devices. Only organizers (who send the alerts) and the person can read them.
       match /push/{uid} {

@@ -8,6 +8,8 @@ import {formOf, fieldsHTML, readAnswer, missingAnswers, cleanAnswers, answersTex
 import {cardSig, compareCards, canFinalize} from './lib/twojudge.js';
 import {BUILD} from './build.js';
 import {planSchedule, cycleTimes, orderChanged, sameFamily} from './lib/schedule.js';
+import {eventStats} from './lib/stats.js';
+import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile} from './profile.js';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid8 = () => Math.random().toString(36).slice(2, 8);
@@ -22,6 +24,7 @@ async function main() {
   // Every live feed notes when it last delivered data, so a bug report can show a stalled feed.
   { const w = db.watch.bind(db); db.watch = (p, cb) => w(p, v => { feedSeen(p); cb(v); }); }
   initBugs({db: () => db, user: () => user, esc, toast, state: diagState});
+  initProfile({db: () => db, user: () => user, esc, toast, contests: () => CONTESTS || [], rankClass, fmtTime, state: ST});
   document.addEventListener('click', e => { const t = e.target.closest?.('[data-a],[data-bug],button,a.tab'); if (t) blog('tap ' + (t.dataset.a || t.dataset.bug || '') + ' "' + (t.textContent || '').trim().slice(0, 30) + '"'); }, true);
   initOrgs({db: () => db, user: () => user, esc, toast, idToken: () => db.idToken(), sk: n => skLines(n), setApps: n => { const b = $('#appn'); if (b) { b.textContent = n || ''; b.hidden = !n; } },
     addUnsub: f => unsubs.push(f), theme: t => applyTheme(t), titleHtml: c => titleHtml(c), themes: () => THEMES, dateStr: c => dateStr(c).replace(/&amp;/g, '&'), contests: () => CONTESTS, onContests,
@@ -31,12 +34,12 @@ async function main() {
   if (DEMO) { $('#demo').hidden = false; seedDemo(); }
   let bugSub = null;
   netBanner();
-  db.onAuth(u => { user = u; if (u) syncClock(); bugSub?.(); bugSub = null; clearSubs(); who(); if (u?.admin) bugSub = watchBugCount(n => { const b = $('#bugn'); if (b) { b.textContent = n || ''; b.hidden = !n; } }); route(); });
+  db.onAuth(u => { user = u; ST.profile = undefined; ST.cars = undefined; if (u) syncClock(); bugSub?.(); bugSub = null; clearSubs(); who(); if (u?.admin) bugSub = watchBugCount(n => { const b = $('#bugn'); if (b) { b.textContent = n || ''; b.hidden = !n; } }); route(); });
   addEventListener('hashchange', route);
 }
 function who() {
   const snd = '<button class="btn sm" data-a="sndpanel">♪ Sound</button> ';
-  $('#who').innerHTML = snd + (user ? `<span class="muted">${esc(user.email)}${user.admin ? ' · admin' : myComps().length ? ' · moderator' : ''}</span> ${user.admin ? '<a class="btn sm" href="#/admin">Admin <b id="appn" class="bugn" hidden></b></a> <a class="btn sm" href="#/bugs">Bugs <b id="bugn" class="bugn" hidden></b></a> ' : ''}<button class="btn sm" data-a="out">Sign out</button>` : `<a class="btn sm" href="#/signin">Sign in</a>`);
+  $('#who').innerHTML = snd + (user ? `<span class="muted">${esc(user.email)}${user.admin ? ' · admin' : myComps().length ? ' · moderator' : ''}</span> ${user.admin ? '<a class="btn sm" href="#/admin">Admin <b id="appn" class="bugn" hidden></b></a> <a class="btn sm" href="#/bugs">Bugs <b id="bugn" class="bugn" hidden></b></a> ' : ''}<a class="btn sm" href="#/me">My garage</a> <button class="btn sm" data-a="out">Sign out</button>` : `<a class="btn sm" href="#/signin">Sign in</a>`);
 }
 let lastHash = '';
 const THEMES = {'': 'Switchback (default)', rumble: 'Mini Rock Rumble'};
@@ -70,6 +73,7 @@ function route() {
   ST_last = null; applyTheme(''); { const bk = $('#brk'); if (bk) bk.hidden = true; } document.documentElement.style.removeProperty('--acc');
   if (p[0] === 'signin') return signInPage();
   if (p[0] === 'bugs') return bugsPage(app, unsubs);
+  if (p[0] === 'me') return profilePage(app);
   if (p[0] === 'apply') return applyPage(app, unsubs);
   if (p[0] === 'admin') return adminPage(app, unsubs);
   if (p[0] === 'k' && p[1]) return compPage(app, unsubs, p[1]);
@@ -123,6 +127,8 @@ function staffSubs() {
   judgeWatch(cid);
   unsubs.push(db.watch('rulesets', r => { ST.rulesets = r.sort((a, b) => a.name.localeCompare(b.name)); const sel = $('#rssel'); if (sel) { const v = sel.value; sel.innerHTML = rsOptions(); sel.value = v; } }));
   unsubs.push(db.watch(`contests/${cid}/judges`, j => { ST.unlocked = j; if (ST.tab === 'run') draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/audit`, x => { ST.audit = x.sort((p, q) => q.at - p.at); if (ST.tab === 'scores' && !ST.editingLock) draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/disputes`, x => { ST.disputes = x.sort((p, q) => q.at - p.at); if (ST.tab === 'scores') draw(ST.tab); }));
   unsubs.push(db.watch('forms', f => { ST.forms = f.sort((a, b) => a.name.localeCompare(b.name)); }));
   unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; ST.entries = e; ST.loaded.entries = true; draw(ST.tab); }));
 }
@@ -152,6 +158,7 @@ function draw(tab) {
   if (tab === 'scores' && ST.editing && ST.drawn === 'scores') return;
   if (tab === 'judge' && J.counting) return;
   if (ST.c && STAFF()) publishSoon();
+  setTimeout(installNudge, 1500);
   if ((tab === 'run' || tab === 'schedule') && (ST.dragging || document.activeElement?.matches?.('select[data-a=sjudge]'))) return;
   if (tab === 'judge' && J.signing && ST.drawn === 'judge') return;   // never wipe a signature in progress
   if (tab === 'judge' && ST.drawn === 'judge' && J.runId && !J.finishing) { const r = curRun(); if (r && r.state === 'running') return; }
@@ -199,8 +206,10 @@ function register() {
   if (!user) { body.innerHTML = `<div class="card"><p>Please sign in to register.</p><a class="btn pri" href="#/signin">Sign in</a></div>`; return; }
   const mine = ST.mine;
   if (!c.regOpen && !mine) { body.innerHTML = '<div class="card"><span class="pill w">Registration is closed.</span></div>'; return; }
+  if (ST.profile === undefined) { ST.profile = null; Promise.all([loadProfile(user.uid), loadCars(user.uid)]).then(([p, cars]) => { ST.profile = p || {}; ST.cars = cars;
+    if (!ST.mine && p?.first && reg.cid === ST.cid && !reg.typed) { reg.first = p.first; reg.last = p.last || reg.last; } if (ST.tab === 'register') register(); }); }
   if (!reg.init || reg.cid !== ST.cid) {
-    Object.assign(reg, {init: true, cid: ST.cid, first: (user.name || '').split(' ')[0] || '', last: (user.name || '').split(' ').slice(1).join(' '), heard: '', prev: '', setup: '', judge: '', adult: '', young: 0, counts: {}, ack: false, age13: false, freeAsk: false, answers: {}}, mine ? mine.form || {} : {});
+    Object.assign(reg, {init: true, cid: ST.cid, cars: {}, first: ST.profile?.first || (user.name || '').split(' ')[0] || '', last: ST.profile?.last || (user.name || '').split(' ').slice(1).join(' '), heard: '', prev: '', setup: '', judge: '', adult: '', young: 0, counts: {}, ack: false, age13: false, freeAsk: false, answers: {}}, mine ? mine.form || {} : {});
     // Older entries kept these two answers as their own fields.
     reg.answers = {...(reg.heard ? {heard: reg.heard} : {}), ...(reg.prev ? {prev: reg.prev} : {}), ...(reg.answers || {})};
   }
@@ -219,9 +228,10 @@ function register() {
   ${F.setup ? `<label class="f">${esc(F.setupLabel)}</label>${radio('setup', ['Yes, happy to help', 'No'])}` : ''}
   ${F.judge ? `<label class="f">${esc(F.judgeLabel)}</label>${radio('judge', [['confident', 'Yes, I feel confident judging'], ['learn', "I haven't judged before but I'm willing to learn"], ['no', 'No']])}` : ''}
   ${F.freeAsk && F.freeAskLabel ? `<label class="f"><input type="checkbox" name="freeAsk" ${reg.freeAsk ? 'checked' : ''}> ${esc(F.freeAskLabel)}</label>` : ''}
-  <h2>Classes</h2>${F.classIntro ? `<p>${esc(F.classIntro)}</p>` : ''}<p class="sub">${maxD > 1 ? `Choose how many drivers you will enter in each class (0 for none). You can enter up to ${maxD}.` : 'Choose the classes you will enter.'}</p>
+  <h2>Classes</h2>${ST.cars && !ST.cars.length ? '<p class="sub">Tip: add your cars in <a href="#/me">My garage</a> to pick which car runs each class, and keep your car number between events.</p>' : ''}${F.classIntro ? `<p>${esc(F.classIntro)}</p>` : ''}<p class="sub">${maxD > 1 ? `Choose how many drivers you will enter in each class (0 for none). You can enter up to ${maxD}.` : 'Choose the classes you will enter.'}</p>
   ${(c.classes || []).map(k => `<label class="f">${esc(k.name)} <span class="sub">$${k.feeAdult} / $${k.feeYoung}</span></label>
     <select data-cls="${k.id}">${Array.from({length: maxD + 1}, (_, n) => `<option ${Number(reg.counts[k.id] || 0) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
+    ${Number(reg.counts[k.id] || 0) > 0 && ST.cars?.length ? `<div class="row carpick"><span class="sub">Car</span><select data-car="${k.id}"><option value="">Not picked yet</option>${ST.cars.map(x => `<option value="${x.id}" ${reg.cars?.[k.id] === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
     ${Number(reg.counts[k.id] || 0) > 0 && k.rules ? `<details><summary>Rules for ${esc(k.name)}</summary><div class="rules">${esc(k.rules)}</div></details>` : ''}`).join('')}
   <label class="f"><input type="checkbox" name="ack" ${reg.ack ? 'checked' : ''}> I have read the rules for the classes I chose.</label>
   <p><button class="btn pri big" type="submit">${mine ? 'Update registration' : 'Submit registration'}</button></p><div id="rmsg"></div></form>`;
@@ -251,11 +261,13 @@ async function submitReg(form) {
   const entry = {uid: user.uid, name: `${r.first.trim()} ${r.last.trim()}`, email: user.email, heard: String(answers.heard || ''), prev: answers.prev === 'Yes',
     setup: F.setup ? String(r.setup).startsWith('Yes') : false, judge: F.judge ? r.judge : 'no', adult: r.adult.startsWith('Yes'), young: F.askYoung ? Number(r.young) : 0, counts, ack: true,
     freeAsk: !!(F.freeAsk && r.freeAsk), answers,
+    carNumber: String(ST.profile?.carNumber || ''), cars: Object.fromEntries(Object.entries(r.cars || {}).filter(([k, v]) => v && counts[k]).map(([k, v]) => [k, {id: v, name: (ST.cars || []).find(x => x.id === v)?.name || ''}])),
     ts: Date.now(), present: ST.mine ? !!ST.mine.present : false, free: ST.mine ? ST.mine.free || 0 : 0,
-    form: {first: r.first, last: r.last, setup: r.setup, judge: r.judge, adult: r.adult, young: r.young, counts, ack: true, age13: true, freeAsk: !!r.freeAsk, answers}};
+    form: {cars: r.cars || {}, first: r.first, last: r.last, setup: r.setup, judge: r.judge, adult: r.adult, young: r.young, counts, ack: true, age13: true, freeAsk: !!r.freeAsk, answers}};
   msg.innerHTML = '<p class="muted">Saving…</p>';
   try {
     await db.set(`contests/${ST.cid}/entries/${user.uid}`, entry, false);
+    if (!ST.profile?.first || ST.profile.first !== r.first.trim() || ST.profile.last !== r.last.trim()) { saveProfile(user.uid, {first: r.first.trim(), last: r.last.trim()}).catch(() => {}); ST.profile = {...(ST.profile || {}), first: r.first.trim(), last: r.last.trim()}; }
     let emailed = false;
     if (!DEMO) { try { const res = await fetch('/api/confirm', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({contestId: ST.cid, idToken: await db.idToken()})}); emailed = res.ok; } catch (e) {} }
     msg.innerHTML = `<div class="good"><h3>You're in!</h3>${emailed ? 'A confirmation email with your class rules is on its way.' : DEMO ? '(Demo: an email would be sent here.)' : 'We could not send the confirmation email, but your entry is saved.'}</div>`;
@@ -272,7 +284,7 @@ function slotsFor(e) {
   } });
   applyFree(out, e.free || 0); return out;
 }
-const baseRun = (e, s) => ({uid: e.id, classId: s.k.id, courseId: s.k.courseId, k: s.i, young: s.young, display: s.i === 0 && e.adult ? disp(e.name) : `${disp(e.name)} (driver ${s.i + 1})`, present: !!e.present, seq: Date.now() + s.i, state: 'waiting', paid: false, tech: false});
+const baseRun = (e, s) => ({uid: e.id, classId: s.k.id, courseId: s.k.courseId, k: s.i, young: s.young, carNumber: e.carNumber || '', carId: e.cars?.[s.k.id]?.id || '', carName: e.cars?.[s.k.id]?.name || '', display: s.i === 0 && e.adult ? disp(e.name) : `${disp(e.name)} (driver ${s.i + 1})`, present: !!e.present, seq: Date.now() + s.i, state: 'waiting', paid: false, tech: false});
 // A run joins the end of its course's line the moment it becomes fully checked in (present, teched, paid or free),
 // so someone finishing check-in late doesn't push back people who were ready earlier.
 const ready = (r, free) => !!(r.present && r.tech && (r.paid || free));
@@ -334,6 +346,8 @@ async function walkIn() {
 }
 
 // ---------- run control (admin) ----------
+// A driver's name with their car number in front, when they have one: "#12 Alex R."
+const dn = x => (x?.carNumber ? '#' + x.carNumber + ' ' : '') + (x?.display || '');
 const runsNow = () => ST.runs.map(r => ({...r, courseId: r.courseId || (ST.c.classes.find(k => k.id === r.classId) || {}).courseId}));
 function queueNow() {
   const c = ST.c;
@@ -358,9 +372,9 @@ function runControl() {
   + c.courses.map(co => { const o = q.courses[co.id];
     return `<div class="course"><h3>${esc(co.name)}</h3>
     <div class="sub">Now running</div>${o.running ? `<div class="now">${esc(o.running.display)}</div><div class="sub">${esc(cls(o.running.classId))}</div><button class="btn ok" data-a="st" data-r="${o.running.id}" data-v="done">End run (no score)</button> <button class="btn warn" data-a="st" data-r="${o.running.id}" data-v="back">Back to line</button>` : '<div class="muted">Nobody</div>'}
-    <div class="sub" style="margin-top:10px">Called to the line</div>${o.called ? `<div class="now">${esc(o.called.display)}</div><div class="sub">${esc(cls(o.called.classId))}</div>${seatDoc(co.id).lead?.uid ? `<span class="note">${esc(leadFirst(co.id))} starts this run from the judge screen.</span>` : `<button class="btn pri" data-a="rcstart" data-r="${o.called.id}">Start run</button>`} <button class="btn warn" data-a="st" data-r="${o.called.id}" data-v="back">No-show (to back)</button>` : '<div class="muted">Nobody</div>'}
+    <div class="sub" style="margin-top:10px">Called to the line</div>${o.called ? `<div class="now">${esc(dn(o.called))}</div><div class="sub">${esc(cls(o.called.classId))}</div>${seatDoc(co.id).lead?.uid ? `<span class="note">${esc(leadFirst(co.id))} starts this run from the judge screen.</span>` : `<button class="btn pri" data-a="rcstart" data-r="${o.called.id}">Start run</button>`} <button class="btn warn" data-a="st" data-r="${o.called.id}" data-v="back">No-show (to back)</button>` : '<div class="muted">Nobody</div>'}
     <div class="sub" style="margin-top:10px">On deck (${o.waitingCount} waiting)</div>
-    ${o.onDeck.map((r, i) => `<div class="deck row"><div class="grow"><b>${esc(r.display)}</b> <span class="sub">${esc(cls(r.classId))}</span></div>${i === 0 && !o.called && !o.running ? `<button class="btn pri sm" data-a="st" data-r="${r.id}" data-v="called">Call</button>` : ''}<button class="btn sm" data-a="st" data-r="${r.id}" data-v="back">To back</button></div>`).join('') || '<div class="muted">Nobody ready. Check people in and tick tech.</div>'}
+    ${o.onDeck.map((r, i) => `<div class="deck row"><div class="grow"><b>${esc(dn(r))}</b> <span class="sub">${esc(cls(r.classId))}</span></div>${i === 0 && !o.called && !o.running ? `<button class="btn pri sm" data-a="st" data-r="${r.id}" data-v="called">Call</button>` : ''}<button class="btn sm" data-a="st" data-r="${r.id}" data-v="back">To back</button></div>`).join('') || '<div class="muted">Nobody ready. Check people in and tick tech.</div>'}
     ${TWO() ? `<div class="sub" style="margin-top:10px">Scoring seats</div><div class="row"><span class="pill">Lead: ${esc(seatDoc(co.id).lead?.name || 'open')}</span><span class="pill">Second: ${esc(seatDoc(co.id).second?.name || 'open')}</span>${seatDoc(co.id).lead || seatDoc(co.id).second ? `<button class="btn sm" data-a="clearseat" data-c="${co.id}">Clear seats</button>` : ''}</div>` : ''}
     <div class="sub" style="margin-top:10px">Judges on duty</div>
     <div class="row">${(dutyMap()[co.id] || []).map(u => `<span class="pill">${esc(nm(u))} <button class="rm" data-a="relieve" data-c="${co.id}" data-u="${u}">✕</button></span>`).join('') || '<span class="muted">None</span>'}
@@ -536,7 +550,7 @@ function schedHTML(rows, staff) {
   const body = list.map(({r, n}) => `<div class="srow ${user && r.uid === user.uid ? 'mine' : ''} st-${r.state}" data-r="${r.id}" data-st="${r.state}">
     ${staff ? (r.state === 'waiting' ? `<span class="sh" data-drag="${r.id}" title="Drag to move" aria-hidden="true">⠇</span>` : '<span></span>') : ''}
     <span class="sn">${n}</span><span class="stime">${when(r)}</span>
-    <span class="sname"><b>${esc(r.display)}</b><small>${esc(cls(r.classId))} · ${esc(course(r.courseId))}</small>${flag(r)}</span>
+    <span class="sname"><b>${esc(dn(r))}</b><small>${esc(cls(r.classId))} · ${esc(course(r.courseId))}</small>${flag(r)}</span>
     ${jcell(r)}
     ${staff ? (r.state === 'waiting' ? `<span class="smv"><button class="btn sm" data-a="smove" data-r="${r.id}" data-d="-1" aria-label="Move up">▲</button><button class="btn sm" data-a="smove" data-r="${r.id}" data-d="1" aria-label="Move down">▼</button></span>` : '<span></span>') : ''}
   </div>`).join('');
@@ -617,6 +631,27 @@ document.addEventListener('dragover', e => { const s = e.target.closest?.('.sjsl
 document.addEventListener('dragleave', e => { e.target.closest?.('.sjslot')?.classList.remove('over'); });
 document.addEventListener('drop', e => { const s = e.target.closest?.('.sjslot'); if (!s) return; e.preventDefault(); s.classList.remove('over'); const u = e.dataTransfer.getData('text/plain'); if (u) pinJudge(s.dataset.r, Number(s.dataset.s), u); });
 
+// ---- home-screen app: everyone on a phone gets a one-time nudge to install it ----
+let installEvt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; installNudge(); });
+addEventListener('appinstalled', () => { installEvt = null; const el = $('#inst'); if (el) el.hidden = true; toast('Switchback is on your home screen.'); });
+function installNudge() {
+  const el = $('#inst'); if (!el) return;
+  const phone = isIOS || /Android/i.test(navigator.userAgent), until = Number((() => { try { return localStorage.getItem('sb_inst_snooze'); } catch (e) { return 0; } })() || 0);
+  if (!phone || standalone() || !ST.c || !['info', 'live', 'schedule', 'register', 'results'].includes(ST.tab) || Date.now() < until || (!installEvt && !isIOS)) { el.hidden = true; return; }
+  if (!el.hidden) return;
+  el.innerHTML = `<img src="icon-192.png" alt=""><div class="grow"><b>Add Switchback to your home screen</b><div class="sub">${installEvt ? 'Opens full screen like an app, and lets you get alerts when you\u2019re up.' : 'Tap <b>Share</b> <span aria-hidden="true">\u2191\u20de</span> at the bottom of Safari, then <b>Add to Home Screen</b>. Opening it from there gives you full screen and phone alerts when you\u2019re up.'}</div></div>
+    ${installEvt ? '<button class="btn pri sm" data-a="instgo">Install</button>' : ''}<button class="btn sm" data-a="instno" aria-label="Not now">Not now</button>`;
+  el.hidden = false;
+}
+document.addEventListener('click', async e => {
+  const t = e.target.closest?.('[data-a=instgo],[data-a=instno]'); if (!t) return;
+  if (t.dataset.a === 'instgo' && installEvt) { installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); installEvt = null; if (r?.outcome !== 'accepted') snooze(3); }
+  else snooze(14);
+  $('#inst').hidden = true;
+  function snooze(days) { try { localStorage.setItem('sb_inst_snooze', String(Date.now() + days * 864e5)); } catch (x) {} }
+});
+
 // ---- phone alerts (Web Push) ----
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -677,8 +712,8 @@ function live() {
   const c = ST.c, {q} = queueNow(), cls = id => (c.classes.find(k => k.id === id) || {}).name || '';
   $('#tabbody').innerHTML = myCard() + `<p class="sub">Updates automatically. Use <a href="#/c/${ST.cid}/live" data-a="bigscreen">big screen mode</a> on a TV.</p>` + c.courses.map(co => { const o = q.courses[co.id];
     return `<div class="course"><h3>${esc(co.name)}</h3><div class="sub">Running now</div><div class="now">${o.running ? esc(o.running.display) : '—'}</div><div class="sub">${o.running ? esc(cls(o.running.classId)) : ''}</div>
-    ${o.called ? `<div class="sub" style="margin-top:8px">At the line</div><div class="now" style="font-size:20px">${esc(o.called.display)}</div>` : ''}
-    <div class="sub" style="margin-top:8px">On deck</div>${o.onDeck.map(r => `<div class="deck"><b>${esc(r.display)}</b> <span class="sub">${esc(cls(r.classId))}</span></div>`).join('') || '<div class="muted">—</div>'}</div>`; }).join('')
+    ${o.called ? `<div class="sub" style="margin-top:8px">At the line</div><div class="now" style="font-size:20px">${esc(dn(o.called))}</div>` : ''}
+    <div class="sub" style="margin-top:8px">On deck</div>${o.onDeck.map(r => `<div class="deck"><b>${esc(dn(r))}</b> <span class="sub">${esc(cls(r.classId))}</span></div>`).join('') || '<div class="muted">—</div>'}</div>`; }).join('')
     + '<h2>Leaderboard</h2>' + boardHTML();
 }
 function results() { $('#tabbody').innerHTML = `<div class="row exrow"><span class="sub grow">Lowest score wins. Ties are broken by the faster time.</span>${ST.scores.some(s => s.status === 'final') ? '<button class="btn sm" data-a="excopy">Copy as text</button><button class="btn sm" data-a="excsv">Download CSV</button>' : ''}</div>` + boardHTML(); }
@@ -724,6 +759,27 @@ function myAlerts() {
 }
 
 // ---------- contest-day dashboard (admin) ----------
+// After-event numbers (they fill in as the day goes): pace per course, waits, judges' work, busiest hour.
+function numbersHTML(runs) {
+  const nameOf = u => (ST.entries || []).find(e => e.id === u)?.name || (ST.unlocked || []).find(j => j.id === u)?.name || '';
+  const s = eventStats({runs, scores: ST.scores || [], courses: ST.c.courses || [], nameOf, audit: ST.audit || [], disputes: ST.disputes || []});
+  if (!s.runs) return '';
+  const m = ms => ms == null ? '\u2013' : ms < 60e3 ? Math.round(ms / 1e3) + 's' : (ms / 60e3).toFixed(1) + ' min';
+  const hm = ms => `${Math.floor(ms / 3600e3)}h ${Math.round(ms % 3600e3 / 60e3)}m`, clock = t => new Date(t).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+  const maxH = Math.max(...s.perHour.map(h => h.runs));
+  return `<h2>${s.waiting ? 'Event numbers so far' : 'After-event numbers'}</h2>
+  <div class="dgrid">
+    <div class="dtile"><b>${hm(s.lengthMs)}</b><span>first call to last finish</span><i>${clock(s.start)} \u2013 ${clock(s.end)}</i></div>
+    <div class="dtile"><b>${s.runs}</b><span>runs by ${s.drivers} drivers</span><i>${s.timeouts} timed out \u00b7 ${s.pointOuts} pointed out</i></div>
+    <div class="dtile"><b>${m(s.avgWaitMs)}</b><span>average wait in line</span><i>longest ${m(s.maxWaitMs)}</i></div>
+    <div class="dtile"><b>${s.disagreed}</b><span>judge disagreements</span><i>${s.edits} score edits \u00b7 ${s.disputes} disputes${s.openDisputes ? ` (${s.openDisputes} open)` : ''}</i></div>
+  </div>
+  <div class="card"><table class="ntab"><tr><th>Course</th><th>Runs</th><th>Avg drive</th><th>Avg call\u2192done</th><th>Call to call</th><th>Idle</th></tr>
+    ${s.courses.map(c => `<tr><td>${esc(c.name)}</td><td>${c.runs}</td><td>${m(c.avgDriveMs)}</td><td>${m(c.avgTurnMs)}</td><td>${m(c.medianCycleMs)}</td><td>${m(c.idleMs)}${c.longGaps ? ` <span class="sub">(${c.longGaps} gap${c.longGaps > 1 ? 's' : ''} over 5 min)</span>` : ''}</td></tr>`).join('')}</table></div>
+  ${s.judges.length ? `<div class="card"><table class="ntab"><tr><th>Judge</th><th>Runs</th><th>Per hour</th></tr>${s.judges.map(j => `<tr><td>${esc(j.name)}</td><td>${j.runs}</td><td>${j.perHour ? j.perHour.toFixed(1) : '\u2013'}</td></tr>`).join('')}</table></div>` : ''}
+  <div class="card"><b>Runs per hour</b>${s.busiestHour ? ` <span class="sub">\u00b7 busiest: ${clock(s.busiestHour.hour)} (${s.busiestHour.runs} runs)</span>` : ''}
+    <div class="hbars">${s.perHour.map(h => `<div class="hb"><i style="height:${Math.round(100 * h.runs / maxH)}%"></i><span>${h.runs}</span><small>${new Date(h.hour).toLocaleTimeString([], {hour: 'numeric'})}</small></div>`).join('')}</div></div>`;
+}
 function dash() {
   const c = ST.c, {q, runs} = queueNow(), es = ST.entries;
   let owed = 0, coll = 0, freeN = 0, freeVal = 0, slots = 0;
@@ -747,7 +803,7 @@ function dash() {
     return `<div class="card drow"><b>${esc(co.name)}</b><span>${o.running ? 'Running: ' + esc(o.running.display) : o.called ? 'At the line: ' + esc(o.called.display) : '<span class="muted">Idle</span>'}</span><span class="sub">${o.waitingCount} waiting</span></div>`; }).join('')}
   <h2>Classes</h2>${(c.classes || []).map(k => { const rs = liveRuns.filter(r => r.classId === k.id), d = rs.filter(r => r.state === 'done').length, pct = rs.length ? Math.round(100 * d / rs.length) : 0;
     return `<div class="card dcls"><div class="row"><b class="grow">${esc(k.name)}</b><span class="sub">${d}/${rs.length} done</span></div><div class="bar"><i style="width:${pct}%"></i></div></div>`; }).join('') || '<p class="muted">No classes yet.</p>'}
-  <p class="sub">Updates live. Tap a box to jump to that list.</p>`;
+  <p class="sub">Updates live. Tap a box to jump to that list.</p>` + numbersHTML(runs);
 }
 
 // ---------- export results ----------
@@ -774,12 +830,12 @@ async function exportText() {
 function podium(rows) {
   const t = rows.slice(0, 3); if (!t.length) return '';
   const order = [t[1], t[0], t[2]], pc = ['p2', 'p1', 'p3'];
-  return `<div class="podium">${order.map((r, i) => r ? `<div class="pod ${pc[i]}"><b>${r.rank}</b><div class="nm">${esc(r.display)}</div><div class="sc">${r.total} pts · ${fmtTime(r.timeMs)}${r.pointOut ? ' · OUT' : ''}</div></div>` : '<div></div>').join('')}</div>`;
+  return `<div class="podium">${order.map((r, i) => r ? `<div class="pod ${pc[i]}"><b>${r.rank}</b><div class="nm">${esc(dn(r))}</div><div class="sc">${r.total} pts · ${fmtTime(r.timeMs)}${r.pointOut ? ' · OUT' : ''}</div></div>` : '<div></div>').join('')}</div>`;
 }
 function boardHTML(limit = 99) {
   const c = ST.c, out = (c.classes || []).map(k => {
     const rows = rankClass(ST.scores.filter(s => s.classId === k.id));
-    return `<div class="sec">${esc(k.name)}</div>${rows.length ? podium(rows) + (rows.length > 3 ? '<div class="card">' + rows.slice(3, limit).map(r => `<div class="deck row"><b style="width:28px">${r.rank}</b><div class="grow">${esc(r.display)}${r.pointOut ? ' <span class="pill out">OUT</span>' : ''}${r.timedOut ? ' <span class="pill w">time</span>' : ''}</div><b>${r.total}</b><span class="sub" style="width:64px;text-align:right">${fmtTime(r.timeMs)}</span></div>`).join('') + '</div>' : '') : '<div class="card empty">No scores yet</div>'}`;
+    return `<div class="sec">${esc(k.name)}</div>${rows.length ? podium(rows) + (rows.length > 3 ? '<div class="card">' + rows.slice(3, limit).map(r => `<div class="deck row"><b style="width:28px">${r.rank}</b><div class="grow">${esc(dn(r))}${r.pointOut ? ' <span class="pill out">OUT</span>' : ''}${r.timedOut ? ' <span class="pill w">time</span>' : ''}</div><b>${r.total}</b><span class="sub" style="width:64px;text-align:right">${fmtTime(r.timeMs)}</span></div>`).join('') + '</div>' : '') : '<div class="card empty">No scores yet</div>'}`;
   }).join('');
   return out || '<div class="empty">No classes yet.</div>';
 }
@@ -792,13 +848,13 @@ function tv() {
   const done = ST.runs.filter(r => r.state === 'done').length, total = ST.runs.length;
   const left = (c.courses || []).map(co => { const o = q.courses[co.id] || {onDeck: []}, r = o.running, sc = r && ST.scores.find(x => x.id === r.id);
     return `<div class="tvc"><div class="tvc-h">${esc(co.name)}</div>
-    <div class="lbl">Running now</div>${r ? `<div class="tvbig">${esc(r.display)}</div><div class="tvcls">${esc(cls(r.classId))}</div>
+    <div class="lbl">Running now</div>${r ? `<div class="tvbig">${esc(dn(r))}</div><div class="tvcls">${esc(cls(r.classId))}</div>
       <div class="tvlive"><span class="tvtimer" data-st="${r.startedAt || 0}" data-lim="${(c.timeLimitSec || 180) * 1000}">--:--</span><span class="tvscore">${sc ? sc.total : 0} pts${sc?.pointOut ? ' · OUT' : ''}</span></div>` : '<div class="tvbig dim">—</div>'}
-    ${o.called ? `<div class="lbl">At the line</div><div class="tvmid">${esc(o.called.display)} <span class="tvcls">${esc(cls(o.called.classId))}</span></div>` : ''}
-    <div class="lbl">On deck</div>${o.onDeck.map(x => `<div class="tvdeck"><b>${esc(x.display)}</b> <span class="tvcls">${esc(cls(x.classId))}</span></div>`).join('') || '<div class="tvdeck dim">—</div>'}</div>`; }).join('');
+    ${o.called ? `<div class="lbl">At the line</div><div class="tvmid">${esc(dn(o.called))} <span class="tvcls">${esc(cls(o.called.classId))}</span></div>` : ''}
+    <div class="lbl">On deck</div>${o.onDeck.map(x => `<div class="tvdeck"><b>${esc(dn(x))}</b> <span class="tvcls">${esc(cls(x.classId))}</span></div>`).join('') || '<div class="tvdeck dim">—</div>'}</div>`; }).join('');
   const board = shown.map(k => { const rows = rankClass(ST.scores.filter(s => s.classId === k.id));
     return `<div class="tvk ${active.has(k.id) ? 'live' : ''}"><div class="tvk-h"><span>${esc(k.name)}</span>${active.has(k.id) ? '<span class="onair">LIVE</span>' : ''}</div>
-    ${rows.length ? rows.slice(0, rowsN).map(r => `<div class="tvr"><b class="rk r${Math.min(r.rank, 4)}">${r.rank}</b><span class="nm">${esc(r.display)}${r.pointOut ? ' <i class="out">OUT</i>' : ''}</span><b class="sc">${r.total}</b><span class="tm">${fmtTime(r.timeMs)}</span></div>`).join('') + (rows.length > rowsN ? `<div class="more">+${rows.length - rowsN} more</div>` : '') : '<div class="none">No scores yet</div>'}</div>`; }).join('');
+    ${rows.length ? rows.slice(0, rowsN).map(r => `<div class="tvr"><b class="rk r${Math.min(r.rank, 4)}">${r.rank}</b><span class="nm">${esc(dn(r))}${r.pointOut ? ' <i class="out">OUT</i>' : ''}</span><b class="sc">${r.total}</b><span class="tm">${fmtTime(r.timeMs)}</span></div>`).join('') + (rows.length > rowsN ? `<div class="more">+${rows.length - rowsN} more</div>` : '') : '<div class="none">No scores yet</div>'}</div>`; }).join('');
   // Only the parts that change are redrawn, so the logo and title never reload (they flickered on every update).
   const title = `${c.theme === 'rumble' ? '<img class="jeepmark" src="mrr/jeep-320.png" alt="">' : ''}${titleHtml(c)}`, prog = `Runs done ${done} / ${total}${pages > 1 ? ` · page ${pg + 1}/${pages}` : ''}`;
   const snd = actx && actx.state === 'running' ? '' : '<span class="sub">Tap anywhere once to enable sound</span> ', main = `<div class="tvleft">${left}</div><div class="tvboard">${board || '<div class="none">No classes yet</div>'}</div>`;
@@ -1085,7 +1141,7 @@ async function finishSigned(signed) {
   if (signed) await db.setQuiet(`contests/${ST.cid}/sigs/${run.id}`, {runId: run.id, img: sigImage(), signer: sign.signer, by: user.uid, ts: Date.now()}, false);
   J.signing = null;
   if (TWO()) { await tryFinalize(run, sign); judge(); return; }
-  clearTimeout(wt); await db.set(`contests/${ST.cid}/scores/${run.id}`, {...scoreDoc(run, 'final'), ...sign}); await db.set(`contests/${ST.cid}/runs/${run.id}`, {state: 'done', finishedAt: Date.now()}); submitChime(); J = {courseId: J.courseId}; judge();
+  clearTimeout(wt); await db.set(`contests/${ST.cid}/scores/${run.id}`, {...scoreDoc(run, 'final'), ...sign}); audit(run.id, 'final', null, scoreDoc(run, 'final')); await db.set(`contests/${ST.cid}/runs/${run.id}`, {state: 'done', finishedAt: Date.now()}); submitChime(); J = {courseId: J.courseId}; judge();
 }
 async function tryFinalize(run, sign = {}) {
   if (!run || !TWO() || run.state === 'done' || J.finalizing === run.id) return;
@@ -1095,9 +1151,10 @@ async function tryFinalize(run, sign = {}) {
   const t = calcTotal({...rulesOf(), buttons: btns, counts: L.counts, timedOut: L.timedOut, pointOut: !!(L.pointOut || S2.pointOut)});
   const disagreed = cardSig(btns, L.atFinish || L.counts, L.timedOut) !== cardSig(btns, S2.atFinish || S2.counts, S2.timedOut);
   const jd = x => ({seat: x.seat, uid: x.uid, name: x.name, atFinish: x.atFinish || x.counts});
-  await db.setQuiet(`contests/${ST.cid}/scores/${run.id}`, {runId: run.id, classId: run.classId, courseId: run.courseId, display: run.display, counts: L.counts, base: t.base, penalty: t.penalty, total: t.total,
+  await db.setQuiet(`contests/${ST.cid}/scores/${run.id}`, {runId: run.id, classId: run.classId, courseId: run.courseId, display: run.display, carNumber: run.carNumber || '', counts: L.counts, base: t.base, penalty: t.penalty, total: t.total,
     timedOut: !!L.timedOut, pointOut: !!(L.pointOut || S2.pointOut), timeMs: L.timeMs, status: 'final', twoJudge: true, disagreed, judges: [jd(L), jd(S2)], judgeUid: L.uid, judgeName: `${L.name} & ${S2.name}`, ts: Date.now(), ...sign}, false);
   await db.setQuiet(`contests/${ST.cid}/runs/${run.id}`, {state: 'done', finishedAt: Date.now()});
+  audit(run.id, 'final', null, {total: t.total, timeMs: L.timeMs, counts: L.counts, timedOut: !!L.timedOut, pointOut: !!(L.pointOut || S2.pointOut), status: 'final', display: run.display, classId: run.classId});
 }
 function judge() {
   const c = ST.c, body = $('#tabbody'); clearInterval(tmr); body.classList.add('judgev');
@@ -1404,7 +1461,7 @@ function checkPointOut() {
 }
 function scoreDoc(run, status) {
   const c = ST.c, t = calcTotal({...rulesOf(), buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, pointOut: !!J.pointOut});
-  return {runId: run.id, classId: run.classId, courseId: run.courseId, display: run.display, counts: J.counts, base: t.base, penalty: t.penalty, total: t.total, timedOut: J.timedOut, pointOut: !!J.pointOut, timeMs: J.timeMs ?? null, status, judgeUid: user.uid, judgeName: user.name || user.email, ts: Date.now()};
+  return {runId: run.id, classId: run.classId, courseId: run.courseId, display: run.display, carNumber: run.carNumber || '', counts: J.counts, base: t.base, penalty: t.penalty, total: t.total, timedOut: J.timedOut, pointOut: !!J.pointOut, timeMs: J.timeMs ?? null, status, judgeUid: user.uid, judgeName: user.name || user.email, ts: Date.now()};
 }
 function curRun() { return queueNow().runs.find(r => r.id === J.runId); }
 function liveSave(run) { if (TWO()) { cardSave(run); paintPartner(); if (mySeat(run.courseId) !== 'lead') return; } db.set(`contests/${ST.cid}/scores/${run.id}`, scoreDoc(run, 'live')).catch(() => {}); }
@@ -1426,23 +1483,50 @@ function scoresTab() {
     <label class="f">Time (seconds, decimals ok)</label><input type="number" step="0.1" id="et" value="${old.timeMs != null ? (old.timeMs / 1000).toFixed(1) : ''}">
     <label class="f"><input type="checkbox" id="eto" ${old.timedOut ? 'checked' : ''}> Did not finish in time (${toLabel(c)})</label>
     <label class="f"><input type="checkbox" id="epo" ${old.pointOut ? 'checked' : ''}> Point out (run was stopped at the point limit)</label>
+    ${old.status === 'final' ? '<label class="f">Why is this score being changed? <span class="req">*</span></label><input id="ereason" maxlength="300" placeholder="e.g. Judges reviewed video: one gate penalty too many">' : ''}
     <p><button class="btn pri" data-a="savescore">Save score</button> <button class="btn" data-a="cancelscore">Cancel</button> ${scoreOf(e.runId) ? '<button class="btn warn" data-a="delscore">Delete score and re-queue</button>' : ''}</p>
     <div id="sigshow"></div>
     ${old.twoJudge ? `<div class="note">Scored by two judges${old.disagreed ? ', who disagreed at first and reconciled' : ', who agreed'}.${(old.judges || []).map(j => `<div class="sub">${esc(j.seat === 'lead' ? 'Lead' : 'Second')} (${esc(j.name)}) at finish: ${(c.scoreButtons || []).map(b => `${esc(b.label)} ${j.atFinish?.[b.id] || 0}`).join(', ')}</div>`).join('')}</div>` : ''}
-    ${(old.history || []).length ? `<div class="sub">Edited ${old.history.length} time(s). Earlier totals: ${old.history.map(h => h.total).join(', ')}</div>` : ''}</div>`; return;
+    ${(old.history || []).length ? `<div class="sub">Edited ${old.history.length} time(s). Earlier totals: ${old.history.map(h => h.total).join(', ')}</div>` : ''}
+    <h3>Change history</h3>${historyHTML(e.runId)}
+    <h3>Log a dispute</h3><p class="sub">Record a driver's or judge's challenge to this score. It stays in the list until resolved.</p>
+    <textarea id="dtext" rows="2" maxlength="500" placeholder="What is being disputed, and by whom"></textarea><p><button class="btn sm" data-a="dlog" data-r="${e.runId}">Log dispute</button></p></div>`; return;
   }
   const missing = runs.filter(r => r.state === 'done' && !scoreOf(r.id));
-  body.innerHTML = (missing.length ? `<h2>Finished without a score</h2>${missing.map(r => `<div class="card row"><div class="grow">${esc(r.display)}</div><button class="btn sm" data-a="editscore" data-r="${r.id}">Enter score</button></div>`).join('')}` : '')
+  body.innerHTML = disputesHTML() + (missing.length ? `<h2>Finished without a score</h2>${missing.map(r => `<div class="card row"><div class="grow">${esc(r.display)}</div><button class="btn sm" data-a="editscore" data-r="${r.id}">Enter score</button></div>`).join('')}` : '')
   + (c.classes || []).map(k => { const rows = ST.scores.filter(s => s.classId === k.id).sort((a, b) => a.total - b.total);
     return `<div class="sec"><b>${esc(k.name)}</b></div><div class="card">${rows.map(r => `<div class="deck row"><div class="grow">${esc(r.display)} ${r.status === 'live' ? '<span class="pill w">in progress</span>' : ''}${r.edited ? '<span class="pill w">edited</span>' : ''}${r.status === 'final' ? (r.signed ? '<span class="pill">signed</span>' : r.signed === false ? '<span class="pill w">unsigned</span>' : '') : ''}${r.twoJudge ? `<span class="pill">2 judges</span>${r.disagreed ? '<span class="pill w">reconciled</span>' : ''}` : ''}</div><b>${r.total}</b><span class="sub" style="width:60px;text-align:right">${fmtTime(r.timeMs)}</span><button class="btn sm" data-a="editscore" data-r="${r.id}">Edit</button></div>`).join('') || '<div class="muted">No scores yet</div>'}</div>`; }).join('');
+}
+// ---------- score change history ----------
+// Every score that is finalized, entered, edited, voided or deleted leaves a permanent entry: who, when, before, after and why.
+const scoreSnap = s => s ? {total: s.total ?? null, timeMs: s.timeMs ?? null, counts: s.counts || {}, timedOut: !!s.timedOut, pointOut: !!s.pointOut, status: s.status || ''} : null;
+function audit(runId, action, before, after, reason = '') {
+  const run = ST.runs.find(r => r.id === runId) || {};
+  return db.set(`contests/${ST.cid}/audit/${runId}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, {runId, display: run.display || after?.display || before?.display || '', classId: run.classId || after?.classId || before?.classId || '',
+    action, before: scoreSnap(before), after: scoreSnap(after), reason: String(reason || '').slice(0, 300), by: user?.uid || '', byName: user?.name || user?.email || '', at: Date.now()}, false).catch(() => {});
+}
+const AUDIT_WORD = {final: 'Scored', entered: 'Entered by hand', edit: 'Edited', delete: 'Deleted and re-queued', void: 'Run voided', dispute: 'Dispute logged', resolved: 'Dispute resolved'};
+function historyHTML(runId) {
+  const list = (ST.audit || []).filter(x => x.runId === runId); if (!list.length) return '<p class="sub">No changes recorded yet.</p>';
+  const v = s => s ? `${s.total ?? '\u2013'} pts${s.timeMs != null ? ' \u00b7 ' + fmtTime(s.timeMs) : ''}${s.timedOut ? ' \u00b7 timed out' : ''}` : '\u2013';
+  return `<div class="hist">${list.map(x => `<div class="hrow"><b>${esc(AUDIT_WORD[x.action] || x.action)}</b> <span class="sub">${new Date(x.at).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'})} \u00b7 ${esc(x.byName || 'someone')}</span>
+    ${x.before || x.after ? `<div class="sub">${x.before ? esc(v(x.before)) + ' \u2192 ' : ''}${x.after ? esc(v(x.after)) : 'removed'}</div>` : ''}${x.reason ? `<div>\u201c${esc(x.reason)}\u201d</div>` : ''}</div>`).join('')}</div>`;
+}
+function disputesHTML() {
+  const open = (ST.disputes || []).filter(d => d.status === 'open'); if (!open.length) return '';
+  return `<h2>Open disputes</h2>${open.map(d => `<div class="card"><b>${esc(d.display)}</b> <span class="sub">${esc((ST.c.classes.find(k => k.id === d.classId) || {}).name || '')} \u00b7 logged by ${esc(d.byName)} ${new Date(d.at).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})}</span><div>${esc(d.text)}</div>
+    <div class="row"><input id="res_${d.id}" placeholder="How it was resolved" style="flex:1"><button class="btn sm pri" data-a="dresolve" data-id="${d.id}">Resolve</button><button class="btn sm" data-a="editscore" data-r="${d.runId}">Open score</button></div></div>`).join('')}`;
 }
 async function saveScore() {
   const c = ST.c, e = ST.editing, runs = queueNow().runs, run = runs.find(r => r.id === e.runId) || {}, old = ST.scores.find(s => s.id === e.runId);
   const counts = {}; (c.scoreButtons || []).forEach(b => { counts[b.id] = Math.max(0, Number($('#ec_' + b.id).value) || 0); });
   const timedOut = $('#eto').checked, secs = $('#et').value, t = calcTotal({...rulesOf(), buttons: c.scoreButtons || [], counts: counts, timedOut: timedOut, pointOut: $('#epo').checked});
+  const reason = ($('#ereason')?.value || '').trim();
+  if (old?.status === 'final' && !reason) { $('#ereason')?.focus(); return toast('Please say why the score is being changed.'); }
   const hist = old ? [...(old.history || []), {total: old.total, timeMs: old.timeMs, counts: old.counts, timedOut: old.timedOut, at: Date.now(), by: user.email}] : [];
   await db.set(`contests/${ST.cid}/scores/${e.runId}`, {runId: e.runId, classId: run.classId || old?.classId, courseId: run.courseId || old?.courseId, display: run.display || old?.display, counts, base: t.base, penalty: t.penalty, total: t.total, timedOut, pointOut: $('#epo').checked, timeMs: secs === '' ? null : Math.round(Number(secs) * 1000), status: 'final', edited: !!old, editedBy: user.email, editedAt: Date.now(), history: hist, ts: old?.ts || Date.now()}, true);
   if (run.state !== 'done') await db.set(`contests/${ST.cid}/runs/${e.runId}`, {state: 'done', finishedAt: Date.now()});
+  audit(e.runId, old?.status === 'final' ? 'edit' : 'entered', old?.status === 'final' ? old : null, {total: t.total, timeMs: secs === '' ? null : Math.round(Number(secs) * 1000), counts, timedOut, pointOut: $('#epo').checked, status: 'final', display: run.display || old?.display, classId: run.classId || old?.classId}, reason);
   ST.editing = null; scoresTab();
 }
 
@@ -1453,7 +1537,7 @@ document.addEventListener('input', e => {
   if (t.id === 'q') { ST.q = t.value; if (ST.drawn === 'checkin') ckList(); return; }
   if (t.dataset.lines && D) { put(D, t.dataset.lines, t.value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 30)); return; }
   if (t.dataset.p && D) { let v = t.type === 'checkbox' ? t.checked : t.dataset.nn ? (t.value.trim() === '' ? null : Number(t.value)) : (t.dataset.n || t.type === 'number' ? Number(t.value) : t.value); put(D, t.dataset.p, v); }
-  if (t.closest('#rf')) { if (t.dataset.q) readAnswer(t, reg.answers); else if (t.name === 'first' || t.name === 'last') reg[t.name] = t.value; else if (t.dataset.cls) reg.counts[t.dataset.cls] = Number(t.value); else if (t.type === 'checkbox') reg[t.name] = t.checked; else if (t.name) reg[t.name] = t.value; }
+  if (t.closest('#rf')) { if (t.dataset.q) readAnswer(t, reg.answers); else if (t.name === 'first' || t.name === 'last') { reg[t.name] = t.value; reg.typed = true; } else if (t.dataset.cls) reg.counts[t.dataset.cls] = Number(t.value); else if (t.dataset.car) { reg.cars = reg.cars || {}; reg.cars[t.dataset.car] = t.value; } else if (t.type === 'checkbox') reg[t.name] = t.checked; else if (t.name) reg[t.name] = t.value; }
 });
 document.addEventListener('change', e => {
   const t = e.target;
@@ -1472,6 +1556,7 @@ document.addEventListener('click', e => { const f = e.target.closest('[data-fb]'
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-a]'); if (!t || t.matches('input,select')) return;
   const a = t.dataset.a, id = t.dataset.id, en = id && ST.entries ? entryById(id) : null;
+  if (location.hash.startsWith('#/me') && await profileClick(a, t, app)) return;
   if (a === 'out') { await db.signOut(); location.hash = '#/'; }
   else if (a === 'google') { try { await db.signInGoogle(); location.hash = lastHash || '#/'; } catch (x) { signInPage('Sign-in failed: ' + x.message); } }
   else if (a === 'elink') { const v = $('#em').value.trim(); if (!v) return; try { await db.emailLink(v); signInPage('Check your email for a sign-in link.'); } catch (x) { signInPage(x.message); } }
@@ -1546,13 +1631,18 @@ document.addEventListener('click', async e => {
   else if (a === 'signone') { if (confirm('Submit this score without a signature? It will be marked unsigned for the organizer.')) finishSigned(false); }
   else if (a === 'sigback') { const r = curRun(); J.signing = null; ST.drawn = null; if (TWO()) await cardSave(r, {confirmed: false, atFinish: cardOf(r.id, user.uid)?.atFinish || {...J.counts}}, true); judge(); }
   else if (a === 'jsubmit' && !J.signed) { J.signing = J.runId; ST.drawn = null; judge(); }
-  else if (a === 'jsubmit') { const r = curRun(); clearTimeout(wt); await db.set(`contests/${ST.cid}/scores/${r.id}`, scoreDoc(r, 'final')); await db.set(`contests/${ST.cid}/runs/${r.id}`, {state: 'done', finishedAt: Date.now()}); submitChime(); J = {courseId: J.courseId}; judge(); }
-  else if (a === 'jvoid') { const rid = t.dataset.r, snap = [...snapDocs([`contests/${ST.cid}/scores/${rid}`, `contests/${ST.cid}/runs/${rid}`]), ...(ST.cards || []).filter(x => x.runId === rid).map(x => [`contests/${ST.cid}/cards/${x.id}`, strip(x)])]; await db.del(`contests/${ST.cid}/scores/${rid}`).catch(() => {}); for (const x of (ST.cards || []).filter(x => x.runId === rid)) await db.del(`contests/${ST.cid}/cards/${x.id}`); await db.set(`contests/${ST.cid}/runs/${rid}`, {state: 'called', startedAt: null}); J = {courseId: J.courseId}; judge(); toast('Run voided. The driver is back at the line.', async () => { J = {courseId: J.courseId}; await restoreDocs(snap); }, 10000); }
+  else if (a === 'jsubmit') { const r = curRun(); clearTimeout(wt); await db.set(`contests/${ST.cid}/scores/${r.id}`, scoreDoc(r, 'final')); audit(r.id, 'final', null, scoreDoc(r, 'final')); await db.set(`contests/${ST.cid}/runs/${r.id}`, {state: 'done', finishedAt: Date.now()}); submitChime(); J = {courseId: J.courseId}; judge(); }
+  else if (a === 'jvoid') { const rid = t.dataset.r; audit(rid, 'void', ST.scores.find(x => x.id === rid), null); const snap = [...snapDocs([`contests/${ST.cid}/scores/${rid}`, `contests/${ST.cid}/runs/${rid}`]), ...(ST.cards || []).filter(x => x.runId === rid).map(x => [`contests/${ST.cid}/cards/${x.id}`, strip(x)])]; await db.del(`contests/${ST.cid}/scores/${rid}`).catch(() => {}); for (const x of (ST.cards || []).filter(x => x.runId === rid)) await db.del(`contests/${ST.cid}/cards/${x.id}`); await db.set(`contests/${ST.cid}/runs/${rid}`, {state: 'called', startedAt: null}); J = {courseId: J.courseId}; judge(); toast('Run voided. The driver is back at the line.', async () => { J = {courseId: J.courseId}; await restoreDocs(snap); }, 10000); }
   else if (a === 'editscore') { ST.editing = {runId: t.dataset.r}; scoresTab(); const sg = await db.get(`contests/${ST.cid}/sigs/${t.dataset.r}`).catch(() => null), el = $('#sigshow');
     if (el) el.innerHTML = sg?.img ? `<div class="sub">Signed by the ${sg.signer === 'guardian' ? 'parent or guardian' : 'driver'}</div><img class="sigimg" src="${esc(sg.img)}" alt="Signature">` : (ST.scores.find(x => x.id === t.dataset.r)?.signed === false ? '<p class="note">Submitted without a signature.</p>' : ''); }
+  else if (a === 'dlog') { const txt = ($('#dtext')?.value || '').trim(); if (!txt) return toast('Describe the dispute first.'); const run = ST.runs.find(r => r.id === t.dataset.r) || {};
+    await db.set(`contests/${ST.cid}/disputes/${t.dataset.r}_${Date.now().toString(36)}`, {runId: t.dataset.r, display: run.display || '', classId: run.classId || '', text: txt.slice(0, 500), status: 'open', by: user.uid, byName: user.name || user.email || '', at: Date.now()}, false);
+    audit(t.dataset.r, 'dispute', null, null, txt); $('#dtext').value = ''; toast('Dispute logged. It shows at the top of the Scores tab until resolved.'); }
+  else if (a === 'dresolve') { const d = (ST.disputes || []).find(x => x.id === t.dataset.id), how = ($('#res_' + t.dataset.id)?.value || '').trim(); if (!d) return; if (!how) return toast('Say how it was resolved.');
+    await db.set(`contests/${ST.cid}/disputes/${d.id}`, {status: 'resolved', resolution: how.slice(0, 300), resolvedBy: user.name || user.email || '', resolvedAt: Date.now()}); audit(d.runId, 'resolved', null, null, how); }
   else if (a === 'cancelscore') { ST.editing = null; scoresTab(); }
   else if (a === 'savescore') saveScore();
-  else if (a === 'delscore') { const id = ST.editing.runId, snap = snapDocs([`contests/${ST.cid}/scores/${id}`, `contests/${ST.cid}/runs/${id}`]); await db.del(`contests/${ST.cid}/scores/${id}`); await db.set(`contests/${ST.cid}/runs/${id}`, {state: 'waiting', seq: Date.now(), startedAt: null}); ST.editing = null; scoresTab(); toast('Score deleted and the run put back in the queue.', () => restoreDocs(snap), 10000); }
+  else if (a === 'delscore') { const id = ST.editing.runId, why = ($('#ereason')?.value || '').trim(); if (!why) { $('#ereason')?.focus(); return toast('Please say why the score is being deleted.'); } audit(id, 'delete', ST.scores.find(x => x.id === id), null, why); const snap = snapDocs([`contests/${ST.cid}/scores/${id}`, `contests/${ST.cid}/runs/${id}`]); await db.del(`contests/${ST.cid}/scores/${id}`); await db.set(`contests/${ST.cid}/runs/${id}`, {state: 'waiting', seq: Date.now(), startedAt: null}); ST.editing = null; scoresTab(); toast('Score deleted and the run put back in the queue.', () => restoreDocs(snap), 10000); }
 
   else if (a === 'rcview') { ST.rcView = t.dataset.v; try { localStorage.setItem('sb_rcview', t.dataset.v); } catch (e) {} draw('run'); }
   else if (a === 'schedc') { ST.schedCourse = t.dataset.v; draw(ST.tab); }

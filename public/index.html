@@ -5,6 +5,10 @@
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Switchback">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#23251f">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&family=Playfair+Display:ital,wght@1,900&display=swap">
@@ -18,6 +22,7 @@ try{var m=location.hash.match(/^#\/c\/([^/]+)/),t=m&&localStorage.getItem('sb_th
 <div id="net" class="net" hidden role="status" aria-live="polite"></div>
 <div id="brk" class="brk" hidden role="alert"></div>
 <div id="swp" class="brk swp" hidden role="alert"></div>
+<div id="inst" class="inst" hidden role="dialog" aria-label="Add Switchback to your home screen"></div>
 <div id="demo" hidden>Demo mode: nothing is shared or emailed. Add your Firebase keys in config.js to go live.</div>
 <main id="app"><div class="sk sk-card"><i class="sk-l w60"></i><i class="sk-l s w40"></i></div><div class="sk sk-card"><i class="sk-l w70"></i><i class="sk-l s w30"></i></div></main>
 <footer id="foot"><button class="linkbtn" data-bug="open">Report a bug</button></footer>
