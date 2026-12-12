@@ -1512,13 +1512,35 @@ const saveSnd = () => { try { localStorage.setItem(SK, JSON.stringify(sset)); } 
 // iPhone/iPad Safari needs three things before Web Audio makes a sound: the sound engine must be unlocked inside a
 // real tap (touchend/click, not pointerdown), it must be told to play like media so the side silent switch doesn't mute
 // it, and it must be resumed after the phone locks or switches apps.
+// iPhones break the sound system after a while in memory: a phone call, Siri, another app's audio, a long lock or a
+// notification "interrupts" it, and often it never really comes back: it says it's running but nothing plays (its
+// clock stops moving). Closing the app fixed it because that made a new one. So: when the sound system is interrupted,
+// stuck, or the page was away for a while, the next tap throws it away and makes a fresh one.
+let actxBad = false, hiddenSince = 0;
+function newCtx() {
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+  try { actx?.close?.(); } catch (e) {}
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+  actx = new AC(); master = null; actxBad = false; unlocked = false;
+  actx.onstatechange = () => { if (actx.state === 'interrupted' || actx.state === 'closed') actxBad = true; };
+  blog?.('sound: new audio context');
+  return actx;
+}
 function audio() {
   try {
-    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
-    if (!actx) { try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {} actx = new AC(); }
-    if (actx.state !== 'running') actx.resume().catch(() => {});
+    if (!actx) newCtx(); if (!actx) return null;
+    if (actx.state !== 'running') actx.resume().catch(() => { actxBad = true; });
     return actx;
   } catch (e) { return null; }
+}
+// Stuck check: a running context's clock must move. Done on each tap (cheap), so a dead one is replaced right away.
+let lastProbe = 0;
+function audioHealth() {
+  if (!actx) return;
+  if ((actxBad || (hiddenSince && Date.now() - hiddenSince > 30e3)) && !CD?.t) { hiddenSince = 0; newCtx(); return; }   // never mid-countdown
+  if (Date.now() - lastProbe < 2000) return; lastProbe = Date.now();
+  const t = actx.currentTime;
+  setTimeout(() => { if (actx && actx.state === 'running' && actx.currentTime === t) { actxBad = true; blog?.('sound: audio clock stuck, will reset on next tap'); } }, 300);
 }
 let unlocked = false, silentEl = null;
 function silentWav() {   // 0.1 s of silence, built here so no file is needed
@@ -1528,16 +1550,17 @@ function silentWav() {   // 0.1 s of silence, built here so no file is needed
   return URL.createObjectURL(new Blob([b], {type: 'audio/wav'}));
 }
 function unlockAudio() {
-  const a = audio(); if (!a) return;
+  audioHealth(); const a = audio(); if (!a) return;
   try { const src = a.createBufferSource(); src.buffer = a.createBuffer(1, 1, 22050); src.connect(a.destination); src.start(0); } catch (e) {}
   // Older iPhones (before iOS 17) ignore audioSession: a looping silent media clip switches them to "playback" so the silent switch doesn't mute the beeps.
+  if (silentEl && silentEl.paused) silentEl.play().catch(() => {});
   if (!navigator.audioSession && /iP(hone|ad|od)|Macintosh.*Mobile/.test(navigator.userAgent) && !silentEl) {
     try { silentEl = new Audio(silentWav()); silentEl.loop = true; silentEl.setAttribute('playsinline', ''); silentEl.volume = 0.01; silentEl.play().catch(() => { silentEl = null; }); } catch (e) {}
   }
   if (a.state === 'running') unlocked = true;
 }
 ['touchend', 'click', 'keydown'].forEach(t => document.addEventListener(t, unlockAudio, {capture: true, passive: true}));
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && actx && actx.state !== 'running') actx.resume().catch(() => {}); if (silentEl && document.visibilityState === 'visible') silentEl.play().catch(() => {}); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') hiddenSince = Date.now(); if (document.visibilityState === 'visible' && actx && actx.state !== 'running') actx.resume().catch(() => { actxBad = true; }); if (silentEl && document.visibilityState === 'visible') silentEl.play().catch(() => {}); });
 // notes: [freq, startSec, durSec, volume, waveType, slideRatio]
 // All sounds go through one booster: a gain stage that makes them about 3x louder, then a limiter so loud
 // sounds don't distort. Low notes also get a quiet copy an octave up, because phone speakers can barely play low tones.
