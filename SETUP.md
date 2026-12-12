@@ -272,3 +272,29 @@ on every device right away. Moderators see their own competitions' sets and shar
 
 Stored at `soundsets/{id}` (name, owning compId, shareAll, slots) with sounds in `soundsets/{id}/sounds/{slot}`.
 Readable by anyone and written only by the owning competition's moderators and admins. **Publish the updated firestore.rules.** Included in nightly backups.
+
+## Contest days and the registration window
+
+**Setup → Basics** has **Contest days** (start, end, time zone) and **Other dates** (setup day and similar, shown on the
+event page but not affecting registration). Under **Registration**:
+
+- **Automatic** (default): opens at the **Opens** date and time, or as soon as the event is published if blank. It closes at
+  **Closes early** if set, otherwise when the last contest day ends (11:59 pm in the event's time zone).
+- **Open now / Closed now**: manual override. *Open now* still closes by itself after the last contest day.
+- Staff can always add walk-ups at check-in.
+
+The window is saved as plain times (`regFrom`, `regUntil`), and **firestore.rules checks them**, so nobody can register
+outside it, even from an old page. Publish the updated rules. Older events (no `regMode`) keep their old switch until someone saves their Setup.
+Their contest days then come from the dates labelled "Contest day", and the switch becomes a mode. The 10-minute job also turns
+an old switch off once that event's days are over.
+
+**After registration closes**, drivers can still edit their details (name, answers, car) but not their classes, number
+of drivers or age group. **Withdraw** works any time before check-in. Check-in shows them as "withdrew", and the waitlist moves up.
+
+**Opening announcement:** when an *Automatic* opening time arrives on a published event in a competition, a job every
+10 minutes (third cron in wrangler.jsonc) tells drivers from the competition's 5 most recent earlier events:
+one email each (Resend batch, up to 100 per run) and a phone alert on devices where they turned alerts on. It skips drivers
+already registered and anyone who unticked "Tell me when registration opens" in My garage. Large lists are finished over a
+few runs (progress in `contests/{id}/private/announce`), and moderators get a summary email when it's done. Moving the opening
+time later announces again. Openings more than 3 days old are not announced. Needs GOOGLE_SA_KEY. Email needs Resend,
+and phone alerts need the VAPID keys.

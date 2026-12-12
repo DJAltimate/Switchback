@@ -1,3 +1,4 @@
+import {regState, eventStart} from './lib/regwindow.js';
 import {RULESETS} from './lib/rulesets.js';
 import {seasonStandings, DEFAULT_POINTS} from './lib/season.js';
 // Competitions (series of events), moderators, organizer applications and the admin page.
@@ -112,7 +113,7 @@ async function loadSeason(c, evs) {
     if (!hit) box.innerHTML = '<p class="muted">Adding up the season\u2026</p>';
     const events = [];
     for (const e of evs.filter(x => x.published)) {
-      try { const [runs, scores] = await Promise.all([G.db().list(`contests/${e.id}/runs`), G.db().list(`contests/${e.id}/scores`)]); events.push({id: e.id, name: e.name, date: e.dates?.[0]?.date || '', classes: e.classes || [], runs, scores}); } catch (x) {}
+      try { const [runs, scores] = await Promise.all([G.db().list(`contests/${e.id}/runs`), G.db().list(`contests/${e.id}/scores`)]); events.push({id: e.id, name: e.name, date: eventStart(e) || '', classes: e.classes || [], runs, scores}); } catch (x) {}
     }
     events.sort((a, b) => a.date.localeCompare(b.date));
     SEASON[key] = {at: Date.now(), s: seasonStandings(events, {points: c.points?.length ? c.points : DEFAULT_POINTS, bestN: Number(c.bestN) || 0})};
@@ -131,11 +132,11 @@ export function compPage(app, unsubs, compId) {
     const c = compById(compId), u = G.user(), staff = !!u?.admin || isModOf(compId);
     if (!c) { app.innerHTML = COMPS.length ? '<h1>Competition not found</h1><a href="#/">Back to events</a>' : G.sk(3); return; }
     G.theme(c.theme || '');
-    const evs = (G.contests() || []).filter(e => e.compId === compId && (e.published || staff)).sort((a, b) => (b.dates?.[0]?.date || '').localeCompare(a.dates?.[0]?.date || ''));
+    const evs = (G.contests() || []).filter(e => e.compId === compId && (e.published || staff)).sort((a, b) => (eventStart(b) || '').localeCompare(eventStart(a) || ''));
     app.innerHTML = `<div class="hero"><div class="kicker">Competition</div><h1>${G.titleHtml({name: c.name, theme: c.theme})}</h1><div class="where">${esc(c.where || '')}</div></div>
     ${c.about ? `<p>${esc(c.about)}</p>` : ''}${c.website ? `<p><a href="${esc(/^https?:/.test(c.website) ? c.website : 'https://' + c.website)}" target="_blank" rel="noopener">${esc(c.website)}</a></p>` : ''}
     <h2>Events</h2>${staff ? '<button class="btn pri" data-o="newevent">+ New event</button>' : ''}
-    ${evs.map(e => `<a class="card ev" href="#/c/${e.id}/info"><div class="band"></div><div class="in"><h3>${esc(e.name)} ${e.published ? '' : '<span class="pill w">draft</span>'}${e.regOpen ? '<span class="pill">registration open</span>' : ''}</h3><div class="sub">${esc(G.dateStr(e) || 'Dates coming soon')}</div></div></a>`).join('') || '<div class="empty">No events yet.</div>'}
+    ${evs.map(e => `<a class="card ev" href="#/c/${e.id}/info"><div class="band"></div><div class="in"><h3>${esc(e.name)} ${e.published ? '' : '<span class="pill w">draft</span>'}${regState(e).open ? '<span class="pill">registration open</span>' : ''}</h3><div class="sub">${esc(G.dateStr(e) || 'Dates coming soon')}</div></div></a>`).join('') || '<div class="empty">No events yet.</div>'}
     <h2>Season standings</h2><div id="season"></div>
     ${staff ? compSettings(c) : ''}`;
     loadSeason(c, evs);
@@ -172,8 +173,8 @@ async function modEdit(id, fn) {
 }
 // New event under a competition: copies classes, courses, scoring and rules from its latest event.
 async function newEvent(compId) {
-  const c = compById(compId), last = (G.contests() || []).filter(e => e.compId === compId).sort((a, b) => (b.dates?.[0]?.date || '').localeCompare(a.dates?.[0]?.date || ''))[0];
-  const keep = ['location', 'about', 'courses', 'classes', 'generalRules', 'timeLimitSec', 'timePenalty', 'pointOut', 'dnfScore', 'timeoutRule', 'scoreButtons', 'scoringSummary', 'ruleset', 'requireTech', 'deckSize', 'judgesPerRun', 'theme', 'accent', 'bannerUrl', 'playlistUrl', 'regForm'];
+  const c = compById(compId), last = (G.contests() || []).filter(e => e.compId === compId).sort((a, b) => (eventStart(b) || '').localeCompare(eventStart(a) || ''))[0];
+  const keep = ['tz', 'location', 'about', 'courses', 'classes', 'generalRules', 'timeLimitSec', 'timePenalty', 'pointOut', 'dnfScore', 'timeoutRule', 'scoreButtons', 'scoringSummary', 'ruleset', 'requireTech', 'deckSize', 'judgesPerRun', 'theme', 'accent', 'bannerUrl', 'playlistUrl', 'regForm'];
   const base = last ? Object.fromEntries(keep.filter(k => last[k] !== undefined).map(k => [k, last[k]])) : {};
   await G.newContest({...base, compId, theme: c?.theme ?? base.theme ?? '', name: (c?.name || 'New event') + ' – new event'});
 }

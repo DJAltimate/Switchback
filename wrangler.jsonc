@@ -14,7 +14,7 @@
     "FIREBASE_PROJECT_ID": "switchback-f1c93"
   },
   // Nightly jobs (times are UTC): 08:00 = 2 AM Central backup, 08:30 = waitlist sweep. See SETUP.md "Nightly backups".
-  "triggers": { "crons": ["0 8 * * *", "30 8 * * *"] },
+  "triggers": { "crons": ["0 8 * * *", "30 8 * * *", "*/10 * * * *"] },
   // Backups bucket (R2, created in the Cloudflare dashboard). The deploy fails if this bucket doesn't exist.
   "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "switchback-backups" }],
   "assets": {

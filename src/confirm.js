@@ -1,6 +1,7 @@
 // POST /api/confirm (called from src/worker.js)
 // Emails the signed-in person a confirmation with the rules for the classes they entered.
 // Variables and secrets (Cloudflare Worker > Settings > Variables and Secrets): FIREBASE_API_KEY, FIREBASE_PROJECT_ID, RESEND_API_KEY, MAIL_FROM
+import {fmtDays} from '../public/lib/regwindow.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function fromFS(v) {
   if (v == null) return null;
@@ -20,7 +21,8 @@ export const fromFirestore = doc;
 export function buildEmail(contest, entry, site = '', cid = '') {
   const ck = site && cid ? `${site}/#/c/${cid}/ck/${entry.uid || ''}` : '';
   const picked = (contest.classes || []).filter(k => entry.counts?.[k.id]);
-  const dates = (contest.dates || []).filter(d => d.date).map(d => `${esc(d.label)} ${esc(d.date)}`).join('<br>');
+  const others = (contest.dates || []).filter(d => d.date).map(d => `${esc(d.label)} ${esc(d.date)}`);
+  const dates = (contest.start ? [esc(fmtDays(contest)), ...others] : others).join('<br>');
   return `<div style="font-family:system-ui,sans-serif;max-width:600px">
   <h2>You're registered for ${esc(contest.name)}</h2>
   <p>Hi ${esc(String(entry.name).split(' ')[0])}, thanks for signing up.</p>

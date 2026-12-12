@@ -13,6 +13,7 @@ import {classUsage, splitRequest, placeInLine} from './lib/waitlist.js';
 import {qrSVG} from './lib/qr.js';
 import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile} from './profile.js';
 import {SLOTS, slotOf, mapsToNotes, parseWav, fromB64} from './lib/sounds.js';
+import {TZS, DEFAULT_TZ, tzOf, eventDays, eventStart, regState, regFields, regLine, fmtWhen, fmtDays, closeShown} from './lib/regwindow.js';
 import {initSounds, soundsPage, watchSets, onSets, visibleSets, setById} from './sounds.js';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -96,9 +97,9 @@ function onContests(f) { contestListeners.add(f); return () => contestListeners.
 function listPage() {
   const draw = () => {
     if (!CONTESTS) { app.innerHTML = '<h1>Events</h1>' + skLines(3); return; }
-    const mine = myComps(), byDate = (a, b) => (a.dates?.[0]?.date || '').localeCompare(b.dates?.[0]?.date || '');
+    const mine = myComps(), byDate = (a, b) => (eventStart(a) || '').localeCompare(eventStart(b) || '');
     const vis = CONTESTS.filter(c => c.published || isStaffOf(c)).sort(byDate);
-    const card = c => `<a class="card ev" href="#/c/${c.id}/info"><div class="band"></div><div class="in"><h3>${esc(c.name)} ${c.published ? '' : '<span class="pill w">draft</span>'}${c.regOpen ? '<span class="pill">registration open</span>' : ''}</h3><div class="sub">${dateStr(c) || 'Dates coming soon'}${c.location ? ' \u00b7 ' + esc(c.location) : ''}</div></div></a>`;
+    const card = c => `<a class="card ev" href="#/c/${c.id}/info"><div class="band"></div><div class="in"><h3>${esc(c.name)} ${c.published ? '' : '<span class="pill w">draft</span>'}${regPill(c)}</h3><div class="sub">${dateStr(c) || 'Dates coming soon'}${c.location ? ' \u00b7 ' + esc(c.location) : ''}</div></div></a>`;
     const groups = comps().map(k => ({k, evs: vis.filter(c => c.compId === k.id)})).filter(g => g.evs.length || mine.includes(g.k));
     const loose = vis.filter(c => !c.compId || !compById(c.compId));
     app.innerHTML = `<h1>Events</h1>${mine.length && !user?.admin ? `<p class="sub">You moderate ${mine.map(k => `<a href="#/k/${k.id}">${esc(k.name)}</a>`).join(', ')}.</p>` : ''}
@@ -115,7 +116,7 @@ async function newContest(base = {}) {
   await db.set('contests/' + id, {name: 'New contest', location: '', about: '', published: false, regOpen: false,
     dates: [{date: '', label: 'Contest day'}], courses: [{id: 'c1', name: 'Course 1'}, {id: 'c2', name: 'Course 2'}],
     classes: [], generalRules: '', playlistUrl: '', timeLimitSec: 180, timePenalty: 10, penaltyNote: '', requireTech: false, deckSize: 2, judgesPerRun: 2,
-    scoreButtons: [{id: 'b1', label: 'Gate touch', pts: 1}, {id: 'b2', label: 'Missed gate', pts: 5}, {id: 'b3', label: 'Rescue / hand touch', pts: 3}], createdBy: user.uid, ...base, published: false, regOpen: false, dates: [{date: '', label: 'Contest day'}]}, false);
+    scoreButtons: [{id: 'b1', label: 'Gate touch', pts: 1}, {id: 'b2', label: 'Missed gate', pts: 5}, {id: 'b3', label: 'Rescue / hand touch', pts: 3}], createdBy: user.uid, ...base, published: false, regOpen: false, dates: [], start: '', end: '', tz: base.tz || browserTz(), regMode: 'auto', regOpenAt: {date: '', time: ''}, regCloseAt: {date: '', time: ''}, regFrom: 0, regUntil: 0, regAnnounced: 0}, false);
   location.hash = `#/c/${id}/setup`;
 }
 
@@ -199,7 +200,17 @@ function draw(tab) {
 const skLines = (n = 3) => Array.from({length: n}, (_, i) => `<div class="sk sk-card"><i class="sk-l w${60 + (i * 13) % 35}"></i><i class="sk-l s w${30 + (i * 17) % 40}"></i></div>`).join('');
 const skPage = () => `<div class="sk sk-hero"><i class="sk-l w40 s"></i><i class="sk-l w70 big"></i><i class="sk-l w30 s"></i></div><div class="tabs">${'<span class="sk sk-pill"></span>'.repeat(5)}</div>${skLines(4)}`;
 const NEEDS = {ck: ['entries', 'runs'], schedule: ['runs'], checkin: ['entries', 'runs'], dash: ['entries', 'runs', 'scores'], live: ['runs', 'scores'], run: ['runs'], judge: ['runs', 'scores'], results: ['runs', 'scores'], scores: ['runs', 'scores']};
-const dateStr = c => (c.dates || []).filter(d => d.date).map(d => `${esc(d.label || '')} ${esc(d.date)}`).join(' · ');
+// Contest days first, then other dates (setup day...). Older events just list their dates.
+const shortDay = d => { try { return new Intl.DateTimeFormat('en-US', {timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric'}).format(new Date(d + 'T12:00:00Z')); } catch (e) { return d; } };
+const dateStr = c => c.start
+  ? [esc(fmtDays(c)), ...(c.dates || []).filter(d => d.date).map(d => `${esc(d.label || 'Also')}: ${esc(shortDay(d.date))}`)].join(' · ')
+  : (c.dates || []).filter(d => d.date).map(d => `${esc(d.label || '')} ${esc(d.date)}`).join(' · ');
+const regPill = c => { const r = regState(c, now()); return r.open ? '<span class="pill">registration open</span>' : r.why === 'before' ? `<span class="pill w">registration opens ${esc(new Intl.DateTimeFormat('en-US', {timeZone: r.tz, month: 'short', day: 'numeric'}).format(new Date(r.from)))}</span>` : ''; };
+// Redraws the page when registration opens or closes while someone is looking at it.
+function regTimer(c) {
+  clearTimeout(ST.regT); const r = regState(c, now()), next = [r.from, r.until].filter(t => t > now()).sort((a, b) => a - b)[0];
+  if (next && next - now() < 864e5) ST.regT = setTimeout(() => { if (ST.c) { ST.drawn = null; draw(ST.tab); } }, next - now() + 500);
+}
 
 // ---------- course maps (from the Crawlagon builder) ----------
 // Gate markers exactly as placed in the builder (start, numbered, bonus) and the driving line, drawn from above.
@@ -214,10 +225,15 @@ function courseMapSVG(m) {
     ${(m.gates || []).map(g => `<g><circle cx="${g.x}" cy="${g.y}" r="${r}" fill="${col[g.kind] || '#888'}"/><text x="${g.x}" y="${g.y}" dy=".35em" text-anchor="middle" font-size="${r * 1.15}" font-weight="700" fill="#fff">${g.kind === 'number' ? esc(g.label) : g.kind === 'start' ? 'S' : g.kind === 'bonus' ? 'B' : g.kind === 'finish' ? 'F' : '?'}</text></g>`).join('')}
   </svg><div class="cmkey"><span style="--k:#1f7a14">Start</span><span style="--k:#d9480f">Numbered gate</span><span style="--k:#1c7ed6">Bonus</span><span class="sub">dashes: driving line</span></div>`;
 }
+function regBlock(c) {
+  const r = regState(c, now()); regTimer(c);
+  if (r.open) return `<div class="row" style="align-items:center"><a class="btn pri" href="#/c/${ST.cid}/register">${ST.mine && !ST.mine.withdrawn ? 'My registration' : 'Register'}</a><span class="sub">${esc(regLine(r))}</span></div>`;
+  return `<div class="row" style="align-items:center"><span class="pill w">${esc(regLine(r))}</span>${ST.mine && !ST.mine.withdrawn ? `<a class="btn sm" href="#/c/${ST.cid}/register">My registration</a>` : ''}</div>`;
+}
 function info() {
   const c = ST.c;
   $('#tabbody').innerHTML = `${ST.mine && !ST.mine.present && user ? `<details class="card ckcode"><summary><b>My check-in code</b> <span class="sub">show it at the check-in table</span></summary>${ckCodeHTML(user.uid)}</details>` : ''}${myCard()}${c.theme === 'rumble' ? '<div class="mrrlogo"><img src="mrr/logo-full.jpg" alt="Mini Rock Rumble"></div>' : ''}${c.scoringSummary ? `<details class="card"><summary><b>How scoring works</b>${c.ruleset?.name ? ` <span class="sub">\u00b7 ${esc(c.ruleset.name)}${c.ruleset.version ? ' ' + esc(c.ruleset.version) : ''}</span>` : ''}</summary><div class="rules">${esc(c.scoringSummary)}</div>${c.ruleset?.source ? `<p class="sub"><a href="${esc(c.ruleset.source)}" target="_blank" rel="noopener">Official rules</a></p>` : ''}</details>` : ''}<div class="card"><div>${dateStr(c)}</div><div class="sub">${esc(c.location)}</div><p class="rules">${esc(c.about)}</p>
-   ${c.regOpen ? `<a class="btn pri" href="#/c/${ST.cid}/register">Register</a>` : '<span class="pill w">Registration closed</span>'}</div>
+   ${regBlock(c)}</div>
    ${(c.courses || []).some(co => co.map) ? `<h2>Courses</h2>${(c.courses || []).filter(co => co.map).map(co => `<details class="card"><summary><b>${esc(co.name)}</b> <span class="sub">${esc(gateCountText(co.map))}</span></summary>${courseMapSVG(co.map)}${co.crawlagon ? `<p><a href="${esc(co.crawlagon)}" target="_blank" rel="noopener">Open in the Crawlagon builder (3D)</a></p>` : ''}</details>`).join('')}` : ''}
    ${c.generalRules ? `<h2>General rules</h2><div class="card rules">${esc(c.generalRules)}</div>` : ''}
    <h2>Classes</h2>${(c.classes || []).map(k => `<details class="card"><summary>${esc(k.name)} <span class="sub">· $${k.feeAdult} (18+) / $${k.feeYoung} (17 &amp; under)</span></summary><div class="rules">${esc(k.rules || 'No class rules posted.')}</div></details>`).join('') || '<p class="muted">Classes coming soon.</p>'}`;
@@ -228,8 +244,9 @@ const reg = {};
 function register() {
   const c = ST.c, body = $('#tabbody');
   if (!user) { body.innerHTML = `<div class="card"><p>Please sign in to register.</p><a class="btn pri" href="#/signin">Sign in</a></div>`; return; }
-  const mine = ST.mine;
-  if (!c.regOpen && !mine) { body.innerHTML = '<div class="card"><span class="pill w">Registration is closed.</span></div>'; return; }
+  const mine = ST.mine, rs = regState(c, now()), wd = !!mine?.withdrawn; regTimer(c);
+  if (!rs.open && (!mine || wd)) { body.innerHTML = `<div class="card"><span class="pill w">${esc(regLine(rs))}</span>${wd ? '<p>You withdrew from this event.</p>' : ''}</div>`; return; }
+  const locked = !rs.open;   // closed, but already registered: details can change, classes can't
   if (ST.profile === undefined) { ST.profile = null; Promise.all([loadProfile(user.uid), loadCars(user.uid)]).then(([p, cars]) => { ST.profile = p || {}; ST.cars = cars;
     if (!ST.mine && p?.first && reg.cid === ST.cid && !reg.typed) { reg.first = p.first; reg.last = p.last || reg.last; } if (ST.tab === 'register') register(); }); }
   if (!reg.init || reg.cid !== ST.cid) {
@@ -239,7 +256,10 @@ function register() {
   }
   const F = formOf(c);
   const maxD = 1 + (F.askYoung ? Number(reg.young || 0) : 0);
-  body.innerHTML = `${mine ? '<div class="good">You are registered. You can update your entries below until registration closes.</div>' : ''}
+  const untilTxt = rs.until ? ` until ${esc(fmtWhen(closeShown(rs.until, rs.tz), rs.tz))}` : ' while registration is open';
+  body.innerHTML = `${wd ? '<div class="note">You withdrew from this event. If your plans change, register again below.</div>'
+    : locked ? '<div class="note"><b>Registration is closed.</b> You can still update your details or withdraw. Classes can\u2019t be changed now; ask an organizer if you need to.</div>'
+    : mine ? `<div class="good">You are registered. You can change your entries${untilTxt}.</div>` : ''}
   <form id="rf">
   <label class="f">First name</label><input type="text" name="first" value="${esc(reg.first)}" required maxlength="40">
   <label class="f">Last name</label><input type="text" name="last" value="${esc(reg.last)}" required maxlength="40">
@@ -258,7 +278,9 @@ function register() {
     ${Number(reg.counts[k.id] || 0) > 0 && ST.cars?.length ? `<div class="row carpick"><span class="sub">Car</span><select data-car="${k.id}"><option value="">Not picked yet</option>${ST.cars.map(x => `<option value="${x.id}" ${reg.cars?.[k.id] === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
     ${Number(reg.counts[k.id] || 0) > 0 && k.rules ? `<details><summary>Rules for ${esc(k.name)}</summary><div class="rules">${esc(k.rules)}</div></details>` : ''}`).join('')}
   <label class="f"><input type="checkbox" name="ack" ${reg.ack ? 'checked' : ''}> I have read the rules for the classes I chose.</label>
-  <p><button class="btn pri big" type="submit">${mine ? 'Update registration' : 'Submit registration'}</button></p><div id="rmsg">${ST.regMsg && ST.regMsg.cid === ST.cid ? ST.regMsg.html : ''}</div></form>`;
+  <p><button class="btn pri big" type="submit">${mine && !wd ? 'Update registration' : 'Submit registration'}</button></p>
+  ${mine && !wd ? (mine.present ? '<p class="sub">You\u2019re checked in. To withdraw now, see the check-in table.</p>' : '<p><button type="button" class="btn warn" data-a="withdraw">Withdraw from this event</button></p>') : ''}<div id="rmsg">${ST.regMsg && ST.regMsg.cid === ST.cid ? ST.regMsg.html : ''}</div></form>`;
+  if (locked) body.querySelectorAll('select[data-cls], select[name=young], input[name=adult]').forEach(x => { x.disabled = true; });
 }
 // Only someone 17 or younger needs to confirm the 13-or-older statement; for adults it's switched off.
 const isMinor = () => String(reg.adult || '').startsWith('No');
@@ -297,13 +319,16 @@ async function submitReg(form) {
   if (!total) return bad('Choose at least one class.');
   if (!r.ack) return bad('Please confirm you read the rules.');
   const answers = cleanAnswers(F, r.answers);
-  const split = splitRequest(counts, c.classes || [], othersUsage(), ST.mine?.wait || {}, Date.now(), ST.mine?.counts || {});
+  // After registration closes, an entry keeps its classes, drivers and fee group exactly; only details change.
+  const locked = !regState(c, now()).open && ST.mine && !ST.mine.withdrawn;
+  const split = locked ? {fit: ST.mine.counts || {}, wait: ST.mine.wait} : splitRequest(counts, c.classes || [], othersUsage(), ST.mine?.withdrawn ? {} : ST.mine?.wait || {}, Date.now(), ST.mine?.withdrawn ? {} : ST.mine?.counts || {});
   const entry = {uid: user.uid, name: `${r.first.trim()} ${r.last.trim()}`, email: user.email, heard: String(answers.heard || ''), prev: answers.prev === 'Yes',
-    setup: F.setup ? String(r.setup).startsWith('Yes') : false, judge: F.judge ? r.judge : 'no', adult: r.adult.startsWith('Yes'), young: F.askYoung ? Number(r.young) : 0, counts: split.fit, wait: split.wait, ack: true,
+    setup: F.setup ? String(r.setup).startsWith('Yes') : false, judge: F.judge ? r.judge : 'no', adult: locked ? !!ST.mine.adult : r.adult.startsWith('Yes'), young: locked ? Number(ST.mine.young || 0) : F.askYoung ? Number(r.young) : 0, counts: split.fit, wait: split.wait, ack: true,
     freeAsk: !!(F.freeAsk && r.freeAsk), answers,
     carNumber: String(ST.profile?.carNumber || ''), cars: Object.fromEntries(Object.entries(r.cars || {}).filter(([k, v]) => v && counts[k]).map(([k, v]) => [k, {id: v, name: (ST.cars || []).find(x => x.id === v)?.name || ''}])),
     ts: Date.now(), present: ST.mine ? !!ST.mine.present : false, free: ST.mine ? ST.mine.free || 0 : 0,
     form: {cars: r.cars || {}, first: r.first, last: r.last, setup: r.setup, judge: r.judge, adult: r.adult, young: r.young, counts, ack: true, age13: true, freeAsk: !!r.freeAsk, answers}};
+  if (entry.wait === undefined) delete entry.wait;
   msg.innerHTML = '<p class="muted">Saving…</p>';
   try {
     await db.set(`contests/${ST.cid}/entries/${user.uid}`, entry, false);
@@ -373,7 +398,7 @@ function ckList() {
     .sort((a, b) => a.name.split(' ').pop().localeCompare(b.name.split(' ').pop()));
   if (es.length === 1 && words.length) ST.open = {...(ST.open || {}), [es[0].id]: true};   // one match: open it straight away
   $('#cklist').innerHTML = (words.length || f !== 'all' ? `<div class="sub">${es.length} match${es.length === 1 ? '' : 'es'}</div>` : '') + (es.map(e => { const ss = slotsFor(e), bal = ss.filter(s => !s.free && !s.run.paid).reduce((a, s) => a + s.fee, 0), open = ST.open?.[e.id];
-    return `<div class="card ${e.present ? 'here' : ''}"><div class="row" data-a="tog" data-id="${e.id}" style="cursor:pointer"><div class="grow"><b>${esc(e.name)}</b><div class="sub">${ss.length} entr${ss.length === 1 ? 'y' : 'ies'}${e.free ? ' · ' + e.free + ' free' : ''}${e.present ? ' · here' : ''}</div></div><b style="color:var(--${bal ? 'warn' : 'ok'})">${bal ? 'Owes $' + bal : 'Paid'}</b></div>
+    return `<div class="card ${e.present ? 'here' : ''}"><div class="row" data-a="tog" data-id="${e.id}" style="cursor:pointer"><div class="grow"><b>${esc(e.name)}</b><div class="sub">${e.withdrawn ? '<span class="pill w">withdrew</span> ' : ''}${ss.length} entr${ss.length === 1 ? 'y' : 'ies'}${e.free ? ' · ' + e.free + ' free' : ''}${e.present ? ' · here' : ''}</div></div><b style="color:var(--${bal ? 'warn' : 'ok'})">${bal ? 'Owes $' + bal : 'Paid'}</b></div>
     ${open ? `<div class="row" style="margin:10px 0"><button class="btn ${e.present ? 'ok' : 'herebtn'}" data-a="here" data-id="${e.id}">${e.present ? '✓ Present' : 'Mark present'}</button>
      <span class="step" style="margin-left:auto">Free <button data-a="fm" data-id="${e.id}">−</button><b>${e.free || 0}</b><button data-a="fp" data-id="${e.id}">+</button></span></div>
      <div>${e.freeAsk ? `<span class="pill">${esc(formOf(c).freeAskLabel || 'free entry question')}</span>` : ''}${e.setup ? '<span class="pill">setup help</span>' : ''}${e.judge !== 'no' ? '<span class="pill">judge</span>' : ''}${e.young ? `<span class="pill">${e.young} young driver${e.young > 1 ? 's' : ''}</span>` : ''}</div>
@@ -1103,13 +1128,43 @@ function soundSetOptions() {
   return `<option value="">${comp ? `${esc(comp.name)} pack` : 'Built-in sounds'}</option>${sets.map(x => `<option value="${esc(x.id)}" ${x.id === cur ? 'selected' : ''}>Saved set: ${esc(x.name)}${x.compId !== D?.compId ? ` (from ${esc(compById(x.compId)?.name || 'another competition')})` : ''}</option>`).join('')}
     ${cur && !setById(cur) ? `<option value="${esc(cur)}" selected>Saved set (deleted or not shared): using the ${comp ? 'competition pack' : 'built-in sounds'}</option>` : ''}`;
 }
+// Older events: contest days come from the dates list, and the Registration open switch becomes a mode.
+function migrateDates(d) {
+  if (!d.start) {
+    const {start, end} = eventDays(d), contest = (d.dates || []).filter(x => x?.date && /contest|race|event|comp/i.test(x.label || ''));
+    d.start = start; d.end = end;
+    if (start) d.dates = (d.dates || []).filter(x => x?.date && !(contest.length ? contest.includes(x) : true));
+  }
+  d.dates = (d.dates || []).filter(x => x && (x.date || x.label));
+  if (!d.regMode) d.regMode = d.regOpen ? 'auto' : 'closed';
+  d.tz = tzOf(d); d.regOpenAt = d.regOpenAt || {date: '', time: ''}; d.regCloseAt = d.regCloseAt || {date: '', time: ''};
+}
+const browserTz = () => { try { const z = Intl.DateTimeFormat().resolvedOptions().timeZone; return TZS.some(([k]) => k === z) ? z : DEFAULT_TZ; } catch (e) { return DEFAULT_TZ; } };
+function regNowHTML(d) {
+  const s = regState({...d, ...regFields(d)}), {start} = eventDays(d), warn = [];
+  if (!start) warn.push('Add the contest days so registration closes by itself after the event.');
+  if (d.regMode === 'auto' && s.from && s.until && s.from >= s.until) warn.push('The opening time is after registration closes, so it will never open.');
+  return `<div class="${s.open ? 'good' : 'note'}"><b>Right now:</b> ${esc(regLine(s))}${s.why === 'before' && s.until ? `, until ${esc(fmtWhen(closeShown(s.until, s.tz), s.tz))}` : ''}.</div>${warn.map(w => `<div class="note">${esc(w)}</div>`).join('')}`;
+}
 function setup() {
-  if (!D || ST.cid !== D._cid) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.regForm = JSON.parse(JSON.stringify(formOf(D))); D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; D.pointOut = D.pointOut ?? 0; db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
+  if (!D || ST.cid !== D._cid) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.regForm = JSON.parse(JSON.stringify(formOf(D))); D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; D.pointOut = D.pointOut ?? 0; migrateDates(D); db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
   const t = (path, label, type = 'text') => `<label class="f">${label}</label><input type="${type}" data-p="${path}" value="${esc(get(D, path))}">`;
   $('#tabbody').innerHTML = `<div class="card"><h3>Basics</h3>${t('name', 'Contest name')}${t('location', 'Location')}${t('bannerUrl', 'Banner image link (optional, https://)', 'url')}<label class="f">Theme</label><select data-p="theme">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}" ${(D.theme || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select><label class="f">Accent color <span class="muted">(${D.accent ? 'custom' : 'using the theme\u2019s color'})</span></label><div class="row"><input type="color" data-p="accent" value="${esc(D.accent || (D.theme === 'rumble' ? '#44d62c' : '#c4501b'))}">${D.accent ? '<button class="btn sm" data-a="accreset">Use theme color</button>' : ''}</div>
   <label class="f">About</label><textarea data-p="about">${esc(D.about)}</textarea>
-  <label class="f">Dates</label>${(D.dates || []).map((d, i) => `<div class="row"><input type="date" data-p="dates.${i}.date" value="${esc(d.date)}"><input type="text" class="grow" data-p="dates.${i}.label" value="${esc(d.label)}" placeholder="Label (e.g. Setup night)"><button class="rm" data-a="deldate" data-i="${i}">remove</button></div>`).join('')}<button class="btn sm" data-a="adddate">+ Add date</button>
-  <div class="radio"><label><input type="checkbox" data-p="published" ${D.published ? 'checked' : ''}> Published (visible to the public)</label><label><input type="checkbox" data-p="regOpen" ${D.regOpen ? 'checked' : ''}> Registration open</label></div></div>
+  <h4 style="margin:16px 0 4px">Contest days</h4>
+  <div class="row wrap"><label class="f2">Start<input type="date" data-p="start" value="${esc(D.start || '')}"></label><label class="f2">End<input type="date" data-p="end" value="${esc(D.end || '')}" min="${esc(D.start || '')}"></label>
+    <label class="f2">Time zone<select data-p="tz">${TZS.map(([k, v]) => `<option value="${k}" ${D.tz === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+  <p class="sub">For a one-day event, leave End blank or the same as Start. Registration always closes when the last contest day ends.</p>
+  <label class="f">Other dates <span class="muted">(setup day, practice night… shown on the event page; they don’t affect registration)</span></label>${(D.dates || []).map((d, i) => `<div class="row"><input type="date" data-p="dates.${i}.date" value="${esc(d.date)}"><input type="text" class="grow" data-p="dates.${i}.label" value="${esc(d.label)}" placeholder="Label (e.g. Setup night)"><button class="rm" data-a="deldate" data-i="${i}">remove</button></div>`).join('')}<button class="btn sm" data-a="adddate">+ Add date</button>
+  <div class="radio"><label><input type="checkbox" data-p="published" ${D.published ? 'checked' : ''}> Published (visible to the public)</label></div>
+  <h4 style="margin:16px 0 4px">Registration</h4>
+  <div class="radio">${[['auto', 'Automatic: follow the dates below'], ['open', 'Open now'], ['closed', 'Closed now']].map(([v, l]) => `<label><input type="radio" name="regMode" data-p="regMode" value="${v}" ${D.regMode === v ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+  <div class="regat ${D.regMode === 'auto' ? '' : 'off'}" id="regat">
+    <label class="f">Opens <span class="muted">(blank: as soon as the event is published)</span></label><div class="row"><input type="date" data-p="regOpenAt.date" value="${esc(D.regOpenAt?.date || '')}"><input type="time" data-p="regOpenAt.time" value="${esc(D.regOpenAt?.time || '')}"></div>
+    <label class="f">Closes early <span class="muted">(blank: when the last contest day ends)</span></label><div class="row"><input type="date" data-p="regCloseAt.date" value="${esc(D.regCloseAt?.date || '')}"><input type="time" data-p="regCloseAt.time" value="${esc(D.regCloseAt?.time || '')}"></div>
+    <p class="sub">A blank time means midnight for opening, and the end of that day for closing. When registration opens on a set date, drivers from this competition’s past events get an email and a phone alert (if they turned alerts on).</p></div>
+  <p class="sub">${D.regMode === 'open' ? 'Open now still closes by itself when the last contest day ends.' : D.regMode === 'closed' ? 'Nobody can register until you change this. Staff can still add walk-ups at check-in.' : ''}</p>
+  <div id="regnow">${regNowHTML(D)}</div></div>
   ${user?.admin ? `<div class="card"><h3>Competition</h3><p class="sub">Which competition this event belongs to. Its moderators can run it. Only admins can change this.</p><select data-p="compId"><option value="">None (admins only)</option>${comps().map(k => `<option value="${k.id}" ${D.compId === k.id ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</select></div>` : (compById(D.compId) ? `<p class="sub">Part of <a href="#/k/${D.compId}">${esc(compById(D.compId).name)}</a>.</p>` : '')}
   <div class="card"><h3>Sounds</h3><p class="sub">${compById(D.compId) ? `By default this event uses the ${esc(compById(D.compId).name)} sound pack for the countdown, timer and call sounds. Pick a saved set to give just this event different sounds.` : 'Pick a saved set of sounds for this event, or keep the built-in sounds.'}</p>
   <label class="f">Sounds for this event</label><select id="ssel" data-p="soundSet">${soundSetOptions()}</select><p class="sub">Changes apply right away on every device.</p>
@@ -1843,6 +1898,7 @@ document.addEventListener('input', e => {
   if (t.dataset.sn) { sset[t.dataset.sn] = t.type === 'range' ? Number(t.value) : t.checked; saveSnd(); return; }
   if (t.id === 'q') { ST.q = t.value; if (ST.drawn === 'checkin') ckList(); return; }
   if (t.dataset.lines && D) { put(D, t.dataset.lines, t.value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 30)); return; }
+  if (t.dataset.p && D && /^(start|end|tz|regMode|regOpenAt|regCloseAt|published)/.test(t.dataset.p)) setTimeout(() => { if (t.dataset.p === 'start' && D.start && (!D.end || D.end < D.start)) { D.end = D.start; const en = $('[data-p=end]'); if (en) en.value = D.start; } { const en = $('[data-p=end]'); if (en) en.min = D.start || ''; } const el = $('#regnow'), ra = $('#regat'); if (el && D) el.innerHTML = regNowHTML(D); if (ra && D) ra.classList.toggle('off', D.regMode !== 'auto'); }, 0);
   if (t.dataset.p && D) { let v = t.type === 'checkbox' ? t.checked : t.dataset.nn ? (t.value.trim() === '' ? null : Number(t.value)) : (t.dataset.n || t.type === 'number' ? Number(t.value) : t.value); put(D, t.dataset.p, v); }
   if (t.closest('#rf')) ST.regMsg = null;
   if (t.closest('#rf')) { if (t.dataset.q) readAnswer(t, reg.answers); else if (t.name === 'first' || t.name === 'last') { reg[t.name] = t.value; reg.typed = true; } else if (t.dataset.cls) reg.counts[t.dataset.cls] = Number(t.value); else if (t.dataset.car) { reg.cars = reg.cars || {}; reg.cars[t.dataset.car] = t.value; } else if (t.type === 'checkbox') reg[t.name] = t.checked; else if (t.name) reg[t.name] = t.value; }
@@ -2003,7 +2059,16 @@ document.addEventListener('click', async e => {
     if (a === 'genpin') D._pin = String(Math.floor(100000 + Math.random() * 900000));
     setup();
   }
-  else if (a === 'savesetup') { const {_cid, id: _i, _pin, ...rest} = D; try { await db.set('contests/' + ST.cid, rest, false); if (_pin) await db.set(`contests/${ST.cid}/private/judging`, {pin: String(_pin)}, false); $('#ssm').textContent = 'Saved.'; } catch (x) { $('#ssm').textContent = 'Could not save: ' + x.message; } }
+  else if (a === 'withdraw') {
+    const m = ST.mine; if (!m || m.present) return;
+    if (!confirm(`Withdraw from ${ST.c.name}? Your spots go to the next people on any waitlist.${regState(ST.c, now()).open ? ' You can register again while registration is open.' : ' Registration is closed, so you can\u2019t re-enter online.'}`)) return;
+    const {id: _i, ...rest} = m;
+    try { await db.set(`contests/${ST.cid}/entries/${user.uid}`, {...rest, counts: {}, wait: {}, withdrawn: true, ts: Date.now()}, false); }
+    catch (x) { return toast('Could not withdraw: ' + x.message); }
+    if (!DEMO) fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid})}).catch(() => {});
+    ST.regMsg = null; Object.assign(reg, {init: false}); toast('You have withdrawn from this event.'); ST.drawn = null; draw(ST.tab);
+  }
+  else if (a === 'savesetup') { const {_cid, id: _i, _pin, ...rest} = D; if (rest.end && rest.start && rest.end < rest.start) rest.end = rest.start; if (rest.start && !rest.end) rest.end = rest.start; Object.assign(rest, regFields(rest), {regOpen: rest.regMode !== 'closed'}); try { await db.set('contests/' + ST.cid, rest, false); if (_pin) await db.set(`contests/${ST.cid}/private/judging`, {pin: String(_pin)}, false); $('#ssm').textContent = 'Saved.'; } catch (x) { $('#ssm').textContent = 'Could not save: ' + x.message; } }
 });
 
 // ---------- demo seed ----------

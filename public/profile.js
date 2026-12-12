@@ -1,6 +1,7 @@
+import {eventStart} from './lib/regwindow.js';
 // Driver profile and garage (#/me): name and car number that carry over between events, a garage of cars
 // with photos and build notes, and every past run, by event and by car.
-// profiles/{uid} = {first, last, carNumber, updatedAt}; profiles/{uid}/cars/{carId} = {name, model, notes, photo, ts}
+// profiles/{uid} = {first, last, carNumber, notifyReg, updatedAt}; profiles/{uid}/cars/{carId} = {name, model, notes, photo, ts}
 let G = {};
 export function initProfile(deps) { G = deps; }
 const $ = s => document.querySelector(s);
@@ -24,7 +25,7 @@ export function shrinkPhoto(file) {
 // Past events: every contest this person registered for, with their runs and results.
 async function history(uid) {
   const out = [];
-  for (const c of G.contests().slice().sort((a, b) => String(b.dates?.[0]?.date || '').localeCompare(String(a.dates?.[0]?.date || '')))) {
+  for (const c of G.contests().slice().sort((a, b) => String(eventStart(b) || '').localeCompare(String(eventStart(a) || '')))) {
     let e = null; try { e = await G.db().get(`contests/${c.id}/entries/${uid}`); } catch (x) {}
     if (!e) continue;
     let runs = [], scores = [];
@@ -43,7 +44,7 @@ export async function profilePage(app) {
   if (!user) { app.innerHTML = '<div class="card"><h1>My garage</h1><p>Sign in to keep your details, car number and cars between events.</p><a class="btn pri" href="#/signin">Sign in</a></div>'; return; }
   app.innerHTML = '<div class="card"><h1>My garage</h1><p class="muted">Loading…</p></div>';
   const [p, cars] = await Promise.all([loadProfile(user.uid), loadCars(user.uid)]);
-  const [first, ...rest] = (user.name || '').split(' '), pr = {first: p?.first ?? first ?? '', last: p?.last ?? rest.join(' '), carNumber: p?.carNumber ?? ''};
+  const [first, ...rest] = (user.name || '').split(' '), pr = {first: p?.first ?? first ?? '', last: p?.last ?? rest.join(' '), carNumber: p?.carNumber ?? '', notifyReg: p?.notifyReg !== false};
   const editing = G.state.carEdit;
   const carForm = c => `<div class="card carform"><h3>${c?.id ? 'Edit car' : 'Add a car'}</h3>
     <label class="f">Name</label><input id="cf_name" maxlength="40" value="${esc(c?.name || '')}" placeholder="e.g. Blue Bronco">
@@ -55,7 +56,9 @@ export async function profilePage(app) {
   <div class="card"><h2>Driver</h2><p class="sub">Filled in for you when you register for an event.</p>
     <div class="row wrap"><div><label class="f">First name</label><input id="pf_first" maxlength="40" value="${esc(pr.first)}"></div><div><label class="f">Last name</label><input id="pf_last" maxlength="40" value="${esc(pr.last)}"></div>
     <div><label class="f">Car number</label><input id="pf_num" maxlength="4" inputmode="numeric" style="width:90px" value="${esc(pr.carNumber)}"></div></div>
-    <p class="sub">Your number stays with you at every event, whichever car you run.</p><p><button class="btn pri" data-a="pfsave">Save</button></p></div>
+    <p class="sub">Your number stays with you at every event, whichever car you run.</p>
+    <label class="f"><input type="checkbox" id="pf_notify" ${pr.notifyReg ? 'checked' : ''}> Tell me when registration opens for competitions I’ve entered before (email, and a phone alert if alerts are on)</label>
+    <p><button class="btn pri" data-a="pfsave">Save</button></p></div>
   <h2>Cars</h2>
   ${editing ? carForm(editing === 'new' ? null : cars.find(c => c.id === editing)) : ''}
   <div class="cars">${cars.map(c => `<div class="card car">${c.photo ? `<img class="carphoto" src="${esc(c.photo)}" alt="">` : '<div class="carphoto none">\u{1F699}</div>'}
@@ -65,7 +68,7 @@ export async function profilePage(app) {
   <h2>My events</h2><div id="hist"><p class="muted">Loading your results…</p></div>`;
   const h = await history(user.uid);
   const el = $('#hist'); if (!el) return;
-  el.innerHTML = h.map(({c, rows}) => `<div class="card"><b><a href="#/c/${c.id}/results">${esc(c.name)}</a></b> <span class="sub">${esc(c.dates?.[0]?.date || '')}</span>
+  el.innerHTML = h.map(({c, rows}) => `<div class="card"><b><a href="#/c/${c.id}/results">${esc(c.name)}</a></b> <span class="sub">${esc(eventStart(c) || '')}</span>
     ${rows.map(r => `<div class="deck row"><div class="grow">${esc(r.class)} <span class="sub">${esc(r.display)}${r.car ? ' · ' + esc(r.car) : ''}</span></div>
       <span>${r.total != null ? `${r.total} pts · ${G.fmtTime(r.timeMs)}${r.place ? ` · <b>${ord(r.place)}</b> of ${r.of}` : ''}` : '<span class="muted">no score</span>'}</span></div>`).join('') || '<p class="muted">Registered, no runs yet.</p>'}</div>`).join('') || '<p class="muted">No events yet.</p>';
   // each car's record
@@ -77,7 +80,7 @@ export async function profileClick(a, t, app) {
   const user = G.user(); if (!user) return false;
   if (a === 'pfsave') {
     const num = $('#pf_num').value.trim().replace(/[^\w-]/g, '').slice(0, 4);
-    await saveProfile(user.uid, {first: $('#pf_first').value.trim().slice(0, 40), last: $('#pf_last').value.trim().slice(0, 40), carNumber: num});
+    await saveProfile(user.uid, {first: $('#pf_first').value.trim().slice(0, 40), last: $('#pf_last').value.trim().slice(0, 40), carNumber: num, notifyReg: !!$('#pf_notify')?.checked});
     G.toast('Saved. It will be filled in next time you register.'); return true;
   }
   if (a === 'caradd') { G.state.carEdit = 'new'; profilePage(app); return true; }

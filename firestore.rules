@@ -14,7 +14,15 @@ service cloud.firestore {
     // Staff of an event: any admin, or a moderator of the competition the event belongs to.
     function isStaff(cid) { return isAdmin() || isMod(compOf(cid)); }
     function isJudge(cid) { return signedIn() && exists(/databases/$(database)/documents/contests/$(cid)/judges/$(request.auth.uid)); }
-    function regOpen(cid) { return get(/databases/$(database)/documents/contests/$(cid)).data.regOpen == true; }
+    // Registration window: older events use the regOpen switch; newer ones a mode plus open/close times (ms) worked out
+    // from their dates. Auto mode needs the event published. Every mode closes at regUntil (end of the last contest day).
+    function regOpen(cid) {
+      let c = get(/databases/$(database)/documents/contests/$(cid)).data;
+      let t = request.time.toMillis();
+      return c.get('regMode', '') == '' ? c.get('regOpen', false) == true
+        : (c.regMode != 'closed' && (c.get('regUntil', 0) == 0 || t < c.get('regUntil', 0))
+           && (c.regMode == 'open' || (c.get('published', false) == true && t >= c.get('regFrom', 0))));
+    }
     function validEntry(d) {
       return d.name is string && d.name.size() > 1 && d.name.size() <= 80
         && d.email == request.auth.token.email
@@ -105,7 +113,7 @@ service cloud.firestore {
     match /profiles/{uid} {
       allow read, delete: if signedIn() && request.auth.uid == uid;
       allow create, update: if signedIn() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['first', 'last', 'carNumber', 'updatedAt']) && request.resource.data.get('carNumber', '') is string && request.resource.data.get('carNumber', '').size() <= 4;
+        && request.resource.data.keys().hasOnly(['first', 'last', 'carNumber', 'updatedAt', 'notifyReg']) && request.resource.data.get('carNumber', '') is string && request.resource.data.get('carNumber', '').size() <= 4;
       match /cars/{car} {
         allow read, delete: if signedIn() && request.auth.uid == uid;
         allow create, update: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['name', 'model', 'notes', 'photo', 'ts'])
@@ -129,10 +137,20 @@ service cloud.firestore {
           || (signedIn() && request.auth.uid == uid && request.auth.token.email_verified == true
               && regOpen(cid) && validEntry(request.resource.data)
               && request.resource.data.present == false && request.resource.data.free == 0);
+        // Drivers: change anything while registration is open; after it closes, only details (classes, drivers and fee
+        // group stay as they are); and withdraw any time before check-in.
         allow update: if isStaff(cid)
-          || (signedIn() && request.auth.uid == uid && regOpen(cid) && validEntry(request.resource.data)
+          || (signedIn() && request.auth.uid == uid && validEntry(request.resource.data)
               && request.resource.data.present == resource.data.present
-              && request.resource.data.free == resource.data.free);
+              && request.resource.data.free == resource.data.free
+              && (regOpen(cid)
+                  || (request.resource.data.counts == resource.data.counts
+                      && request.resource.data.get('wait', null) == resource.data.get('wait', null)
+                      && request.resource.data.young == resource.data.young && request.resource.data.adult == resource.data.adult
+                      && resource.data.get('withdrawn', false) == false && request.resource.data.get('withdrawn', false) == false)))
+          || (signedIn() && request.auth.uid == uid && resource.data.present == false
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['counts', 'wait', 'withdrawn', 'ts'])
+              && request.resource.data.counts.size() == 0 && request.resource.data.withdrawn == true);
         allow delete: if isStaff(cid);
       }
       match /runs/{rid} {
