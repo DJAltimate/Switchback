@@ -285,3 +285,4 @@ html,body,button,a,input,select,label,summary,.btn,[data-a]{touch-action:manipul
   .sched.staff .srow{grid-template-columns:22px 26px 1fr auto;grid-template-areas:"h n t m" "h n s s" "h n j j"}
   .sched.staff .srow>.sh{grid-area:h}.sched.staff .srow>.sn{grid-area:n}.sched.staff .srow>.stime{grid-area:t}.sched.staff .srow>.sname{grid-area:s}.sched.staff .srow>.sj{grid-area:j}.sched.staff .srow>.smv{grid-area:m}
 }
+.age13.off{opacity:.5}

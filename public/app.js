@@ -213,7 +213,7 @@ function register() {
   <label class="f">Email</label><input type="email" value="${esc(user.email)}" disabled>
   ${fieldsHTML(F, reg.answers, esc)}
   <label class="f">Are you 18 or older? (sets your entry fee)</label>${radio('adult', ['Yes, 18 or older', 'No, 17 or younger'])}
-  <label class="f"><input type="checkbox" name="age13" ${reg.age13 ? 'checked' : ''}> I am 13 or older, OR I am a parent or guardian registering for myself and/or my child 12 or younger.</label>
+  ${age13Box()}
   <div class="note">Children 12 and under cannot register online. ${F.askYoung ? 'A parent registers and only enters a <b>number</b> below. ' : 'A parent or guardian registers. '}Please do not type any child's name, age or other details here. We will collect those in person.</div>
   ${F.askYoung ? `<label class="f">Additional drivers 13 and younger you are bringing</label><select name="young">${Array.from({length: (Number(F.maxYoung) || 5) + 1}, (_, n) => `<option ${Number(reg.young) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>` : ''}
   ${F.setup ? `<label class="f">${esc(F.setupLabel)}</label>${radio('setup', ['Yes, happy to help', 'No'])}` : ''}
@@ -226,6 +226,12 @@ function register() {
   <label class="f"><input type="checkbox" name="ack" ${reg.ack ? 'checked' : ''}> I have read the rules for the classes I chose.</label>
   <p><button class="btn pri big" type="submit">${mine ? 'Update registration' : 'Submit registration'}</button></p><div id="rmsg"></div></form>`;
 }
+// Only someone 17 or younger needs to confirm the 13-or-older statement; for adults it's switched off.
+const isMinor = () => String(reg.adult || '').startsWith('No');
+function age13Box() {
+  const on = isMinor();
+  return `<label class="f age13 ${on ? '' : 'off'}" id="age13box"><input type="checkbox" name="age13" ${on ? '' : 'disabled'} ${on && reg.age13 ? 'checked' : ''}> I am 13 or older, OR I am a parent or guardian registering for myself and/or my child 12 or younger.${on ? ' <span class="req">*</span>' : '<span class="sub"> (only needed if you\u2019re 17 or younger)</span>'}</label>`;
+}
 function radio(name, opts) {
   return '<div class="radio">' + opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<label><input type="radio" name="${name}" value="${esc(v)}" ${reg[name] === v ? 'checked' : ''}> ${esc(l)}</label>`; }).join('') + '</div>';
 }
@@ -236,7 +242,7 @@ async function submitReg(form) {
   const F = formOf(c), miss = missingAnswers(F, r.answers);
   if (!r.adult || (F.setup && !r.setup) || (F.judge && !r.judge)) return bad('Please answer every question.');
   if (miss.length) return bad('Please answer: ' + miss.join(', '));
-  if (!r.age13) return bad('Please confirm the 13-or-older statement.');
+  if (isMinor() && !r.age13) return bad('Please confirm the 13-or-older statement.');
   const counts = {}; let total = 0;
   (c.classes || []).forEach(k => { const n = Number(r.counts[k.id] || 0); if (n) { counts[k.id] = n; total += n; } });
   if (!total) return bad('Choose at least one class.');
@@ -1451,6 +1457,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
+  if (t.closest('#rf') && t.name === 'adult') { if (!isMinor()) reg.age13 = false; const b = $('#age13box'); if (b) b.outerHTML = age13Box(); }
   if (t.closest('#rf')) { if (t.name === 'young' || t.dataset.cls) { if (t.name === 'young') reg.young = Number(t.value); register(); } }
   if (t.dataset.a === 'jto') { J.timedOut = t.checked; if (TWO()) cardSave(curRun(), {}, true); judge(); }
   if (t.dataset.a === 'sjudge') { pinJudge(t.dataset.r, Number(t.dataset.s), t.value); t.blur(); return; }
