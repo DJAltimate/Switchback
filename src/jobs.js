@@ -47,7 +47,7 @@ export async function onRegSync({request, env}) {
 
 // ---- backups ----
 // Every collection the app uses, read as collection-group queries (one request per 500 documents).
-const COLLECTIONS = ['admins', 'competitions', 'applications', 'rulesets', 'forms', 'bugs', 'profiles', 'cars', 'contests', 'entries', 'runs', 'scores', 'cards', 'sigs', 'seats', 'breaks', 'judges', 'private', 'live', 'audit', 'disputes', 'push'];
+const COLLECTIONS = ['admins', 'competitions', 'sounds', 'applications', 'rulesets', 'forms', 'bugs', 'profiles', 'cars', 'contests', 'entries', 'runs', 'scores', 'cards', 'sigs', 'seats', 'breaks', 'judges', 'private', 'live', 'audit', 'disputes', 'push'];
 export async function backupNow(env, why = 'nightly') {
   if (!hasSA(env)) throw new Error('Service account not set up (GOOGLE_SA_KEY).');
   if (!env.BACKUPS) throw new Error('R2 bucket not connected (BACKUPS).');

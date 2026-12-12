@@ -144,7 +144,8 @@ export function compPage(app, unsubs, compId) {
 }
 function compSettings(c) {
   const u = G.user();
-  return `<div class="card"><h3>Competition settings</h3><p class="sub">Only you and the other moderators see this.</p>
+  return `<div class="card"><h3>Sound pack</h3><p class="sub">The countdown, timer and call sounds for every event in this competition. Upload your own clips or design tones.</p><a class="btn" href="#/k/${c.id}/sounds">Edit sounds</a></div>
+  <div class="card"><h3>Competition settings</h3><p class="sub">Only you and the other moderators see this.</p>
   <label class="f">Name</label><input type="text" id="cs-name" maxlength="80" value="${esc(c.name)}">
   <label class="f">Where</label><input type="text" id="cs-where" maxlength="120" value="${esc(c.where || '')}">
   <label class="f">Website</label><input type="text" id="cs-web" maxlength="200" value="${esc(c.website || '')}">

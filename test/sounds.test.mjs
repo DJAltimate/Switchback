@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {shapeClip, encodeWav, parseWav, toB64, fromB64, clipDoc, toneDoc, mapsToNotes, notesToMaps, cleanNote, resample, nearestNote, NOTE_LIST, BUILTIN_NOTES, SLOTS, RATE, isNoteFreq} from '../public/lib/sounds.js';
+let n = 0; const t = (name, f) => { f(); n++; };
+t('base64 round trip, all lengths', () => { for (let L = 0; L < 40; L++) { const b = Uint8Array.from({length: L}, (_, i) => (i * 37 + L) & 255); assert.deepEqual([...fromB64(toB64(b))], [...b]); assert.equal(toB64(b), Buffer.from(b).toString('base64')); } });
+t('wav round trip', () => { const d = Float32Array.from({length: 500}, (_, i) => Math.sin(i / 5) * 0.8); const p = parseWav(encodeWav(d, RATE)); assert.equal(p.rate, RATE); assert.equal(p.data.length, 500); for (let i = 0; i < 500; i++) assert.ok(Math.abs(p.data[i] - d[i]) < 1e-3); });
+t('trims leading and trailing silence and normalizes', () => {
+  const r = 24000, d = new Float32Array(r * 2); for (let i = r / 2; i < r / 2 + 2400; i++) d[i] = Math.sin(i / 3) * 0.2;
+  const s = shapeClip([d], r, 3); assert.ok(Math.abs(s.trimmedStart - 0.5) < 0.01, 'starts near the sound'); assert.ok(s.sec < 0.12 && s.sec > 0.09, 'ends near the sound ' + s.sec);
+  let pk = 0; s.data.forEach(x => pk = Math.max(pk, Math.abs(x))); assert.ok(pk > 0.9 && pk <= 0.951); assert.equal(s.cut, false);
+});
+t('caps length with a fade', () => { const r = 24000, d = Float32Array.from({length: r * 5}, (_, i) => Math.sin(i / 4) * 0.5); const s = shapeClip([d], r, 0.95); assert.ok(Math.abs(s.sec - 0.95) < 0.001); assert.equal(s.cut, true); assert.ok(Math.abs(s.data[s.data.length - 1]) < 1e-6); });
+t('mixes stereo', () => { const a = new Float32Array(100).fill(0.5), b = new Float32Array(100).fill(-0.5); assert.equal(shapeClip([a, b], 24000), null, 'cancels to silence'); });
+t('silent file is refused', () => assert.equal(shapeClip([new Float32Array(1000)], 24000), null));
+t('resample length', () => { assert.equal(resample(new Float32Array(44100), 44100, 24000).length, 24000); assert.equal(resample(new Float32Array(8000), 8000, 24000).length, 24000); });
+t('3-second clip doc stays small', () => { const r = 24000, d = Float32Array.from({length: r * 3}, () => Math.random() - 0.5); const doc = clipDoc(shapeClip([d], r, 3), 'x.mp3', 'u'); assert.ok(doc.wav.length < 200000, doc.wav.length); assert.equal(doc.kind, 'file'); const back = parseWav(fromB64(doc.wav)); assert.equal(back.rate, RATE); });
+t('notes survive Firestore shape', () => { const m = notesToMaps(BUILTIN_NOTES.pointout); assert.ok(m.every(x => !Array.isArray(x))); assert.deepEqual(mapsToNotes(m).map(x => x[0]), BUILTIN_NOTES.pointout.map(x => x[0])); });
+t('notes are clamped', () => { const c = cleanNote({f: 99999, t: -1, d: 9, v: 5, w: 'evil', s: 1}); assert.deepEqual(c, {f: 8000, t: 0, d: 3, v: 0.5, w: 'sine'}); });
+t('tone doc', () => { const d = toneDoc(BUILTIN_NOTES.called, 'u'); assert.equal(d.notes.length, 2); assert.equal(d.sec, 1.1); });
+t('note names', () => { assert.equal(nearestNote(440).name, 'A4'); assert.equal(nearestNote(261.63).name, 'C4'); assert.ok(isNoteFreq(880)); assert.ok(!isNoteFreq(1000)); assert.equal(NOTE_LIST[0].name, 'C2'); assert.equal(NOTE_LIST.at(-1).name, 'C8'); });
+t('every slot has a built-in', () => SLOTS.forEach(s => assert.ok(BUILTIN_NOTES[s.k], s.k)));
+console.log(`sounds: ${n} passed`);

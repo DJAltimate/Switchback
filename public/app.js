@@ -12,6 +12,8 @@ import {eventStats} from './lib/stats.js';
 import {classUsage, splitRequest, placeInLine} from './lib/waitlist.js';
 import {qrSVG} from './lib/qr.js';
 import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile} from './profile.js';
+import {SLOTS, slotOf, mapsToNotes, parseWav, fromB64} from './lib/sounds.js';
+import {initSounds, soundsPage} from './sounds.js';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid8 = () => Math.random().toString(36).slice(2, 8);
@@ -32,6 +34,7 @@ async function main() {
     addUnsub: f => unsubs.push(f), theme: t => applyTheme(t), titleHtml: c => titleHtml(c), themes: () => THEMES, dateStr: c => dateStr(c).replace(/&amp;/g, '&'), contests: () => CONTESTS, onContests,
     newContest: base => newContest(base)});
   document.addEventListener('click', orgClick);
+  initSounds({db: () => db, user: () => user, esc, toast, sk: n => skLines(n), theme: t => applyTheme(t), preview: previewSlot, stop: stopPreview, unlock: unlockAudio});
   watchComps(); watchContests(); onComps(() => { if (ST.c) { staffSubs(); draw(ST.tab); } who(); });
   if (DEMO) { $('#demo').hidden = false; seedDemo(); }
   let bugSub = null;
@@ -78,6 +81,7 @@ function route() {
   if (p[0] === 'me') return profilePage(app);
   if (p[0] === 'apply') return applyPage(app, unsubs);
   if (p[0] === 'admin') return adminPage(app, unsubs);
+  if (p[0] === 'k' && p[1] && p[2] === 'sounds') return soundsPage(app, unsubs, p[1]);
   if (p[0] === 'k' && p[1]) return compPage(app, unsubs, p[1]);
   listPage();
 }
@@ -145,7 +149,7 @@ function judgeWatch(cid) {
 }
 function contestPage(cid, tab) {
   clearSubs(); ST = {cid, tab, runs: [], entries: [], scores: [], live: null, c: null, loaded: {}};
-  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
+  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } followPack(c.compId || ''); staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/classes`, u => { ST.classUse = u?.use || null; if (ST.tab === 'register') document.querySelectorAll('.spots[data-k]').forEach(el => { const k = (ST.c.classes || []).find(x => x.id === el.dataset.k); if (k) el.innerHTML = spotsPill(k); }); }));
@@ -417,7 +421,7 @@ function runControl() {
   const c = ST.c, {q, vols} = queueNow(), nm = uid => (ST.entries.find(e => e.id === uid) || {}).name || (ST.seats || []).flatMap(x => [x.lead, x.second]).find(x => x?.uid === uid)?.name || (ST.unlocked || []).find(j => j.id === uid)?.name || 'Judge', cls = id => (c.classes.find(k => k.id === id) || {}).name || '';
   const judges = ST.live?.judges || {};
   const deckKey = (c.courses || []).map(co => q.courses[co.id].onDeck[0]?.id || '').join('|'), alertKey = q.alerts.map(a => a.courseId + a.uid).sort().join('|');
-  if (ST.rcInit) { if (deckKey !== ST.prevDeck && deckKey.replace(/\|/g, '')) onDeckChime(); if (alertKey && alertKey !== ST.prevAlert) reliefAlert(); }
+  if (ST.rcInit) { if (deckKey !== ST.prevDeck && deckKey.replace(/\|/g, '')) deckSnd(); if (alertKey && alertKey !== ST.prevAlert) reliefAlert(); }
   ST.rcInit = true; ST.prevDeck = deckKey; ST.prevAlert = alertKey;
   const view = ST.rcView || (() => { try { return localStorage.getItem('sb_rcview'); } catch (e) { return null; } })() || 'courses';
   const seg = `<div class="seg"><button class="${view === 'courses' ? 'on' : ''}" data-a="rcview" data-v="courses">Courses</button><button class="${view === 'schedule' ? 'on' : ''}" data-a="rcview" data-v="schedule">Full schedule</button></div>`;
@@ -547,7 +551,7 @@ function schedArrived(prev, s) {
     const moved = s.rows.filter(r => r.uid === user.uid && r.state === 'waiting' && orderChanged(prev.rows, s.rows, r.id));
     if (moved.length) {
       const r = moved[0], ahead = s.rows.slice(0, s.rows.indexOf(r)).filter(x => x.courseId === r.courseId).length;
-      onDeckChime(); try { navigator.vibrate?.([200, 100, 200]); } catch (e) {}
+      deckSnd(); try { navigator.vibrate?.([200, 100, 200]); } catch (e) {}
       toast(`Your run order changed: ${r.display} is now #${ahead + 1}, about ${fmtClock(r.start)}. See the Schedule tab.`, null, 9000);
     }
   }
@@ -868,7 +872,7 @@ function practiceTab() {
 function practiceClick(a, t) {
   if (!P) return false;
   if (a === 'pstart') { P.classId = $('#pcls')?.value || P.classId; unlockAudio(); P.phase = 'countdown'; P.go = now() + 3000; for (let n = 0; n < 3; n++) beepLow(n); beepHigh(3); practiceTab(); return true; }
-  if (a === 'pp' || a === 'pm') { const b = t.dataset.b; P.counts[b] = Math.max(0, (P.counts[b] || 0) + (a === 'pp' ? 1 : -1)); warnTick(); practiceTab(); return true; }
+  if (a === 'pp' || a === 'pm') { const b = t.dataset.b; P.counts[b] = Math.max(0, (P.counts[b] || 0) + (a === 'pp' ? 1 : -1)); clink(0, a === 'pm'); practiceTab(); return true; }
   if (a === 'pstop') { P.timedOut = !!$('#pto')?.checked || P.timedOut; P.stop = now(); P.phase = 'done'; practiceTab(); return true; }
   if (a === 'pclear') { practiceTab(); return true; }
   if (a === 'pagain') { P = null; practiceTab(); return true; }
@@ -1100,6 +1104,7 @@ function setup() {
   <label class="f">Dates</label>${(D.dates || []).map((d, i) => `<div class="row"><input type="date" data-p="dates.${i}.date" value="${esc(d.date)}"><input type="text" class="grow" data-p="dates.${i}.label" value="${esc(d.label)}" placeholder="Label (e.g. Setup night)"><button class="rm" data-a="deldate" data-i="${i}">remove</button></div>`).join('')}<button class="btn sm" data-a="adddate">+ Add date</button>
   <div class="radio"><label><input type="checkbox" data-p="published" ${D.published ? 'checked' : ''}> Published (visible to the public)</label><label><input type="checkbox" data-p="regOpen" ${D.regOpen ? 'checked' : ''}> Registration open</label></div></div>
   ${user?.admin ? `<div class="card"><h3>Competition</h3><p class="sub">Which competition this event belongs to. Its moderators can run it. Only admins can change this.</p><select data-p="compId"><option value="">None (admins only)</option>${comps().map(k => `<option value="${k.id}" ${D.compId === k.id ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</select></div>` : (compById(D.compId) ? `<p class="sub">Part of <a href="#/k/${D.compId}">${esc(compById(D.compId).name)}</a>.</p>` : '')}
+  ${compById(D.compId) ? `<div class="card"><h3>Sounds</h3><p class="sub">This event uses the ${esc(compById(D.compId).name)} sound pack for the countdown, timer and call sounds. Changes there apply to all its events.</p><a class="btn sm" href="#/k/${D.compId}/sounds">Edit sound pack</a></div>` : ''}
   <div class="card"><h3>Courses</h3>${(D.courses || []).map((co, i) => `<div class="row"><input type="text" class="grow" data-p="courses.${i}.name" value="${esc(co.name)}"><button class="rm" data-a="delcourse" data-i="${i}">remove</button></div>
     <div class="row cgrow"><input type="url" class="grow" id="cg_${i}" placeholder="Crawlagon share link (optional)" value="${esc(co.crawlagon || '')}"><button class="btn sm" data-a="cgimport" data-i="${i}">${co.map ? 'Re-import' : 'Import'}</button></div>
     ${co.map ? `<details><summary class="sub">Course map from Crawlagon: ${esc(gateCountText(co.map))}</summary>${courseMapSVG(co.map)}<button class="btn sm" data-a="cgclear" data-i="${i}">Remove map</button></details>` : ''}`).join('')}<button class="btn sm" data-a="addcourse">+ Add course</button></div>
@@ -1572,8 +1577,51 @@ function out(a) {
   boost.connect(lim); lim.connect(a.destination); master = boost; return master;
 }
 let OSC_CAPTURE = null;   // while set, every oscillator made is also listed here, so scheduled sounds can be cancelled
+let FORCE = false;        // previews on the sound pack page play even if this device has sound switched off
+
+// ---------- the competition's sound pack ----------
+// competitions/{id}/sounds/{slot}: an uploaded clip (16-bit mono WAV) or a designed tone. Loaded with the event, so
+// the clips are already on the phone and ready to be booked on the audio clock like the built-in beeps.
+let PACK = {}, packComp = null, packUnsub = null;
+const clipCache = new Map();   // slot -> {ts, ctx, buf}
+function followPack(compId) {
+  if (compId === packComp) return; packUnsub?.(); packUnsub = null; packComp = compId; PACK = {}; clipCache.clear();
+  if (!compId) return;
+  packUnsub = db.watch(`competitions/${compId}/sounds`, l => { PACK = Object.fromEntries((l || []).filter(d => slotOf(d.id)).map(d => [d.id, d])); });
+  unsubs.push(() => { packUnsub?.(); packUnsub = null; packComp = null; PACK = {}; });
+}
+function clipBuffer(slot, d, a) {
+  const c = clipCache.get(slot); if (c && c.ts === d.ts && c.ctx === a) return c.buf;
+  try { const w = parseWav(fromB64(d.wav)); if (!w || !w.data.length) return null;
+    const buf = a.createBuffer(1, w.data.length, w.rate); buf.getChannelData(0).set(w.data); clipCache.set(slot, {ts: d.ts, ctx: a, buf}); return buf;
+  } catch (e) { blog?.('sound: could not read the ' + slot + ' clip'); return null; }
+}
+function playDoc(slot, d, delay = 0) {
+  const sl = slotOf(slot), cat = sl?.cat || 'judging', gain = Math.max(0, Math.min(2, Number(d.gain ?? 1)));
+  if (!FORCE && (!sset.master || !sset[cat])) return true;
+  if (d.kind === 'tone') { play(cat, mapsToNotes(d.notes).map(n => [n[0], n[1], n[2], n[3] * gain, n[4], n[5] || undefined]), delay); return true; }
+  if (d.kind !== 'file') return false;
+  const a = audio(); if (!a) return true; const buf = clipBuffer(slot, d, a); if (!buf) return false;
+  const src = a.createBufferSource(), g = a.createGain(); src.buffer = buf; g.gain.value = 0.42 * gain * sset.vol;
+  src.connect(g); g.connect(out(a)); src.start(a.currentTime + 0.005 + Math.max(0, delay)); OSC_CAPTURE?.push(src); return true;
+}
+const custom = (slot, delay = 0) => !!PACK[slot] && playDoc(slot, PACK[slot], delay);
+// The sound pack page: play a slot as saved (doc), as the built-in (null), or a whole countdown. Returns a stop function.
+const BUILTIN_FN = {cd: builtinLowP, go: d => builtinHigh(d), warn30: d => play('judging', [[880, d, 0.1, 0.28], [880, d + 0.16, 0.1, 0.28]]), tick: d => play('judging', [[1000, d, 0.05, 0.16, 'triangle']]),
+  timeup: d => play('judging', [[220, d, 1.3, 0.35, 'sawtooth'], [110, d, 1.3, 0.25, 'square']]), pointout: () => builtinPointOut(), called: () => dingDong(), ondeck: () => onDeckChime()};
+function builtinLowP(d) { builtinLow(d); }
+let PREV = [];
+function stopPreview() { PREV.forEach(o => { try { o.stop(); } catch (e) {} }); PREV = []; }
+function previewSlot(slot, d, opt = {}) {
+  unlockAudio(); stopPreview(); FORCE = true; OSC_CAPTURE = [];
+  try {
+    const one = (k, doc, at) => { if (doc) { if (!playDoc(k, doc, at)) BUILTIN_FN[k]?.(at); } else BUILTIN_FN[k]?.(at); };
+    if (opt.countdown) { const docs = opt.docs || {}; [0, 1, 2].forEach(i => one('cd', docs.cd, 0.1 + i)); one('go', docs.go, 3.1); }
+    else one(slot, d, 0.02);
+  } finally { PREV = OSC_CAPTURE || []; OSC_CAPTURE = null; FORCE = false; }
+}
 function play(cat, notes, delay = 0) {
-  if (!sset.master || !sset[cat]) return; const a = audio(); if (!a) return; const t0 = a.currentTime + Math.max(0, delay), dest = out(a);
+  if (!FORCE && (!sset.master || !sset[cat])) return; const a = audio(); if (!a) return; const t0 = a.currentTime + Math.max(0, delay), dest = out(a);
   const tone = (f, st, d, vol, type, slide) => {
     const o = a.createOscillator(), g = a.createGain();
     o.type = type || 'sine'; o.frequency.setValueAtTime(f, st); if (slide) o.frequency.exponentialRampToValueAtTime(f * slide, st + d);
@@ -1587,11 +1635,14 @@ function play(cat, notes, delay = 0) {
   });
 }
 const PENTA = [1760, 1976, 2349, 2637, 3136];
-const beepLow = (delay = 0) => play('judging', [[440, 0, 0.16, 0.3]], delay);
+// A competition's sound pack replaces these. custom() plays the replacement and returns true, or returns false for the built-in.
+const builtinLow = (delay = 0) => play('judging', [[440, 0, 0.16, 0.3]], delay);
+const beepLow = (delay = 0) => custom('cd', delay) || builtinLow(delay);
 // GO: a bright A major 9 chord (A, C#, E, G#, B), each note played by one square and two slightly detuned sawtooth
 // voices so it cuts through outdoors. It holds for about half its length, then fades.
-const beepHigh = (delay = 0) => {
-  if (!sset.master || !sset.judging) return; const a = audio(); if (!a) return; const st = a.currentTime + 0.01 + Math.max(0, delay), d = 1.05, dest = out(a);
+const beepHigh = (delay = 0) => custom('go', delay) || builtinHigh(delay);
+const builtinHigh = (delay = 0) => {
+  if (!FORCE && (!sset.master || !sset.judging)) return; const a = audio(); if (!a) return; const st = a.currentTime + 0.01 + Math.max(0, delay), d = 1.05, dest = out(a);
   [[880, 0.14], [1108.73, 0.11], [1318.51, 0.11], [1661.22, 0.09], [1975.53, 0.08]].forEach(([f, amp]) =>
     [['square', 1], ['sawtooth', 1.0035], ['sawtooth', 0.9965]].forEach(([type, det]) => {
       const o = a.createOscillator(), g = a.createGain(), v = Math.max(0.0002, amp * 0.6 * sset.vol);
@@ -1601,14 +1652,20 @@ const beepHigh = (delay = 0) => {
     }));
 };
 const clink = (i, low) => { const f = PENTA[(i < 0 ? 0 : i) % PENTA.length] * (low ? 0.72 : 1); play('judging', [[f, 0, 0.09, 0.22, 'triangle'], [f * 1.5, 0, 0.07, 0.12]]); };
-const warnTick = () => play('judging', [[1000, 0, 0.05, 0.16, 'triangle']]);
-const doubleBeep = () => play('judging', [[880, 0, 0.1, 0.28], [880, 0.16, 0.1, 0.28]]);
-const buzzerEnd = () => play('judging', [[220, 0, 1.3, 0.35, 'sawtooth'], [110, 0, 1.3, 0.25, 'square']]);
-const pointOutSnd = () => play('judging', [[180, 0, 0.5, 0.3, 'sawtooth', 0.6], [392, 0.55, 0.25, 0.28, 'triangle', 0.9], [330, 0.85, 0.25, 0.28, 'triangle', 0.9], [262, 1.15, 0.55, 0.28, 'triangle', 0.8]]);
+const builtinTick = () => play('judging', [[1000, 0, 0.05, 0.16, 'triangle']]);
+const warnTick = () => custom('tick') || builtinTick();
+const builtinWarn = () => play('judging', [[880, 0, 0.1, 0.28], [880, 0.16, 0.1, 0.28]]);
+const doubleBeep = () => custom('warn30') || builtinWarn();
+const builtinEnd = () => play('judging', [[220, 0, 1.3, 0.35, 'sawtooth'], [110, 0, 1.3, 0.25, 'square']]);
+const buzzerEnd = () => custom('timeup') || builtinEnd();
+const pointOutSnd = () => custom('pointout') || builtinPointOut();
+const builtinPointOut = () => play('judging', [[180, 0, 0.5, 0.3, 'sawtooth', 0.6], [392, 0.55, 0.25, 0.28, 'triangle', 0.9], [330, 0.85, 0.25, 0.28, 'triangle', 0.9], [262, 1.15, 0.55, 0.28, 'triangle', 0.8]]);
 const submitChime = () => play('judging', [[784, 0, 0.18, 0.25], [1047, 0.12, 0.35, 0.25]]);
 const undoBloop = () => play('judging', [[500, 0, 0.16, 0.25, 'sine', 0.6]]);
 const dingDong = () => play('queue', [[784, 0, 0.4, 0.3], [587, 0.4, 0.7, 0.3]]);
 const onDeckChime = () => play('queue', [[660, 0, 0.3, 0.12]]);
+const calledSnd = () => custom('called') || dingDong();
+const deckSnd = () => custom('ondeck') || onDeckChime();
 const thunk = () => play('queue', [[110, 0, 0.28, 0.4, 'sine', 0.5]]);
 const reliefAlert = () => play('queue', [[988, 0, 0.12, 0.3, 'square'], [988, 0.2, 0.12, 0.3, 'square'], [988, 0.4, 0.12, 0.3, 'square']]);
 const checkTick = () => play('checkin', [[1500, 0, 0.035, 0.14, 'triangle']]);
@@ -1628,7 +1685,7 @@ function sndPanel() {
 }
 function runSounds(prev, now, tab) {
   now.forEach(r => { const p = prev[r.id]; if (!p) return;
-    if (r.state === 'called' && p.state !== 'called' && ['judge', 'tv', 'run', 'live'].includes(tab)) dingDong();
+    if (r.state === 'called' && p.state !== 'called' && ['judge', 'tv', 'run', 'live'].includes(tab)) calledSnd();
     if ((r.skips || 0) > (p.skips || 0) && ['run', 'tv', 'judge'].includes(tab)) thunk(); });
 }
 function resultSounds(tab) {

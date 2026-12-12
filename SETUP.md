@@ -238,3 +238,22 @@ Judge tab → **Practice run**: a pretend driver with the full flow (countdown, 
 ## Where judges' counts split
 
 In two-judge mode each tap is recorded with the run time. When the cards don't match, each line that differs shows both judges' tap times (for example "You: 0:42 1:15 · Kim: 0:43"), with taps the other judge has no match for within 5 seconds highlighted.
+
+## Sound packs (custom countdown sounds)
+
+Each competition has one sound pack, shared by all its events. Moderators open it from the competition page
+(**Sound pack → Edit sounds**) or from an event's **Setup → Sounds**. Address: `#/k/{competition}/sounds`.
+
+Replaceable sounds: 3-2-1 beep, GO, 30 and 10 seconds left, last-seconds tick, time's up, point out,
+called to the line, and on deck. Anything not replaced keeps the built-in sound.
+
+- **Upload clip:** MP3, WAV, M4A and other formats the browser can read. The phone or computer decodes it, trims silence from
+  both ends, keeps at most the sound's limit (3 s; 0.95 s for the 3-2-1 beep, 0.6 s for the tick), sets the
+  loudness to match the built-in sounds, and saves it as a small 24 kHz WAV (under 200 KB). iPhones can play that format.
+- **Design a tone:** notes with start time, length, tone (Smooth/Soft/Bright/Buzzy), slide and loudness. Chords can be
+  added in one tap, and any built-in sound can be the starting point.
+- **Loudness** slider per sound (30–200%). **Use built-in** removes the replacement.
+
+Stored in Firestore at `competitions/{id}/sounds/{slot}`. Anyone can read it; only admins and that competition's
+moderators can write. **Publish the updated firestore.rules** for saving to work. Sound packs are included in the nightly backups.
+Devices load the pack when they open an event, so the countdown clips are booked on the audio clock like the built-in beeps.
