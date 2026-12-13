@@ -180,6 +180,13 @@ service cloud.firestore {
       match /disputes/{id} {
         allow read, write: if isStaff(cid);
       }
+      // Prizes: public (they attract drivers), managed by staff. Photos are shrunk in the browser to about 100 KB.
+      match /prizes/{pid} {
+        allow read: if true;
+        allow delete: if isStaff(cid);
+        allow create, update: if isStaff(cid) && request.resource.data.get('photo', '').size() < 400000
+          && request.resource.data.get('title', '') is string && request.resource.data.get('title', '').size() <= 120;
+      }
       // Phone alert addresses for one person's devices. Only organizers (who send the alerts) and the person can read them.
       match /push/{uid} {
         allow read: if isStaff(cid) || (signedIn() && request.auth.uid == uid);

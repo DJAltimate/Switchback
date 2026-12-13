@@ -319,3 +319,23 @@ Facebook, and so on); elsewhere it copies the link. Links look like `https://eve
 `/s/k/{competition}`. The Worker answers them with link-preview tags (name, contest days, place, the start of About, and the
 event's banner if it has one) and then sends people on to the page. Unpublished events show only a generic "Switchback"
 preview. Previews are cached for 5 minutes. Some apps (Facebook especially) keep their own copy longer.
+
+## Prizes (phase 1)
+
+**Manage → Prizes** (admins and the competition's moderators):
+- Plan prizes for 1st, 2nd and 3rd in each class, plus special awards (staff choose the winner). Each prize has a kind
+  (trophy, product, gift card, e-gift card, swag, other), title, details, value, sponsor name and link, and an optional
+  photo (shrunk in the browser to about 100 KB).
+- **Results are final** (per class) matches prizes to the top three by the rulesheet (lowest score, then faster time).
+  A true tie (same score and time) asks staff to choose. **Give to next place** moves everyone below up one prize spot.
+  **Change winner** sets a winner by hand, with a reason. **Reopen** clears automatic winners and keeps hand-set ones.
+  Changes are kept in the score change history.
+- Hand-off per prize: not handed out, picked up, owed (winner left), to ship, shipped (with a tracking number).
+- The event page shows a Prizes section (values only if "Show prize values" is ticked). Results and the TV podium
+  show what each driver won once their class is final.
+- Duplicate event copies the prize plan, without winners or hand-off status.
+
+Stored in `contests/{id}/prizes`, publicly readable and written by staff. The event keeps `prizeFinal`, `prizeSkip` and
+`prizeShowValue`. **Publish the updated firestore.rules.** Included in backups and in event deletion.
+Later phases (sponsor access, winner alerts and emails, e-gift codes, shipping addresses, templates, inventory,
+Best in Show voting, raffle, discount codes) are in the "Switchback prizes" plan doc.

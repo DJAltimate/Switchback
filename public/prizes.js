@@ -1,0 +1,203 @@
+// Manage → Prizes (phase 1): plan prizes per class place and special awards, match winners when staff mark a
+// class's results final, hand-off tracking, and the public prize displays (event page, results, TV podium).
+// contests/{cid}/prizes/{id} = {award: {type:'place', classId, place} | {type:'special', title}, kind, title, about,
+//   value, sponsor, sponsorUrl, photo, order, winner: {scoreId, uid, display, carNumber, source, at, reason} | {tie}, handoff, ts}
+// The event keeps prizeFinal {classId: time}, prizeSkip {classId: [score ids]} and prizeShowValue.
+import {PLACES, KINDS, kindName, HANDOFF, placeWinners, matchPrizes} from './lib/prizes.js';
+import {rankClass} from './lib/scoring.js';
+import {shrinkPhoto} from './profile.js';
+import {ask} from './lib/ask.js';
+let G = {};
+const $ = s => document.querySelector(s);
+const esc = s => G.esc(s);
+const ord = n => ['', '1st', '2nd', '3rd'][n] || n + 'th';
+const money = v => Number(v) > 0 ? '$' + (Math.round(Number(v) * 100) / 100).toLocaleString('en-US') : '';
+const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '';
+
+export function initPrizes(deps) {
+  G = deps;
+  document.addEventListener('click', e => { const t = e.target.closest('[data-pz]'); if (t) click(t).catch(x => G.toast('Could not save: ' + (x?.message || x))); });
+  document.addEventListener('change', e => { const t = e.target.closest('[data-pzc]'); if (t) change(t).catch(x => G.toast('Could not save: ' + (x?.message || x))); });
+}
+const ST = () => G.ST(), P = () => ST().prizes || [], C = () => ST().c || {};
+const isFinal = classId => !!C().prizeFinal?.[classId];
+const forPlace = (classId, place) => P().filter(p => p.award?.type === 'place' && p.award.classId === classId && Number(p.award.place) === place).sort((a, b) => (a.order || 0) - (b.order || 0));
+const specials = () => { const m = new Map(); P().filter(p => p.award?.type === 'special').forEach(p => { const k = p.award.title || 'Special award'; m.set(k, [...(m.get(k) || []), p]); }); return m; };
+const rowsFor = classId => rankClass((ST().scores || []).filter(s => s.classId === classId));
+
+// ---------- public: event page, results, TV ----------
+export function prizeInfoHTML() {
+  const c = C(), list = P(); if (!list.length) return '';
+  const showVal = !!c.prizeShowValue;
+  const item = p => `${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : ''}<span>${esc(p.title)}${showVal && money(p.value) ? ` <span class="sub">(${money(p.value)})</span>` : ''}${p.sponsor ? ` <span class="sub">from ${safeUrl(p.sponsorUrl) ? `<a href="${esc(safeUrl(p.sponsorUrl))}" target="_blank" rel="noopener">${esc(p.sponsor)}</a>` : esc(p.sponsor)}</span>` : ''}</span>`;
+  const cls = (c.classes || []).map(k => {
+    const lines = PLACES.map(pl => { const ps = forPlace(k.id, pl); return ps.length ? `<div class="pzpub"><b>${ord(pl)}</b><div>${ps.map(p => `<div class="pzitem">${item(p)}</div>`).join('')}</div></div>` : ''; }).join('');
+    return lines ? `<div class="pzcls"><div class="sec">${esc(k.name)}</div>${lines}</div>` : '';
+  }).join('');
+  const sp = [...specials()].map(([t, ps]) => `<div class="pzcls"><div class="sec">${esc(t)}</div><div class="pzpub"><b></b><div>${ps.map(p => `<div class="pzitem">${item(p)}</div>`).join('')}</div></div></div>`).join('');
+  return cls || sp ? `<div class="card"><h3>Prizes</h3>${cls}${sp}</div>` : '';
+}
+// Under a podium spot, once that class is final: the prizes this driver actually won (after any moving up).
+export function prizeLine(row) {
+  if (!row || !isFinal(row.classId)) return '';
+  const ps = P().filter(p => p.award?.type === 'place' && p.award.classId === row.classId && p.winner?.scoreId === row.id); if (!ps.length) return '';
+  return `<div class="pzline">${ps.map(p => esc(p.title) + (p.sponsor ? ` <span>from ${esc(p.sponsor)}</span>` : '')).join(' + ')}</div>`;
+}
+
+// ---------- Manage → Prizes ----------
+export function prizesTab() {
+  const c = C(), cls = c.classes || [];
+  const head = `<div class="card"><h3>Prizes</h3><p class="sub">Plan what 1st, 2nd and 3rd win in each class, plus any special awards. When a class is done, press <b>Results are final</b>: its prizes go to the top three by the rulesheet (lowest score, then fastest time). Prizes show on the event page, and on results and the TV once a class is final.</p>
+  <label class="f" style="font-weight:400"><input type="checkbox" data-pzc="showval" ${c.prizeShowValue ? 'checked' : ''}> Show prize values on the public event page</label></div>`;
+  const body = cls.map(k => classCard(k)).join('') || '<div class="card"><p class="muted">Add classes in Setup first.</p></div>';
+  const sp = [...specials()].map(([t, ps]) => specialCard(t, ps)).join('');
+  G.$tb().innerHTML = head + body + `<h2 style="margin-top:22px">Special awards</h2><p class="sub">Awards not tied to a class place, such as hard luck or a judge's pick. You choose the winner.</p>${sp}<button class="btn" data-pz="newspecial">+ Special award</button>`;
+}
+function prizeChip(p) {
+  return `<div class="pzchip">${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}<div class="grow"><b>${esc(p.title)}</b> <span class="pill w">${esc(kindName(p.kind))}</span>
+    <div class="sub">${[money(p.value), p.sponsor ? 'from ' + esc(p.sponsor) : ''].filter(Boolean).join(' · ')}</div></div><button class="btn sm" data-pz="edit" data-id="${esc(p.id)}">Edit</button></div>`;
+}
+function handoffSel(p) {
+  return `<select data-pzc="handoff" data-id="${esc(p.id)}" class="pzsel">${HANDOFF.map(([v, l]) => `<option value="${v}" ${(p.handoff || 'pending') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>${p.handoff === 'shipped' || p.handoff === 'ship' ? `<input class="pztrack" data-pzc="tracking" data-id="${esc(p.id)}" placeholder="Tracking number" value="${esc(p.tracking || '')}">` : ''}`;
+}
+function winnerBlock(k, place, ps) {
+  const fin = isFinal(k.id); if (!fin) return '';
+  const w = ps[0]?.winner;
+  if (!ps.length) { const hit = placeWinners(rowsFor(k.id), C().prizeSkip?.[k.id] || [])[place]; return hit ? `<div class="sub">${hit.row ? esc(G.dn(hit.row)) : 'Tie'} · no prize planned</div>` : ''; }
+  if (!w) return '<div class="sub">No finisher for this place.</div>';
+  if (w.tie) return `<div class="note">Tie (same score and time): choose who gets ${ord(place)}. ${w.tie.map(x => `<button class="btn sm" data-pz="pick" data-k="${esc(k.id)}" data-pl="${place}" data-s="${esc(x.scoreId)}">${esc(x.display)}</button>`).join(' ')}</div>`;
+  return `<div class="pzwin"><span class="pill">Winner</span> <b>${esc(G.dn(w))}</b>${w.source === 'manual' ? ' <span class="sub">(set by hand)</span>' : ''}
+    <button class="btn sm" data-pz="next" data-k="${esc(k.id)}" data-pl="${place}">Give to next place</button><button class="btn sm" data-pz="change" data-k="${esc(k.id)}" data-pl="${place}">Change winner</button></div>
+    ${ps.map(p => `<div class="pzhand"><span class="sub">${esc(p.title)}:</span> ${handoffSel(p)}</div>`).join('')}`;
+}
+function classCard(k) {
+  const fin = isFinal(k.id), n = (ST().scores || []).filter(s => s.classId === k.id && s.status === 'final').length;
+  return `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">${esc(k.name)}</h3>
+    ${fin ? `<span><span class="pill">Results final</span> <button class="btn sm" data-pz="reopen" data-k="${esc(k.id)}">Reopen</button></span>` : `<button class="btn sm pri" data-pz="final" data-k="${esc(k.id)}">Results are final</button>`}</div>
+    ${fin ? '' : `<p class="sub">${n} finished run${n === 1 ? '' : 's'} so far.</p>`}
+    ${PLACES.map(pl => { const ps = forPlace(k.id, pl); return `<div class="pzplace"><div class="pzph">${ord(pl)}</div><div class="grow">${winnerBlock(k, pl, ps)}${ps.map(prizeChip).join('')}<button class="btn sm" data-pz="add" data-k="${esc(k.id)}" data-pl="${pl}">+ Prize</button></div></div>`; }).join('')}</div>`;
+}
+function specialCard(title, ps) {
+  const w = ps.find(p => p.winner?.display)?.winner;
+  return `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">${esc(title)}</h3><button class="btn sm" data-pz="spwin" data-t="${esc(title)}">${w ? 'Change winner' : 'Choose winner'}</button></div>
+    ${w ? `<div class="pzwin"><span class="pill">Winner</span> <b>${esc(w.display)}</b></div>${ps.map(p => `<div class="pzhand"><span class="sub">${esc(p.title)}:</span> ${handoffSel(p)}</div>`).join('')}` : ''}
+    ${ps.map(prizeChip).join('')}<button class="btn sm" data-pz="addsp" data-t="${esc(title)}">+ Prize</button></div>`;
+}
+
+// ---------- editor ----------
+function editor(p) {
+  const ov = document.createElement('div'); ov.className = 'modal'; ov.id = 'pzm';
+  const a = p.award || {}, where = a.type === 'place' ? `${esc((C().classes || []).find(k => k.id === a.classId)?.name || '')}, ${ord(a.place)}` : esc(a.title || 'Special award');
+  ov.innerHTML = `<div class="modalbox"><h2 style="margin-top:0">${p.id ? 'Edit prize' : 'Add a prize'}</h2><p class="sub">For ${where}</p>
+    <label class="f">What it is</label><select id="pz_kind">${KINDS.map(([v, l]) => `<option value="${v}" ${(p.kind || 'trophy') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <label class="f">Title</label><input type="text" id="pz_title" placeholder="1st place trophy">
+    <label class="f">Details <span class="muted">(optional)</span></label><textarea id="pz_about" rows="2" placeholder="3D-printed winch trophy with your name on it"></textarea>
+    <div class="row wrap"><label class="f2">Value ($)<input type="number" id="pz_value" min="0" step="0.01"></label><label class="f2">Sponsor <span class="muted">(optional)</span><input type="text" id="pz_sp" placeholder="Hobby Shop X"></label></div>
+    <label class="f">Sponsor website <span class="muted">(optional)</span></label><input type="url" id="pz_url" placeholder="https://">
+    <label class="f">Photo <span class="muted">(optional)</span></label><div class="row" style="align-items:center"><img id="pz_img" class="pzthumb big" alt="" ${p.photo ? '' : 'hidden'}><label class="btn sm">Choose photo<input type="file" accept="image/*" id="pz_file" hidden></label><button class="btn sm" data-pz="nophoto" ${p.photo ? '' : 'hidden'}>Remove photo</button></div>
+    <div id="pz_msg"></div>
+    <div class="row" style="margin-top:14px"><button class="btn pri" data-pz="save">Save prize</button><button class="btn" data-pz="cancel">Cancel</button>${p.id ? '<button class="btn warn" data-pz="del" style="margin-left:auto">Delete</button>' : ''}</div></div>`;
+  document.body.appendChild(ov);
+  // Values set as properties, never pasted into the markup.
+  $('#pz_title').value = p.title || ''; $('#pz_about').value = p.about || ''; $('#pz_value').value = p.value || ''; $('#pz_sp').value = p.sponsor || ''; $('#pz_url').value = p.sponsorUrl || '';
+  if (p.photo) $('#pz_img').src = p.photo;
+  ED = {p, photo: p.photo || ''};
+  $('#pz_file').addEventListener('change', async e => { const f = e.target.files?.[0]; if (!f) return; $('#pz_msg').innerHTML = '<p class="muted">Shrinking photo…</p>';
+    try { ED.photo = await shrinkPhoto(f); $('#pz_img').src = ED.photo; $('#pz_img').hidden = false; ov.querySelector('[data-pz=nophoto]').hidden = false; $('#pz_msg').innerHTML = ''; }
+    catch (x) { $('#pz_msg').innerHTML = `<div class="note">${esc(x.message || 'That photo could not be read.')}</div>`; } });
+  setTimeout(() => $('#pz_title')?.focus(), 40);
+}
+let ED = null;
+async function saveEditor() {
+  const p = ED.p, title = $('#pz_title').value.trim(); if (!title) { $('#pz_msg').innerHTML = '<div class="note">Give the prize a title.</div>'; return; }
+  const doc = {award: p.award, kind: $('#pz_kind').value, title: title.slice(0, 120), about: $('#pz_about').value.trim().slice(0, 600), value: Math.max(0, Number($('#pz_value').value) || 0),
+    sponsor: $('#pz_sp').value.trim().slice(0, 80), sponsorUrl: safeUrl($('#pz_url').value.trim()), photo: ED.photo || '', order: p.order ?? Date.now(), ts: Date.now()};
+  if (p.winner) doc.winner = p.winner; if (p.handoff) doc.handoff = p.handoff; if (p.tracking) doc.tracking = p.tracking;
+  // A new prize for a place that's already final gets that place's current winner.
+  if (!p.id && p.award?.type === 'place' && isFinal(p.award.classId)) { const w = forPlace(p.award.classId, p.award.place)[0]?.winner; if (w) doc.winner = w; }
+  if (!p.id && p.award?.type === 'special') { const w = P().find(x => x.award?.type === 'special' && x.award.title === p.award.title && x.winner)?.winner; if (w) doc.winner = w; }
+  const id = p.id || 'pz' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  await G.db().set(`contests/${ST().cid}/prizes/${id}`, doc, false);
+  $('#pzm')?.remove(); G.toast('Prize saved.');
+}
+
+// ---------- matching ----------
+async function writeChanges(changes) {
+  for (const ch of changes) await G.db().set(`contests/${ST().cid}/prizes/${ch.id}`, ch.winner ? {winner: ch.winner, handoff: 'pending'} : {winner: null, handoff: 'pending'});
+}
+async function rematch(classId) {
+  await writeChanges(matchPrizes(P(), classId, rowsFor(classId), C().prizeSkip?.[classId] || [], ST().runs || []));
+}
+// A dialog to pick a driver (from this class's results, or any registered driver for special awards).
+function pickDriver(title, options) {
+  return new Promise(res => {
+    const ov = document.createElement('div'); ov.className = 'modal';
+    ov.innerHTML = `<div class="modalbox" style="max-width:460px"><h3 style="margin-top:0"></h3><label class="f">Winner</label><select id="pk_sel">${options.map((o, i) => `<option value="${i}">${esc(o.label)}</option>`).join('')}</select>
+      <label class="f">Reason <span class="muted">(kept in the score change history)</span></label><input type="text" id="pk_why" placeholder="Winner left before prizes">
+      <div id="pk_err" class="sub"></div><div class="row" style="margin-top:12px"><button class="btn" data-pk="no">Cancel</button><button class="btn pri" data-pk="ok">Set winner</button></div></div>`;
+    ov.querySelector('h3').textContent = title; document.body.appendChild(ov);
+    ov.addEventListener('click', e => { const b = e.target.closest('[data-pk]'); if (!b) return;
+      if (b.dataset.pk === 'no') { ov.remove(); return res(null); }
+      const why = $('#pk_why').value.trim(); if (!why) { $('#pk_err').textContent = 'Add a short reason.'; return; }
+      const o = options[Number($('#pk_sel').value)]; ov.remove(); res({...o, why}); });
+  });
+}
+
+async function click(t) {
+  const a = t.dataset.pz, db = G.db(), cid = ST().cid, k = t.dataset.k, pl = Number(t.dataset.pl);
+  if (a === 'add') return editor({award: {type: 'place', classId: k, place: pl}, kind: pl === 1 ? 'trophy' : 'product'});
+  if (a === 'addsp') return editor({award: {type: 'special', title: t.dataset.t}, kind: 'trophy'});
+  if (a === 'edit') { const p = P().find(x => x.id === t.dataset.id); if (p) editor(p); return; }
+  if (a === 'cancel') { $('#pzm')?.remove(); return; }
+  if (a === 'save') return saveEditor();
+  if (a === 'nophoto') { ED.photo = ''; $('#pz_img').hidden = true; t.hidden = true; return; }
+  if (a === 'del') { if (await ask({title: 'Delete this prize?', message: `"${ED.p.title}" will be removed from this event.`, input: false, ok: 'Delete', danger: true}) === null) return; await db.del(`contests/${cid}/prizes/${ED.p.id}`); $('#pzm')?.remove(); G.toast('Prize deleted.'); return; }
+  if (a === 'newspecial') { const title = (await ask({title: 'New special award', message: 'Name of the award:', placeholder: 'Hard luck award', ok: 'Next'}) || '').trim(); if (title) editor({award: {type: 'special', title: title.slice(0, 80)}, kind: 'trophy'}); return; }
+  if (a === 'final') {
+    const rows = rowsFor(k), live = (ST().runs || []).filter(r => r.classId === k && ['called', 'running', 'judging'].includes(r.state)).length;
+    if (!rows.length) return G.toast('No finished runs in this class yet.');
+    if (live && await ask({title: 'Runs still going', message: `${live} run${live > 1 ? 's are' : ' is'} still in progress in this class. Mark the results final anyway?`, input: false, ok: 'Mark final'}) === null) return;
+    await db.set('contests/' + cid, {prizeFinal: {[k]: Date.now()}});
+    await rematch(k); G.audit?.('prizes-' + k, 'results-final', null, {classId: k}); G.toast('Results final. Prizes matched to the winners.'); return;
+  }
+  if (a === 'reopen') {
+    if (await ask({title: 'Reopen results?', message: 'Prizes set automatically for this class will be cleared until you mark it final again. Winners set by hand stay.', input: false, ok: 'Reopen'}) === null) return;
+    await db.set('contests/' + cid, {prizeFinal: {[k]: null}, prizeSkip: {[k]: []}});
+    for (const p of P().filter(p => p.award?.type === 'place' && p.award.classId === k && p.winner?.source !== 'manual')) await db.set(`contests/${cid}/prizes/${p.id}`, {winner: null, handoff: 'pending'});
+    return;
+  }
+  if (a === 'next') {
+    const w = forPlace(k, pl)[0]?.winner; if (!w?.scoreId) return;
+    const why = await ask({title: `Give ${ord(pl)} to the next place?`, message: `${G.dn(w)} gives up their prize. Everyone below moves up one prize spot. Reason:`, placeholder: 'Left before prizes', ok: 'Move everyone up'});
+    if (why === null) return;
+    const skip = [...new Set([...(C().prizeSkip?.[k] || []), w.scoreId])];
+    for (const p of forPlace(k, pl).filter(p => p.winner?.source === 'manual')) await db.set(`contests/${cid}/prizes/${p.id}`, {winner: null});
+    await db.set('contests/' + cid, {prizeSkip: {[k]: skip}});
+    const prizes = P().map(p => p.award?.classId === k && Number(p.award?.place) === pl && p.winner?.source === 'manual' ? {...p, winner: null} : p);
+    await writeChanges(matchPrizes(prizes, k, rowsFor(k), skip, ST().runs || []));
+    G.audit?.('prizes-' + k, 'prize-moved-up', {place: pl, display: w.display}, {reason: why || ''}); G.toast('Prizes moved up one spot.'); return;
+  }
+  if (a === 'change' || a === 'pick') {
+    let o;
+    if (a === 'pick') { const r = rowsFor(k).find(x => x.id === t.dataset.s); o = r && {row: r, why: 'Tie settled by staff'}; }
+    else o = await pickDriver(`${ord(pl)} place winner`, rowsFor(k).map(r => ({row: r, label: `${r.rank}. ${G.dn(r)} — ${r.total} pts`})));
+    if (!o) return;
+    const runs = ST().runs || [], w = {scoreId: o.row.id, uid: runs.find(x => x.id === o.row.id)?.uid || '', display: o.row.display || '', carNumber: o.row.carNumber || '', source: 'manual', at: Date.now(), reason: o.why};
+    for (const p of forPlace(k, pl)) await db.set(`contests/${cid}/prizes/${p.id}`, {winner: w, handoff: 'pending'});
+    G.audit?.('prizes-' + k, 'prize-winner-set', null, {place: pl, display: w.display, reason: o.why}); return;
+  }
+  if (a === 'spwin') {
+    const ents = (ST().entries || []).filter(e => !e.withdrawn).sort((x, y) => String(x.name).localeCompare(String(y.name)));
+    const o = await pickDriver(t.dataset.t, ents.map(e => ({e, label: (e.carNumber ? '#' + e.carNumber + ' ' : '') + e.name})));
+    if (!o) return;
+    const w = {uid: o.e.id, display: o.e.name || '', carNumber: o.e.carNumber || '', source: 'manual', at: Date.now(), reason: o.why};
+    for (const p of P().filter(p => p.award?.type === 'special' && p.award.title === t.dataset.t)) await db.set(`contests/${cid}/prizes/${p.id}`, {winner: w, handoff: 'pending'});
+    return;
+  }
+}
+async function change(t) {
+  const a = t.dataset.pzc, db = G.db(), cid = ST().cid;
+  if (a === 'showval') { await db.set('contests/' + cid, {prizeShowValue: t.checked}); return; }
+  if (a === 'handoff') { await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {handoff: t.value, handoffAt: Date.now()}); return; }
+  if (a === 'tracking') { await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {tracking: t.value.trim().slice(0, 80)}); return; }
+}
