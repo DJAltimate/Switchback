@@ -311,3 +311,11 @@ and phone alerts need the VAPID keys.
   - Moved: other dates (setup night and similar) shift by the same number of days as the start date.
   - Not copied: entries, waitlists, runs, scores, check-ins, judge seats, schedule, and the registration announcement record.
   - The new event records `copiedFrom`, and opens in Setup when it's created.
+
+## Share links
+
+Every event page and competition page has a **Share** button. On phones it opens the phone's share sheet (Messages,
+Facebook, and so on); elsewhere it copies the link. Links look like `https://events.minirockrumble.com/s/c/{event}` and
+`/s/k/{competition}`. The Worker answers them with link-preview tags (name, contest days, place, the start of About, and the
+event's banner if it has one) and then sends people on to the page. Unpublished events show only a generic "Switchback"
+preview. Previews are cached for 5 minutes. Some apps (Facebook especially) keep their own copy longer.

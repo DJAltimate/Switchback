@@ -190,7 +190,7 @@ function draw(tab) {
   if (tab === 'tv') { if (!(ST.drawn === 'tv' && $('#tabbody .tvroot'))) app.innerHTML = '<div id="tabbody"></div>'; ST.shell = null; ST.drawn = tab; return tv(); }
   // Only rebuild the banner and tab bar when they actually change. Rebuilding them on every live update
   // replaced the tab links mid-click, so a tap was sometimes lost.
-  const shell = `<div class="hero" style="${bg}"><div class="kicker">${dateStr(c) || 'Dates coming soon'}</div><h1>${titleHtml(c)}</h1><div class="where">${esc(c.location)}</div></div><div class="tabs">${tabs.map(t => `<a class="tab ${t[2] ? 'mg' : ''} ${(t[2] ? inAdm : t[0] === tab) ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>${STAFF() && inAdm ? `<div class="tabs subtabs">${ADM.map(t => `<a class="tab ${t[0] === tab ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>` : ''}`;
+  const shell = `<div class="hero" style="${bg}"><button class="btn sm sharebtn" data-a="share" data-k="c" data-id="${esc(ST.cid)}"><i aria-hidden="true">\u21AA</i> Share</button><div class="kicker">${dateStr(c) || 'Dates coming soon'}</div><h1>${titleHtml(c)}</h1><div class="where">${esc(c.location)}</div></div><div class="tabs">${tabs.map(t => `<a class="tab ${t[2] ? 'mg' : ''} ${(t[2] ? inAdm : t[0] === tab) ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>${STAFF() && inAdm ? `<div class="tabs subtabs">${ADM.map(t => `<a class="tab ${t[0] === tab ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>` : ''}`;
   if (ST.shell !== shell || !$('#tabbody')) { app.innerHTML = shell + '<div id="tabbody"></div>'; ST.shell = shell; }
   ST.drawn = tab;
   if ((NEEDS[tab] || []).some(k => k === 'entries' ? STAFF() && !ST.loaded.entries : !ST.loaded[k])) { $('#tabbody').innerHTML = skLines(4); ST.drawn = null; return; }
@@ -1145,6 +1145,16 @@ function regNowHTML(d) {
   if (!start) warn.push('Add the contest days so registration closes by itself after the event.');
   if (d.regMode === 'auto' && s.from && s.until && s.from >= s.until) warn.push('The opening time is after registration closes, so it will never open.');
   return `<div class="${s.open ? 'good' : 'note'}"><b>Right now:</b> ${esc(regLine(s))}${s.why === 'before' && s.until ? `, until ${esc(fmtWhen(closeShown(s.until, s.tz), s.tz))}` : ''}.</div>${warn.map(w => `<div class="note">${esc(w)}</div>`).join('')}`;
+}
+// ---------- share ----------
+// Short links (/s/c/{id}, /s/k/{id}) show the event's name, dates and banner in text-message and social previews.
+async function shareLink(kind, id) {
+  const c = kind === 'c' ? (ST.c || {}) : (compById(id) || {}), name = c.name || 'Switchback';
+  const url = DEMO ? `${location.origin}/#/${kind}/${id}` : `${location.origin}/s/${kind}/${id}`;
+  const text = kind === 'c' ? [fmtDays(c), c.location].filter(Boolean).join(' \u00b7 ') : 'Events, results and season standings';
+  if (navigator.share) { try { await navigator.share({title: name, text: name + (text ? ' \u2014 ' + text : ''), url}); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(url); toast('Link copied. Paste it anywhere to share.'); }
+  catch (e) { prompt('Copy this link to share:', url); }
 }
 // ---------- duplicate an event ----------
 // Copies the saved setup of this event to a new one. Not copied: entries, runs, scores, check-ins and other event-day
@@ -2113,6 +2123,7 @@ document.addEventListener('click', async e => {
     if (a === 'genpin') D._pin = String(Math.floor(100000 + Math.random() * 900000));
     setup();
   }
+  else if (a === 'share') shareLink(t.dataset.k, t.dataset.id);
   else if (a === 'dupe') dupDialog();
   else if (a === 'dupx') $('#dupm')?.remove();
   else if (a === 'dupgo') dupCreate();

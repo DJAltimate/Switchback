@@ -6,8 +6,9 @@ import {onRegSync, onBackups, scheduled} from './jobs.js';
 import {onResultsEmail} from './results.js';
 import {onCrawlagon} from './crawlagon.js';
 import {onQR} from './qrpng.js';
+import {onShare} from './share.js';
 
-// Static files in ./public are served by Cloudflare. Only /api/* reaches this Worker.
+// Static files in ./public are served by Cloudflare. Only /api/* and the /s/* share links reach this Worker.
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -23,6 +24,7 @@ export default {
     if (url.pathname === '/api/results-email' && request.method === 'POST') return onResultsEmail({request, env});
     if (url.pathname === '/api/qr.png' && request.method === 'GET') return onQR({request, env});
     if (url.pathname === '/api/crawlagon' && request.method === 'GET') return onCrawlagon({request, env});
+    if (url.pathname.startsWith('/s/')) return onShare({request, env});
     if (url.pathname.startsWith('/api/')) return new Response('Not found', {status: 404});
     return env.ASSETS.fetch(request);
   },
