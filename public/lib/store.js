@@ -23,7 +23,7 @@ async function firebase() {
     demo: false,
     async onAuth(cb) {
       if (A.isSignInWithEmailLink(auth, location.href)) {
-        let email = localStorage.getItem('rcc_email') || prompt('Confirm your email to finish signing in:');
+        let email = localStorage.getItem('rcc_email') || await (await import('./ask.js')).ask({title: 'Finish signing in', message: 'Confirm the email you asked for the sign-in link with:', placeholder: 'name@example.com', ok: 'Sign in'});
         try { await A.signInWithEmailLink(auth, email, location.href); history.replaceState(null, '', location.pathname + location.hash); } catch (e) { alert('Sign-in link problem: ' + e.message); }
       }
       A.onAuthStateChanged(auth, async u => {
@@ -81,6 +81,8 @@ async function firebase() {
     async list(p) { const s = await F.getDocs(F.collection(db, p)); return s.docs.map(d => ({id: d.id, ...d.data()})); },
     set: (p, d, merge = true) => soft(F.setDoc(F.doc(db, p), d, {merge}), p),
     del: p => soft(F.deleteDoc(F.doc(db, p)), p),
+    // Waits for the server's answer (no 1.5 s shortcut) and throws if it refuses: for deletes that must be confirmed.
+    delNow: p => Promise.race([F.deleteDoc(F.doc(db, p)), new Promise((_, rej) => setTimeout(() => rej(new Error('no answer from the server')), 15000))]),
     // For writes another device may already have made (two judges finalizing the same run): failures are expected, so stay quiet.
     setQuiet: (p, d, merge = true) => Promise.race([F.setDoc(F.doc(db, p), d, {merge}).catch(() => {}), new Promise(r => setTimeout(r, 1500))]),
     async add(p, d) { const r = await F.addDoc(F.collection(db, p), d); return r.id; }
@@ -111,6 +113,7 @@ function demo() {
     async guarded(paths, fn) { const r = fn(paths.map(p => data[p] ? {id: p.split('/').pop(), ...data[p]} : null)); if (typeof r === 'string' || !r) return r || 'refused'; data[paths[0]] = {...(data[paths[0]] || {}), ...r}; save(); return true; },
     async set(p, d, merge = true) { data[p] = merge ? {...(data[p] || {}), ...d} : d; save(); },
     async del(p) { delete data[p]; save(); },
+    async delNow(p) { delete data[p]; save(); },
     async setQuiet(p, d, merge = true) { data[p] = merge ? {...(data[p] || {}), ...d} : d; save(); },
     async add(p, d) { const id = 'd' + Math.random().toString(36).slice(2, 9); data[p + '/' + id] = d; save(); return id; },
     seedOnce(fn) { if (data.__seeded) return; data.__seeded = true; fn(api); }

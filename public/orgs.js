@@ -1,4 +1,5 @@
 import {regState, eventStart} from './lib/regwindow.js';
+import {ask} from './lib/ask.js';
 import {RULESETS} from './lib/rulesets.js';
 import {seasonStandings, DEFAULT_POINTS} from './lib/season.js';
 // Competitions (series of events), moderators, organizer applications and the admin page.
@@ -97,7 +98,7 @@ async function approve(id, all) {
 }
 async function decline(id, all) {
   const a = all.find(x => x.id === id); if (!a) return;
-  const reason = prompt(`Decline ${a.compName}? Optional reason, included in the email to ${a.email}:`, ''); if (reason === null) return;
+  const reason = await ask({title: `Decline ${a.compName}?`, message: `Optional reason, included in the email to ${a.email}:`, ok: 'Decline', danger: true}); if (reason === null) return;
   await G.db().set('applications/' + id, {status: 'declined', reason: reason.trim(), decidedAt: Date.now(), decidedBy: G.user().email});
   post('/api/decision', {appId: id}); G.toast('Declined. The applicant has been emailed.');
 }
@@ -185,7 +186,7 @@ export async function orgClick(e) {
   const a = t.dataset.o, db = G.db();
   if (a === 'apply') sendApplication();
   else if (a === 'approve' || a === 'decline') (a === 'approve' ? approve : decline)(t.dataset.id, APPS);
-  else if (a === 'newcomp') { const name = prompt('Competition name:'); if (!name?.trim()) return; const email = prompt('Moderator’s sign-in email (you can add more later):', G.user().email); if (!email?.trim()) return;
+  else if (a === 'newcomp') { const name = await ask({title: 'New competition', message: 'Competition name:', ok: 'Next'}); if (!name?.trim()) return; const email = await ask({title: 'New competition', message: 'Moderator\u2019s sign-in email (you can add more later):', value: G.user().email, ok: 'Create'}); if (!email?.trim()) return;
     const id = slug(name) + '-' + rand(); await db.set('competitions/' + id, {name: name.trim(), about: '', where: '', website: '', theme: '', status: 'active', moderators: [], modEmails: [email.trim().toLowerCase()], createdBy: G.user().uid, ts: Date.now()}, false); location.hash = '#/k/' + id; }
   else if (a === 'newevent') newEvent(location.hash.split('/')[2]);
   else if (a === 'savecomp') saveComp(t.dataset.id);

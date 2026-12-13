@@ -1,3 +1,4 @@
+import {ask} from './lib/ask.js';
 import {SLOTS, slotOf, RATE, BUILTIN_NOTES, notesToMaps, NOTE_LIST, nearestNote, isNoteFreq, CHORDS, midiFreq, shapeClip, resample, clipDoc, toneDoc, notesLength} from './lib/sounds.js';
 // The sound pack page (#/k/{competition}/sounds): moderators replace the countdown and timer sounds for every event
 // in their competition, by uploading short clips or by building a tone from notes.
@@ -67,7 +68,7 @@ function setsCard(ed) {
 }
 async function setSounds(id) { return Object.fromEntries((await G.db().list(`soundsets/${id}/sounds`)).filter(d => slotOf(d.id)).map(d => [d.id, d])); }
 async function saveSet() {
-  const name = (prompt('Name for this set of sounds:', '') || '').trim().slice(0, 60); if (!name) return;
+  const name = ((await ask({title: 'Save as a set', message: 'Name for this set of sounds:', placeholder: 'Halloween', ok: 'Save'})) || '').trim().slice(0, 60); if (!name) return;
   const db = G.db(), same = SETS.find(x => x.compId === PAGE.compId && x.name.toLowerCase() === name.toLowerCase());
   if (same && !confirm(`Replace the saved set "${same.name}" with this pack's sounds?`)) return;
   const id = same?.id || slug(name) + '-' + Math.random().toString(36).slice(2, 7), docs = PAGE.docs, keys = Object.keys(docs);

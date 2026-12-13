@@ -13,6 +13,7 @@ import {classUsage, splitRequest, placeInLine} from './lib/waitlist.js';
 import {qrSVG} from './lib/qr.js';
 import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile} from './profile.js';
 import {SLOTS, slotOf, mapsToNotes, parseWav, fromB64} from './lib/sounds.js';
+import {ask} from './lib/ask.js';
 import {TZS, DEFAULT_TZ, tzOf, eventDays, eventStart, regState, regFields, regLine, fmtWhen, fmtDays, closeShown} from './lib/regwindow.js';
 import {initSounds, soundsPage, watchSets, onSets, visibleSets, setById} from './sounds.js';
 const $ = s => document.querySelector(s), app = $('#app');
@@ -423,7 +424,7 @@ async function addDriver(e, kid, d) {
   if (d > 0) { const ee = {...e, counts}; const s = slotsFor(ee).find(x => x.k.id === kid && x.i === n - 1); if (s && e.present) await db.set(`contests/${ST.cid}/runs/${s.id}`, {...baseRun(ee, {...s, young: true}), young: true}); }
 }
 async function walkIn() {
-  const name = prompt('Walk-in name (first and last):'); if (!name) return;
+  const name = await ask({title: 'Add a walk-in', message: 'Driver\u2019s first and last name:', placeholder: 'Jamie Smith', ok: 'Add'}); if (!name?.trim()) return;
   const adult = confirm('Is this person 18 or older?\nOK = yes, Cancel = 17 or younger');
   const id = 'walk-' + uid8();
   await db.set(`contests/${ST.cid}/entries/${id}`, {uid: id, name: name.trim(), email: '', heard: 'Walk-in', prev: false, setup: false, judge: 'no', adult, young: 0, counts: {}, ack: true, ts: Date.now(), present: false, free: 0}, false);
@@ -1116,7 +1117,7 @@ async function formAction(t) {
   else if (a === 'load') { const v = $('#fbsel')?.value; if (!v) return toast('Choose a form first.');
     const src = v.startsWith('b:') ? BUILT_IN_FORMS.find(f => f.id === v)?.regForm : (ST.forms || []).find(f => f.id === v.slice(2))?.regForm; if (!src) return;
     if (!confirm('Replace this event\u2019s registration form? Press Save afterwards to keep it.')) return; D.regForm = JSON.parse(JSON.stringify(formOf({regForm: src}))); }
-  else if (a === 'save') { const name = prompt('Name for this form template:', (compById(ST.c.compId)?.name || D.name || 'Registration') + ' form'); if (!name?.trim()) return;
+  else if (a === 'save') { const name = await ask({title: 'Save form template', message: 'Name for this form template:', value: (compById(ST.c.compId)?.name || D.name || 'Registration') + ' form', ok: 'Save'}); if (!name?.trim()) return;
     await db.add('forms', {name: name.trim(), regForm: JSON.parse(JSON.stringify(F)), compId: ST.c.compId || '', createdBy: user.uid, ts: Date.now()}); toast(`Saved "${name.trim()}".`); return; }
   ST.drawn = null; setup();
 }
@@ -1154,7 +1155,7 @@ async function shareLink(kind, id) {
   const text = kind === 'c' ? [fmtDays(c), c.location].filter(Boolean).join(' \u00b7 ') : 'Events, results and season standings';
   if (navigator.share) { try { await navigator.share({title: name, text: name + (text ? ' \u2014 ' + text : ''), url}); return; } catch (e) { if (e?.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(url); toast('Link copied. Paste it anywhere to share.'); }
-  catch (e) { prompt('Copy this link to share:', url); }
+  catch (e) { ask({title: 'Share link', message: 'Copy this link to share it:', value: url, readonly: true, ok: 'Done', cancel: ''}); }
 }
 // ---------- duplicate an event ----------
 // Copies the saved setup of this event to a new one. Not copied: entries, runs, scores, check-ins and other event-day
@@ -1999,7 +2000,7 @@ document.addEventListener('click', async e => {
     Object.assign(D, {scoreButtons: r.scoreButtons.map(x => ({...x})), timeLimitSec: r.timeLimitSec, pointOut: r.pointOut || 0, dnfScore: r.dnfScore ?? null, timeoutRule: r.timeoutRule || 'penalty', timePenalty: r.timePenalty || 0,
       scoringSummary: r.summary || '', ruleset: {id: v, name: r.name, version: r.version || '', source: r.source || r.site || ''}});
     ST.drawn = null; setup(); toast(`${r.name} scoring loaded. Press Save to keep it.`); }
-  else if (a === 'savers') { const name = prompt('Name for this ruleset (for example "Mini Rock Rumble"):', D.ruleset?.name || D.name || ''); if (!name?.trim()) return;
+  else if (a === 'savers') { const name = await ask({title: 'Save ruleset', message: 'Name for this ruleset:', placeholder: 'Mini Rock Rumble', value: D.ruleset?.name || D.name || '', ok: 'Save'}); if (!name?.trim()) return;
     await db.add('rulesets', {name: name.trim(), version: 'Saved ' + new Date().toLocaleDateString(), summary: D.scoringSummary || '', scoreButtons: (D.scoreButtons || []).map(x => ({...x})), timeLimitSec: Number(D.timeLimitSec) || 180,
       pointOut: Number(D.pointOut) || 0, dnfScore: D.dnfScore ?? null, timeoutRule: D.timeoutRule || 'penalty', timePenalty: Number(D.timePenalty) || 0, compId: ST.c.compId || '', createdBy: user.uid, ts: Date.now()});
     toast(`Saved "${name.trim()}". It's now in the ruleset list for every contest.`); }
@@ -2016,17 +2017,22 @@ document.addEventListener('click', async e => {
   else if (a === 'dp') addDriver(en, t.dataset.k, 1);
   else if (a === 'dm') addDriver(en, t.dataset.k, -1);
   else if (a === 'delcontest') {
-    const name = ST.c.name || 'this event', typed = prompt(`This permanently deletes "${name}", including ${ST.entries.length} registration${ST.entries.length === 1 ? '' : 's'} and ${ST.scores.length} score${ST.scores.length === 1 ? '' : 's'}.\n\nType DELETE to confirm.`);
-    if (typed?.trim().toUpperCase() !== 'DELETE') { if (typed !== null) toast('Not deleted: type DELETE to confirm.'); return; }
+    const name = ST.c.name || 'this event', ne = (ST.entries || []).length, ns = (ST.scores || []).length;
+    const typed = await ask({title: 'Delete this event?', message: `This permanently deletes "${name}", including ${ne} registration${ne === 1 ? '' : 's'} and ${ns} score${ns === 1 ? '' : 's'}. It can’t be undone. To just hide it, untick Published instead.\n\nType DELETE to confirm.`, placeholder: 'DELETE', mustType: 'DELETE', ok: 'Delete event', danger: true});
+    if (typed === null) return;
     const cid = ST.cid, comp = ST.c.compId, paths = [];
-    for (const col of ['entries', 'runs', 'scores', 'cards', 'seats', 'breaks', 'sigs', 'judges', 'live', 'private']) {
+    toast('Deleting…', null, 30000);
+    for (const col of ['entries', 'runs', 'scores', 'cards', 'seats', 'breaks', 'sigs', 'judges', 'live', 'private', 'disputes']) {
       const docs = col === 'entries' ? ST.entries : col === 'runs' ? ST.runs : col === 'scores' ? ST.scores : col === 'cards' ? ST.cards : col === 'seats' ? ST.seats : col === 'breaks' ? ST.breaks : await db.list(`contests/${cid}/${col}`).catch(() => []);
       (docs || []).forEach(d => paths.push(`contests/${cid}/${col}/${d.id}`));
     }
-    toast('Deleting\u2026', null, 20000); clearSubs();
-    for (const p of paths) await db.del(p).catch(() => {});
-    await db.del('contests/' + cid);
-    D = null; location.hash = comp ? '#/k/' + comp : '#/'; toast(`Deleted "${name}".`);
+    // The event's own record first, waiting for the database's real answer: if it's refused, nothing else is touched.
+    try { await db.delNow('contests/' + cid); }
+    catch (e) { toast(e?.code === 'permission-denied' ? `"${name}" wasn’t deleted: only admins and this competition’s moderators can delete events. Check which account you’re signed in with.` : `"${name}" wasn’t deleted: ${e?.message || 'no answer from the server'}. Check the connection and try again.`, null, 12000); return; }
+    if (await db.fresh('contests/' + cid).catch(() => null)) { toast(`"${name}" wasn’t deleted. Try again.`, null, 10000); return; }
+    clearSubs(); D = null;
+    for (let i = 0; i < paths.length; i += 25) await Promise.all(paths.slice(i, i + 25).map(p => db.del(p).catch(() => {})));
+    location.hash = comp ? '#/k/' + comp : '#/'; toast(`Deleted "${name}".`);
   }
   else if (a === 'delentry') { const snap = snapDocs([`contests/${ST.cid}/entries/${id}`, ...slotsFor(en).map(s => `contests/${ST.cid}/runs/${s.id}`)]); for (const s of slotsFor(en)) await db.del(`contests/${ST.cid}/runs/${s.id}`); await db.del(`contests/${ST.cid}/entries/${id}`); toast(`Deleted ${en.name}\u2019s registration.`, () => restoreDocs(snap), 10000); }
   else if (a === 'walkin') walkIn();
