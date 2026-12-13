@@ -70,6 +70,21 @@ service cloud.firestore {
       allow create, update: if (isAdmin() || isMod(compId)) && request.resource.data.get('name', '') is string
         && request.resource.data.get('name', '').size() > 0 && request.resource.data.get('logo', '').size() < 400000;
     }
+    // Inventory of prizes on hand: the competition's staff only.
+    match /competitions/{compId}/inventory/{item} {
+      allow read, write: if isAdmin() || isMod(compId);
+    }
+    // Prize-plan templates: owned by a competition, shareable with all. Each prize is its own item (photos are large).
+    match /prizeplans/{id} {
+      allow read: if signedIn();
+      allow create: if (isAdmin() || isMod(request.resource.data.get('compId', ''))) && request.resource.data.name is string && request.resource.data.name.size() <= 60;
+      allow update: if (isAdmin() || isMod(resource.data.get('compId', ''))) && request.resource.data.get('compId', '') == resource.data.get('compId', '');
+      allow delete: if isAdmin() || isMod(resource.data.get('compId', ''));
+      match /items/{n} {
+        allow read: if signedIn();
+        allow write: if isAdmin() || isMod(get(/databases/$(database)/documents/prizeplans/$(id)).data.get('compId', ''));
+      }
+    }
     // Sponsor access: {email}__{compId} -> which sponsor that person can act for. Read by them and the competition's staff.
     match /sponsorAccess/{id} {
       allow read: if signedIn() && (resource.data.email == request.auth.token.email.lower() || isAdmin() || isMod(resource.data.compId));
@@ -212,6 +227,10 @@ service cloud.firestore {
         allow create, update: if (isStaff(cid) || isSponsorFor(compOf(cid), get(/databases/$(database)/documents/contests/$(cid)/prizes/$(pid)).data.get('sponsorId', '')))
           && request.resource.data.get('code', '') is string && request.resource.data.get('code', '').size() <= 200
           && request.resource.data.get('terms', '') is string && request.resource.data.get('terms', '').size() <= 1000;
+      }
+      // What each prize cost the organizer: staff only.
+      match /prizeCosts/{pid} {
+        allow read, write: if isStaff(cid);
       }
       // Shipping address for this event's prizes: the winner writes it, the organizers read it.
       match /shipping/{uid} {

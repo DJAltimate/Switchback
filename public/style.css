@@ -368,3 +368,11 @@ label.f2{display:flex;flex-direction:column;gap:4px;font-weight:600;flex:1;min-w
 .mpcode{margin-top:6px;padding:8px 10px;border-radius:8px;background:rgba(127,127,127,.1)}
 .mpcode code{font-size:17px;font-weight:700;letter-spacing:1px;margin-right:8px;user-select:all}
 .mpship{margin-top:10px;padding-top:8px;border-top:1px solid rgba(127,127,127,.18)}
+/* prizes phase 4 */
+.pptable{width:100%;border-collapse:collapse;margin:8px 0;font-size:14px}
+.pptable th{text-align:left;font-weight:600;opacity:.75;padding:4px 6px;border-bottom:1px solid rgba(127,127,127,.25)}
+.pptable td{padding:6px;border-bottom:1px solid rgba(127,127,127,.12)}
+.pptable .pptotal td{font-weight:700;border-top:2px solid rgba(127,127,127,.3)}
+.ppnum{width:72px;padding:4px 6px}
+.pill.bad{background:#f6d5cf;color:#8a2a17;border-color:#e8b1a6}
+.pptable input.ppnum{width:80px;min-width:0}

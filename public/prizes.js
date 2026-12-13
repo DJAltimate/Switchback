@@ -9,6 +9,8 @@ import {shrinkPhoto} from './profile.js';
 import {ask} from './lib/ask.js';
 import {sponsorsOf, sponsorById, safeUrl as spUrl, MAKE, makeName} from './sponsors.js';
 import {eventDays} from './lib/regwindow.js';
+import {initPlus, plusWatches, templatesCard, inventoryCard, numbersCard, stockOnHandoff} from './prizeplus.js';
+export {applyPlan} from './prizeplus.js';
 let G = {};
 const $ = s => document.querySelector(s);
 const esc = s => G.esc(s);
@@ -17,7 +19,7 @@ const money = v => Number(v) > 0 ? '$' + (Math.round(Number(v) * 100) / 100).toL
 const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '';
 
 export function initPrizes(deps) {
-  G = deps;
+  G = deps; initPlus(G, {P: () => P(), C: () => C(), ST: () => ST()});
   document.addEventListener('click', e => { const t = e.target.closest('[data-pz]'); if (t) click(t).catch(x => G.toast('Could not save: ' + (x?.message || x))); });
   document.addEventListener('change', e => { const t = e.target.closest('[data-pzc]'); if (t) change(t).catch(x => G.toast('Could not save: ' + (x?.message || x))); });
 }
@@ -55,16 +57,16 @@ function staffWatches() {
   G.addUnsub(() => { u1(); u2(); if (ST()) ST().pzWatch = null; });
 }
 export function prizesTab() {
-  staffWatches();
+  staffWatches(); plusWatches();
   const c = C(), cls = c.classes || [];
   const head = `<div class="card"><h3>Prizes</h3><p class="sub">Plan what 1st, 2nd and 3rd win in each class, plus any special awards. When a class is done, press <b>Results are final</b>: its prizes go to the top three by the rulesheet (lowest score, then fastest time). Prizes show on the event page, and on results and the TV once a class is final.</p>
   <label class="f" style="font-weight:400"><input type="checkbox" data-pzc="showval" ${c.prizeShowValue ? 'checked' : ''}> Show prize values on the public event page</label></div>`;
   const body = cls.map(k => classCard(k)).join('') || '<div class="card"><p class="muted">Add classes in Setup first.</p></div>';
   const sp = [...specials()].map(([t, ps]) => specialCard(t, ps)).join('');
-  G.$tb().innerHTML = head + makeBoard() + body + `<h2 style="margin-top:22px">Special awards</h2><p class="sub">Awards not tied to a class place, such as hard luck or a judge's pick. You choose the winner.</p>${sp}<button class="btn" data-pz="newspecial">+ Special award</button>`;
+  G.$tb().innerHTML = head + makeBoard() + templatesCard() + inventoryCard() + numbersCard() + body + `<h2 style="margin-top:22px">Special awards</h2><p class="sub">Awards not tied to a class place, such as hard luck or a judge's pick. You choose the winner.</p>${sp}<button class="btn" data-pz="newspecial">+ Special award</button>`;
 }
 function prizeChip(p) {
-  return `<div class="pzchip">${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}<div class="grow"><b>${esc(p.title)}</b> <span class="pill w">${esc(kindName(p.kind))}</span>${p.kind === 'egift' ? (ST().codes?.[p.id]?.code ? ' <span class="pill">code ready</span>' : ' <span class="pill out">code needed</span>') : ''}
+  return `<div class="pzchip">${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}<div class="grow"><b>${esc(p.title)}</b> <span class="pill w">${esc(kindName(p.kind))}</span>${p.kind === 'egift' ? (ST().codes?.[p.id]?.code ? ' <span class="pill">code ready</span>' : ' <span class="pill bad">code needed</span>') : ''}
     <div class="sub">${[money(p.value), p.sponsor ? 'from ' + esc(p.sponsor) : '', p.make?.needed ? `${esc(makeName(p.make.status))}${p.make.by ? ' by ' + esc(p.make.by) : ''}` : ''].filter(Boolean).join(' · ')}</div></div><button class="btn sm" data-pz="edit" data-id="${esc(p.id)}">Edit</button></div>`;
 }
 function shipTo(p) {
@@ -122,8 +124,9 @@ function editor(p) {
   ov.innerHTML = `<div class="modalbox"><h2 style="margin-top:0">${p.id ? 'Edit prize' : 'Add a prize'}</h2><p class="sub">For ${where}</p>
     <label class="f">What it is</label><select id="pz_kind">${KINDS.map(([v, l]) => `<option value="${v}" ${(p.kind || 'trophy') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <label class="f">Title</label><input type="text" id="pz_title" placeholder="1st place trophy">
+    ${(ST().inv || []).length ? `<label class="f">From inventory <span class="muted">(optional: takes one from stock when handed out)</span></label><select id="pz_inv"><option value="">Not from inventory</option>${(ST().inv || []).map(x => `<option value="${esc(x.id)}" ${p.inventoryId === x.id ? 'selected' : ''}>${esc(x.name)} (${Number(x.qty) || 0} on hand)</option>`).join('')}</select>` : ''}
     <label class="f">Details <span class="muted">(optional)</span></label><textarea id="pz_about" rows="2" placeholder="3D-printed winch trophy with your name on it"></textarea>
-    <div class="row wrap"><label class="f2">Value ($)<input type="number" id="pz_value" min="0" step="0.01"></label><label class="f2">Sponsor<select id="pz_sid"><option value="">None</option>${sponsorsOf(C().compId).map(s => `<option value="${esc(s.id)}" ${p.sponsorId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}<option value="_other" ${!p.sponsorId && p.sponsor ? 'selected' : ''}>Other (type a name)</option></select></label></div>
+    <div class="row wrap"><label class="f2">Value ($)<input type="number" id="pz_value" min="0" step="0.01"></label><label class="f2">Cost to you ($) <span class="muted">(staff only)</span><input type="number" id="pz_cost" min="0" step="0.01"></label><label class="f2">Sponsor<select id="pz_sid"><option value="">None</option>${sponsorsOf(C().compId).map(s => `<option value="${esc(s.id)}" ${p.sponsorId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}<option value="_other" ${!p.sponsorId && p.sponsor ? 'selected' : ''}>Other (type a name)</option></select></label></div>
     <div id="pz_other" ${!p.sponsorId && p.sponsor ? '' : 'hidden'}><div class="row wrap"><label class="f2">Sponsor name<input type="text" id="pz_sp" placeholder="Hobby Shop X"></label><label class="f2">Website<input type="url" id="pz_url" placeholder="https://"></label></div></div>
     ${C().compId ? `<p class="sub">Add sponsors, with logos and Sponsor access, on <a href="#/k/${esc(C().compId)}/sponsors" data-pz="cancel">the competition's Sponsors page</a>.</p>` : ''}
     <label class="f" style="font-weight:400"><input type="checkbox" id="pz_make" ${p.make?.needed ? 'checked' : ''}> Someone needs to make or produce this (3D print, engraving, generating a code)</label>
@@ -143,6 +146,9 @@ function editor(p) {
   $('#pz_sid').addEventListener('change', e => { $('#pz_other').hidden = e.target.value !== '_other'; });
   $('#pz_make').addEventListener('change', e => { $('#pz_makeb').hidden = !e.target.checked; });
   $('#pz_kind').addEventListener('change', e => { $('#pz_codeb').hidden = e.target.value !== 'egift'; });
+  $('#pz_cost').value = p.id && ST().costs?.[p.id] ? ST().costs[p.id] : '';
+  $('#pz_inv')?.addEventListener('change', e => { const x = (ST().inv || []).find(y => y.id === e.target.value); if (!x) return;
+    if (!$('#pz_title').value.trim()) $('#pz_title').value = x.name; $('#pz_kind').value = x.kind || $('#pz_kind').value; $('#pz_codeb').hidden = $('#pz_kind').value !== 'egift'; if (!$('#pz_cost').value && Number(x.cost)) $('#pz_cost').value = x.cost; });
   $('#pz_noexp').addEventListener('change', e => { $('#pz_exp').disabled = e.target.checked; });
   const k0 = p.id && ST().codes?.[p.id]; if (k0) { $('#pz_code').value = k0.code || ''; $('#pz_terms').value = k0.terms || ''; $('#pz_exp').value = k0.expires || ''; $('#pz_noexp').checked = !!k0.noExpiry; $('#pz_exp').disabled = !!k0.noExpiry; }
   ED = {p, photo: p.photo || ''};
@@ -158,6 +164,7 @@ async function saveEditor() {
     photo: ED.photo || '', order: p.order ?? Date.now(), ts: Date.now()};
   const sid = $('#pz_sid').value, sp = sid && sid !== '_other' ? sponsorById(C().compId, sid) : null;
   Object.assign(doc, sp ? {sponsorId: sp.id, sponsor: sp.name, sponsorUrl: spUrl(sp.url)} : sid === '_other' ? {sponsorId: '', sponsor: $('#pz_sp').value.trim().slice(0, 80), sponsorUrl: spUrl($('#pz_url').value.trim())} : {sponsorId: '', sponsor: '', sponsorUrl: ''});
+  doc.inventoryId = $('#pz_inv')?.value || ''; if (p.stockTaken) doc.stockTaken = true;
   doc.make = $('#pz_make').checked ? {...(p.make || {}), needed: true, by: $('#pz_by').value || '', status: $('#pz_ms').value || 'todo'} : {needed: false};
   if (doc.make.needed && doc.make.status !== (p.make?.status || 'todo')) Object.assign(doc.make, {at: Date.now(), who: G.user?.()?.email || ''});
   if (p.winner) doc.winner = p.winner; if (p.handoff) doc.handoff = p.handoff; if (p.tracking) doc.tracking = p.tracking;
@@ -166,6 +173,8 @@ async function saveEditor() {
   if (!p.id && p.award?.type === 'special') { const w = P().find(x => x.award?.type === 'special' && x.award.title === p.award.title && x.winner)?.winner; if (w) doc.winner = w; }
   const id = p.id || 'pz' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   await G.db().set(`contests/${ST().cid}/prizes/${id}`, doc, false);
+  const cost = Math.max(0, Number($('#pz_cost').value) || 0);
+  if (cost || ST().costs?.[id] != null) await G.db().set(`contests/${ST().cid}/prizeCosts/${id}`, {cost}, false);
   if (doc.kind === 'egift') {
     const code = $('#pz_code').value.trim(), old = ST().codes?.[id];
     if (code || old) await G.db().set(`contests/${ST().cid}/prizeCodes/${id}`, {code: code.slice(0, 200), terms: $('#pz_terms').value.trim().slice(0, 1000), expires: $('#pz_noexp').checked ? '' : $('#pz_exp').value || '', noExpiry: $('#pz_noexp').checked, by: G.user?.()?.email || '', at: Date.now()}, false);
@@ -263,7 +272,7 @@ async function click(t) {
 async function change(t) {
   const a = t.dataset.pzc, db = G.db(), cid = ST().cid;
   if (a === 'showval') { await db.set('contests/' + cid, {prizeShowValue: t.checked}); return; }
-  if (a === 'handoff') { await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {handoff: t.value, handoffAt: Date.now()}); return; }
+  if (a === 'handoff') { const p = P().find(x => x.id === t.dataset.id), extra = await stockOnHandoff(p, t.value); await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {handoff: t.value, handoffAt: Date.now(), ...extra}); return; }
   if (a === 'make') { const p = P().find(x => x.id === t.dataset.id); await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {make: {...(p?.make || {}), status: t.value, at: Date.now(), who: G.user?.()?.email || ''}}); return; }
   if (a === 'tracking') { await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {tracking: t.value.trim().slice(0, 80)}); return; }
 }

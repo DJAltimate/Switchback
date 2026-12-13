@@ -377,3 +377,21 @@ Stored in `competitions/{id}/sponsors` (public) and `sponsorAccess/{email}__{com
   and the shipping address form.
 
 **Publish the updated firestore.rules.** Codes and shipping addresses are included in backups and in event deletion.
+
+## Prize templates, inventory, costs and reports (prizes phase 4)
+
+All on **Manage → Prizes**:
+- **Prize plan templates:** "Save this plan as a template…" stores every prize (photos, sponsors, values, cost, made-by
+  timing as days before the event) without winners or status. "Use it here" adds a template's prizes to an event,
+  matching class prizes to classes with the same name (any it can't match are listed). Templates can be shared with all
+  competitions. **Make default** gives every new event in the competition that prize table automatically.
+  Duplicate event also copies costs and resets made-by status.
+- **Inventory** (per competition, staff only): items with stock on hand and cost each. Link a prize to an item in the prize
+  editor (its title, kind and cost fill in). Stock goes down by one when that prize is marked picked up or shipped, and back
+  up if that's undone. The card warns when an event plans more than is on hand.
+- **Costs:** "Cost to you" on each prize (staff only, `contests/{id}/prizeCosts`).
+- **Numbers:** for the event, retail value, cost to you, value from sponsors, a per-sponsor table, and prizes not yet handed
+  out. **Season totals** adds the competition's events into one table.
+
+Stored in `prizeplans/{id}` (+ `items`), `competitions/{id}/inventory` and `contests/{id}/prizeCosts`.
+**Publish the updated firestore.rules.** All are included in backups.
