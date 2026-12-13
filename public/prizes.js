@@ -48,7 +48,14 @@ export function prizeLine(row) {
 }
 
 // ---------- Manage → Prizes ----------
+function staffWatches() {
+  const s = ST(); if (s.pzWatch === s.cid) return; s.pzWatch = s.cid;
+  const u1 = G.db().watch(`contests/${s.cid}/prizeCodes`, l => { s.codes = Object.fromEntries((l || []).map(x => [x.id, x])); if (s.tab === 'prizes') { s.drawn = null; G.redraw(); } });
+  const u2 = G.db().watch(`contests/${s.cid}/shipping`, l => { s.shipping = Object.fromEntries((l || []).map(x => [x.id, x])); if (s.tab === 'prizes') { s.drawn = null; G.redraw(); } });
+  G.addUnsub(() => { u1(); u2(); if (ST()) ST().pzWatch = null; });
+}
 export function prizesTab() {
+  staffWatches();
   const c = C(), cls = c.classes || [];
   const head = `<div class="card"><h3>Prizes</h3><p class="sub">Plan what 1st, 2nd and 3rd win in each class, plus any special awards. When a class is done, press <b>Results are final</b>: its prizes go to the top three by the rulesheet (lowest score, then fastest time). Prizes show on the event page, and on results and the TV once a class is final.</p>
   <label class="f" style="font-weight:400"><input type="checkbox" data-pzc="showval" ${c.prizeShowValue ? 'checked' : ''}> Show prize values on the public event page</label></div>`;
@@ -57,8 +64,13 @@ export function prizesTab() {
   G.$tb().innerHTML = head + makeBoard() + body + `<h2 style="margin-top:22px">Special awards</h2><p class="sub">Awards not tied to a class place, such as hard luck or a judge's pick. You choose the winner.</p>${sp}<button class="btn" data-pz="newspecial">+ Special award</button>`;
 }
 function prizeChip(p) {
-  return `<div class="pzchip">${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}<div class="grow"><b>${esc(p.title)}</b> <span class="pill w">${esc(kindName(p.kind))}</span>
+  return `<div class="pzchip">${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}<div class="grow"><b>${esc(p.title)}</b> <span class="pill w">${esc(kindName(p.kind))}</span>${p.kind === 'egift' ? (ST().codes?.[p.id]?.code ? ' <span class="pill">code ready</span>' : ' <span class="pill out">code needed</span>') : ''}
     <div class="sub">${[money(p.value), p.sponsor ? 'from ' + esc(p.sponsor) : '', p.make?.needed ? `${esc(makeName(p.make.status))}${p.make.by ? ' by ' + esc(p.make.by) : ''}` : ''].filter(Boolean).join(' · ')}</div></div><button class="btn sm" data-pz="edit" data-id="${esc(p.id)}">Edit</button></div>`;
+}
+function shipTo(p) {
+  const a = p.winner?.uid && ST().shipping?.[p.winner.uid];
+  if (!['ship', 'shipped', 'owed'].includes(p.handoff)) return '';
+  return a ? `<div class="sub pzaddr">Ship to: ${esc([a.name, a.line1, a.line2, [a.city, a.state, a.zip].filter(Boolean).join(' ')].filter(Boolean).join(', '))}</div>` : '<div class="sub pzaddr">No shipping address yet. The winner adds it in My garage → My prizes.</div>';
 }
 function handoffSel(p) {
   return `<select data-pzc="handoff" data-id="${esc(p.id)}" class="pzsel">${HANDOFF.map(([v, l]) => `<option value="${v}" ${(p.handoff || 'pending') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>${p.handoff === 'shipped' || p.handoff === 'ship' ? `<input class="pztrack" data-pzc="tracking" data-id="${esc(p.id)}" placeholder="Tracking number" value="${esc(p.tracking || '')}">` : ''}`;
@@ -71,19 +83,25 @@ function winnerBlock(k, place, ps) {
   if (w.tie) return `<div class="note">Tie (same score and time): choose who gets ${ord(place)}. ${w.tie.map(x => `<button class="btn sm" data-pz="pick" data-k="${esc(k.id)}" data-pl="${place}" data-s="${esc(x.scoreId)}">${esc(x.display)}</button>`).join(' ')}</div>`;
   return `<div class="pzwin"><span class="pill">Winner</span> <b>${esc(G.dn(w))}</b>${w.source === 'manual' ? ' <span class="sub">(set by hand)</span>' : ''}
     <button class="btn sm" data-pz="next" data-k="${esc(k.id)}" data-pl="${place}">Give to next place</button><button class="btn sm" data-pz="change" data-k="${esc(k.id)}" data-pl="${place}">Change winner</button></div>
-    ${ps.map(p => `<div class="pzhand"><span class="sub">${esc(p.title)}:</span> ${handoffSel(p)}</div>`).join('')}`;
+    ${ps.map(p => `<div class="pzhand"><span class="sub">${esc(p.title)}:</span> ${handoffSel(p)}</div>${shipTo(p)}`).join('')}`;
+}
+function notifyRow(ps, attr) {
+  const won = ps.filter(p => p.winner?.uid); if (!won.length) return '';
+  const sent = won.filter(p => C().prizeNotified?.[p.id]).length;
+  return `<div class="row pznotify" style="align-items:center"><button class="btn sm ${sent < won.length ? 'pri' : ''}" data-pz="notify" ${attr}>${sent ? (sent < won.length ? 'Send to the rest' : 'Send again') : 'Send winner messages'}</button>
+    <button class="btn sm" data-pz="notifytest" ${attr}>Send me a test</button><span class="sub">${sent ? `Sent for ${sent} of ${won.length} prize${won.length === 1 ? '' : 's'}.` : 'Email and phone alert to each winner, with e-gift codes.'}</span></div>`;
 }
 function classCard(k) {
   const fin = isFinal(k.id), n = (ST().scores || []).filter(s => s.classId === k.id && s.status === 'final').length;
   return `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">${esc(k.name)}</h3>
     ${fin ? `<span><span class="pill">Results final</span> <button class="btn sm" data-pz="reopen" data-k="${esc(k.id)}">Reopen</button></span>` : `<button class="btn sm pri" data-pz="final" data-k="${esc(k.id)}">Results are final</button>`}</div>
-    ${fin ? '' : `<p class="sub">${n} finished run${n === 1 ? '' : 's'} so far.</p>`}
+    ${fin ? notifyRow(P().filter(p => p.award?.type === 'place' && p.award.classId === k.id), `data-k="${esc(k.id)}"`) : `<p class="sub">${n} finished run${n === 1 ? '' : 's'} so far.</p>`}
     ${PLACES.map(pl => { const ps = forPlace(k.id, pl); return `<div class="pzplace"><div class="pzph">${ord(pl)}</div><div class="grow">${winnerBlock(k, pl, ps)}${ps.map(prizeChip).join('')}<button class="btn sm" data-pz="add" data-k="${esc(k.id)}" data-pl="${pl}">+ Prize</button></div></div>`; }).join('')}</div>`;
 }
 function specialCard(title, ps) {
   const w = ps.find(p => p.winner?.display)?.winner;
   return `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">${esc(title)}</h3><button class="btn sm" data-pz="spwin" data-t="${esc(title)}">${w ? 'Change winner' : 'Choose winner'}</button></div>
-    ${w ? `<div class="pzwin"><span class="pill">Winner</span> <b>${esc(w.display)}</b></div>${ps.map(p => `<div class="pzhand"><span class="sub">${esc(p.title)}:</span> ${handoffSel(p)}</div>`).join('')}` : ''}
+    ${w ? `<div class="pzwin"><span class="pill">Winner</span> <b>${esc(w.display)}</b></div>${notifyRow(ps, `data-t="${esc(title)}"`)}${ps.map(p => `<div class="pzhand"><span class="sub">${esc(p.title)}:</span> ${handoffSel(p)}</div>${shipTo(p)}`).join('')}` : ''}
     ${ps.map(prizeChip).join('')}<button class="btn sm" data-pz="addsp" data-t="${esc(title)}">+ Prize</button></div>`;
 }
 
@@ -110,6 +128,9 @@ function editor(p) {
     ${C().compId ? `<p class="sub">Add sponsors, with logos and Sponsor access, on <a href="#/k/${esc(C().compId)}/sponsors" data-pz="cancel">the competition's Sponsors page</a>.</p>` : ''}
     <label class="f" style="font-weight:400"><input type="checkbox" id="pz_make" ${p.make?.needed ? 'checked' : ''}> Someone needs to make or produce this (3D print, engraving, generating a code)</label>
     <div id="pz_makeb" class="row wrap" ${p.make?.needed ? '' : 'hidden'}><label class="f2">Made by<input type="date" id="pz_by"></label><label class="f2">Status<select id="pz_ms">${MAKE.map(([v, l]) => `<option value="${v}" ${(p.make?.status || 'todo') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+    <div id="pz_codeb" ${p.kind === 'egift' ? '' : 'hidden'} class="pzcodeb"><label class="f">E-gift code <span class="muted">(only the winner, staff and the sponsor see it)</span></label><input type="text" id="pz_code" autocomplete="off" spellcheck="false" placeholder="Code to redeem">
+      <label class="f">Terms the winner needs to know <span class="muted">(optional)</span></label><textarea id="pz_terms" rows="2" placeholder="Valid online only. One use."></textarea>
+      <div class="row wrap" style="align-items:end"><label class="f2">Use by<input type="date" id="pz_exp"></label><label class="f" style="font-weight:400"><input type="checkbox" id="pz_noexp"> No expiry date</label></div></div>
     <label class="f">Photo <span class="muted">(optional)</span></label><div class="row" style="align-items:center"><img id="pz_img" class="pzthumb big" alt="" ${p.photo ? '' : 'hidden'}><label class="btn sm">Choose photo<input type="file" accept="image/*" id="pz_file" hidden></label><button class="btn sm" data-pz="nophoto" ${p.photo ? '' : 'hidden'}>Remove photo</button></div>
     <div id="pz_msg"></div>
     <div class="row" style="margin-top:14px"><button class="btn pri" data-pz="save">Save prize</button><button class="btn" data-pz="cancel">Cancel</button>${p.id ? '<button class="btn warn" data-pz="del" style="margin-left:auto">Delete</button>' : ''}</div></div>`;
@@ -121,6 +142,9 @@ function editor(p) {
   $('#pz_by').value = p.make?.by || dayBefore;
   $('#pz_sid').addEventListener('change', e => { $('#pz_other').hidden = e.target.value !== '_other'; });
   $('#pz_make').addEventListener('change', e => { $('#pz_makeb').hidden = !e.target.checked; });
+  $('#pz_kind').addEventListener('change', e => { $('#pz_codeb').hidden = e.target.value !== 'egift'; });
+  $('#pz_noexp').addEventListener('change', e => { $('#pz_exp').disabled = e.target.checked; });
+  const k0 = p.id && ST().codes?.[p.id]; if (k0) { $('#pz_code').value = k0.code || ''; $('#pz_terms').value = k0.terms || ''; $('#pz_exp').value = k0.expires || ''; $('#pz_noexp').checked = !!k0.noExpiry; $('#pz_exp').disabled = !!k0.noExpiry; }
   ED = {p, photo: p.photo || ''};
   $('#pz_file').addEventListener('change', async e => { const f = e.target.files?.[0]; if (!f) return; $('#pz_msg').innerHTML = '<p class="muted">Shrinking photo…</p>';
     try { ED.photo = await shrinkPhoto(f); $('#pz_img').src = ED.photo; $('#pz_img').hidden = false; ov.querySelector('[data-pz=nophoto]').hidden = false; $('#pz_msg').innerHTML = ''; }
@@ -142,6 +166,10 @@ async function saveEditor() {
   if (!p.id && p.award?.type === 'special') { const w = P().find(x => x.award?.type === 'special' && x.award.title === p.award.title && x.winner)?.winner; if (w) doc.winner = w; }
   const id = p.id || 'pz' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   await G.db().set(`contests/${ST().cid}/prizes/${id}`, doc, false);
+  if (doc.kind === 'egift') {
+    const code = $('#pz_code').value.trim(), old = ST().codes?.[id];
+    if (code || old) await G.db().set(`contests/${ST().cid}/prizeCodes/${id}`, {code: code.slice(0, 200), terms: $('#pz_terms').value.trim().slice(0, 1000), expires: $('#pz_noexp').checked ? '' : $('#pz_exp').value || '', noExpiry: $('#pz_noexp').checked, by: G.user?.()?.email || '', at: Date.now()}, false);
+  }
   $('#pzm')?.remove(); G.toast('Prize saved.');
 }
 
@@ -177,6 +205,19 @@ async function click(t) {
   if (a === 'nophoto') { ED.photo = ''; $('#pz_img').hidden = true; t.hidden = true; return; }
   if (a === 'del') { if (await ask({title: 'Delete this prize?', message: `"${ED.p.title}" will be removed from this event.`, input: false, ok: 'Delete', danger: true}) === null) return; await db.del(`contests/${cid}/prizes/${ED.p.id}`); $('#pzm')?.remove(); G.toast('Prize deleted.'); return; }
   if (a === 'newspecial') { const title = (await ask({title: 'New special award', message: 'Name of the award:', placeholder: 'Hard luck award', ok: 'Next'}) || '').trim(); if (title) editor({award: {type: 'special', title: title.slice(0, 80)}, kind: 'trophy'}); return; }
+  if (a === 'notify' || a === 'notifytest') {
+    const body = {cid, classId: k || undefined, special: t.dataset.t || undefined, test: a === 'notifytest'};
+    if (a === 'notify') { const scope = P().filter(p => (k ? p.award?.classId === k && p.award?.type === 'place' : p.award?.type === 'special' && p.award.title === t.dataset.t) && p.winner?.uid);
+      const fresh = scope.filter(p => !C().prizeNotified?.[p.id]); body.resend = !fresh.length;
+      if (body.resend && await ask({title: 'Send again?', message: 'Every winner here has already been sent their message. Send it again to all of them?', input: false, ok: 'Send again'}) === null) return; }
+    if (G.demo()) { if (a === 'notify') await db.set('contests/' + cid, {prizeNotified: Object.fromEntries(P().filter(p => p.winner?.uid && (k ? p.award?.classId === k : p.award?.title === t.dataset.t)).map(p => [p.id, Date.now()]))}); G.toast('Demo mode: nothing is actually sent.'); return; }
+    t.disabled = true; G.toast(a === 'notify' ? 'Sending…' : 'Sending a test to you…');
+    try { const r = await fetch('/api/prize-notify', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({...body, idToken: await G.idToken()})}), j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'status ' + r.status);
+      G.toast(a === 'notifytest' ? (j.emailed ? 'Test sent to your email.' : j.error || 'No winner with an email to copy.') : `Sent to ${j.emailed} winner${j.emailed === 1 ? '' : 's'}${j.alerts ? `, ${j.alerts} phone alert${j.alerts === 1 ? '' : 's'}` : ''}.${j.error ? ' ' + j.error : ''}`);
+    } catch (x) { G.toast('Could not send: ' + x.message); } finally { t.disabled = false; }
+    return;
+  }
   if (a === 'final') {
     const rows = rowsFor(k), live = (ST().runs || []).filter(r => r.classId === k && ['called', 'running', 'judging'].includes(r.state)).length;
     if (!rows.length) return G.toast('No finished runs in this class yet.');

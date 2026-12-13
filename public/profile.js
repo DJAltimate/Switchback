@@ -1,4 +1,5 @@
 import {eventStart} from './lib/regwindow.js';
+import {renderMyPrizes} from './myprizes.js';
 // Driver profile and garage (#/me): name and car number that carry over between events, a garage of cars
 // with photos and build notes, and every past run, by event and by car.
 // profiles/{uid} = {first, last, carNumber, notifyReg, updatedAt}; profiles/{uid}/cars/{carId} = {name, model, notes, photo, ts}
@@ -59,6 +60,7 @@ export async function profilePage(app) {
     <p class="sub">Your number stays with you at every event, whichever car you run.</p>
     <label class="f"><input type="checkbox" id="pf_notify" ${pr.notifyReg ? 'checked' : ''}> Tell me when registration opens for competitions I’ve entered before (email, and a phone alert if alerts are on)</label>
     <p><button class="btn pri" data-a="pfsave">Save</button></p></div>
+  <h2>My prizes</h2><div id="myprizes"><p class="muted">Loading…</p></div>
   <h2>Cars</h2>
   ${editing ? carForm(editing === 'new' ? null : cars.find(c => c.id === editing)) : ''}
   <div class="cars">${cars.map(c => `<div class="card car">${c.photo ? `<img class="carphoto" src="${esc(c.photo)}" alt="">` : '<div class="carphoto none">\u{1F699}</div>'}
@@ -66,6 +68,7 @@ export async function profilePage(app) {
     <button class="btn sm" data-a="caredit" data-id="${c.id}">Edit</button></div>`).join('') || (editing ? '' : '<p class="muted">No cars yet.</p>')}</div>
   ${editing ? '' : '<p><button class="btn" data-a="caradd">+ Add a car</button></p>'}
   <h2>My events</h2><div id="hist"><p class="muted">Loading your results…</p></div>`;
+  { const mp = $('#myprizes'); if (mp) renderMyPrizes(mp, {db: G.db(), uid: user.uid, esc, toast: G.toast, contests: G.contests}).catch(() => { mp.innerHTML = '<p class="muted">Couldn\u2019t load your prizes.</p>'; }); }
   const h = await history(user.uid);
   const el = $('#hist'); if (!el) return;
   el.innerHTML = h.map(({c, rows}) => `<div class="card"><b><a href="#/c/${c.id}/results">${esc(c.name)}</a></b> <span class="sub">${esc(eventStart(c) || '')}</span>

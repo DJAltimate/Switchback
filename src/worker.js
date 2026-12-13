@@ -4,6 +4,7 @@ import {onApplyPost, onDecisionPost} from './orgmail.js';
 import {onPushPost, onPushKey, onPushTest} from './push.js';
 import {onRegSync, onBackups, scheduled} from './jobs.js';
 import {onResultsEmail} from './results.js';
+import {onPrizeNotify} from './prizenotify.js';
 import {onCrawlagon} from './crawlagon.js';
 import {onQR} from './qrpng.js';
 import {onShare} from './share.js';
@@ -22,6 +23,7 @@ export default {
     if (url.pathname === '/api/reg-sync' && request.method === 'POST') return onRegSync({request, env});
     if (url.pathname.startsWith('/api/backups')) return onBackups({request, env});
     if (url.pathname === '/api/results-email' && request.method === 'POST') return onResultsEmail({request, env});
+    if (url.pathname === '/api/prize-notify' && request.method === 'POST') return onPrizeNotify({request, env});
     if (url.pathname === '/api/qr.png' && request.method === 'GET') return onQR({request, env});
     if (url.pathname === '/api/crawlagon' && request.method === 'GET') return onCrawlagon({request, env});
     if (url.pathname.startsWith('/s/')) return onShare({request, env});

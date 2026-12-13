@@ -358,3 +358,22 @@ Best in Show voting, raffle, discount codes) are in the "Switchback prizes" plan
 
 Stored in `competitions/{id}/sponsors` (public) and `sponsorAccess/{email}__{compId}` (that person and staff).
 **Publish the updated firestore.rules.** Both are included in backups.
+
+## Winner messages, e-gift codes and shipping (prizes phase 3)
+
+- **E-gift codes:** for an "E-gift card" prize, staff (prize editor) or the prize's sponsor (My sponsor work → Enter code)
+  add the code, any terms, and a use-by date or "No expiry". Codes live in `contests/{id}/prizeCodes/{prize}`, which only
+  the organizers, that prize's sponsor and the winner can read. Prize cards show "code ready" or "code needed".
+- **Send winner messages** (Manage → Prizes, on each final class and each special award with a winner): one email per
+  winner with all their prizes in that class or award, codes included, and pick-up or shipping instructions. Winners who
+  turned on phone alerts for the event also get an alert. **Send me a test** sends a sample to you. Sent prizes are
+  recorded on the event (`prizeNotified`), so pressing again only sends new ones (or asks before re-sending everything).
+  Endpoint: `POST /api/prize-notify`, which only staff can use. If the email plan's daily limit is hit, nothing is marked
+  sent and you can send again the next day.
+- **Shipping:** set a prize's hand-off to "To ship" or "Owed". The winner adds an address in **My garage → My prizes**
+  (`contests/{id}/shipping/{uid}`, visible to them and the event's organizers, and optionally saved to
+  `profiles/{uid}/private/address`). Staff see "Ship to: …" under the prize. The sponsor pays shipping, and the app doesn't track the cost.
+- **My garage → My prizes:** each driver's prizes across events, with status, tracking, e-gift codes (with a copy button),
+  and the shipping address form.
+
+**Publish the updated firestore.rules.** Codes and shipping addresses are included in backups and in event deletion.

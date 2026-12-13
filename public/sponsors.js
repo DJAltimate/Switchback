@@ -130,6 +130,7 @@ async function load(l) {
   for (const e of evs) {
     let ps = []; try { ps = (await G.db().list(`contests/${e.id}/prizes`)).filter(p => p.sponsorId === l.sid); } catch (x) {}
     if (!ps.length) continue;
+    for (const p of ps.filter(p => p.kind === 'egift')) { try { p._code = await G.db().get(`contests/${e.id}/prizeCodes/${p.id}`); } catch (x) { p._code = null; } }
     // Class entries, from the public per-class counts (registrations themselves are private); runs as a fallback.
     let drivers = 0; try { const u = (await G.db().get(`contests/${e.id}/live/classes`))?.use || {}; drivers = Object.values(u).reduce((t, x) => t + (Number(x.used) || 0), 0); } catch (x) {}
     if (!drivers) try { drivers = new Set((await G.db().list(`contests/${e.id}/runs`)).map(r => r.uid).filter(Boolean)).size; } catch (x) {}
@@ -149,6 +150,7 @@ function linkHTML(l) {
     ${r.ps.map(p => { const m = p.make || {}, due = m.by ? Math.round((Date.parse(m.by) - Date.parse(today)) / 864e5) : null;
       return `<div class="pzchip">${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}<div class="grow"><b>${esc(p.title)}</b> <span class="sub">${label(r.e, p)}${Number(p.value) ? ' · ' + money(p.value) : ''}</span>
       ${m.needed ? `<div class="sub">${m.by ? `Made by ${esc(m.by)}${live && due != null && (m.status || 'todo') === 'todo' ? (due < 0 ? ' <b>(overdue)</b>' : due <= 7 ? ` (${due} day${due === 1 ? '' : 's'} left)` : '') : ''} · ` : ''}<span class="pill ${(m.status || 'todo') === 'todo' ? 'w' : ''}">${esc(makeName(m.status))}</span></div>` : '<div class="sub">Nothing to make: credited as your prize.</div>'}
+      ${p.kind === 'egift' ? `<div class="sub">E-gift code: ${p._code?.code ? `<span class="pill">entered</span>${p._code.noExpiry ? ' \u00b7 no expiry' : p._code.expires ? ' \u00b7 use by ' + esc(p._code.expires) : ''}` : '<span class="pill out">needed</span>'} <button class="btn sm" data-sp="code" data-c="${esc(r.e.id)}" data-id="${esc(p.id)}">${p._code?.code ? 'Edit code' : 'Enter code'}</button></div>` : ''}
       ${!live && p.winner?.display ? `<div class="sub">Won by ${esc(G.dn(p.winner))}</div>` : ''}${p.about ? `<div class="sub">${esc(p.about)}</div>` : ''}</div>
       ${live && m.needed ? `<div class="row" style="flex-direction:column;gap:6px">${(m.status || 'todo') === 'todo' ? `<button class="btn sm pri" data-sp="made" data-c="${esc(r.e.id)}" data-id="${esc(p.id)}">Mark made</button>` : ''}${m.status !== 'delivered' ? `<button class="btn sm" data-sp="delivered" data-c="${esc(r.e.id)}" data-id="${esc(p.id)}">Mark delivered</button>` : `<button class="btn sm" data-sp="undo" data-c="${esc(r.e.id)}" data-id="${esc(p.id)}">Undo</button>`}</div>` : ''}</div>`; }).join('')}</div>`;
   return `<h2>${esc(l.sponsorName)} · ${esc(l.compName)}</h2>
@@ -157,6 +159,21 @@ function linkHTML(l) {
     ${past.length ? '<h3>Past events</h3>' + past.map(r => card(r, false)).join('') : ''}`;
 }
 
+let CD = null;
+async function codeDialog(cid, pid) {
+  let k = null; try { k = await G.db().get(`contests/${cid}/prizeCodes/${pid}`); } catch (x) {}
+  CD = {cid, pid};
+  const ov = document.createElement('div'); ov.className = 'modal'; ov.id = 'cdm';
+  ov.innerHTML = `<div class="modalbox" style="max-width:480px"><h3 style="margin-top:0">E-gift card code</h3><p class="sub">Only the winner, the organizers and you can see it. It goes in the winner's prize email.</p>
+    <label class="f">Code</label><input type="text" id="cd_code" autocomplete="off" spellcheck="false">
+    <label class="f">Terms the winner needs to know <span class="muted">(optional)</span></label><textarea id="cd_terms" rows="3" placeholder="Valid online only. One use."></textarea>
+    <div class="row wrap" style="align-items:end"><label class="f2">Use by<input type="date" id="cd_exp"></label><label class="f" style="font-weight:400"><input type="checkbox" id="cd_noexp"> No expiry date</label></div>
+    <div id="cd_err" class="sub"></div><div class="row" style="margin-top:12px"><button class="btn pri" data-sp="codesave">Save code</button><button class="btn" data-sp="codex">Cancel</button></div></div>`;
+  document.body.appendChild(ov);
+  $('#cd_code').value = k?.code || ''; $('#cd_terms').value = k?.terms || ''; $('#cd_exp').value = k?.expires || ''; $('#cd_noexp').checked = !!k?.noExpiry; $('#cd_exp').disabled = !!k?.noExpiry;
+  $('#cd_noexp').addEventListener('change', e => { $('#cd_exp').disabled = e.target.checked; });
+  setTimeout(() => $('#cd_code')?.focus(), 40);
+}
 async function click(t) {
   const a = t.dataset.sp, db = G.db();
   if (a === 'add') return editor({});
@@ -169,6 +186,15 @@ async function click(t) {
     for (const x of PG.access.filter(x => x.sid === ED.s.id)) await db.del(`sponsorAccess/${x.email}__${PG.compId}`);
     await db.del(`competitions/${PG.compId}/sponsors/${ED.s.id}`); $('#spm')?.remove(); G.toast('Sponsor deleted.'); return;
   }
+  if (a === 'code') return codeDialog(t.dataset.c, t.dataset.id);
+  if (a === 'codesave') {
+    const {cid, pid} = CD, code = $('#cd_code').value.trim(); if (!code) { $('#cd_err').textContent = 'Enter the code.'; return; }
+    await db.set(`contests/${cid}/prizeCodes/${pid}`, {code: code.slice(0, 200), terms: $('#cd_terms').value.trim().slice(0, 1000), expires: $('#cd_noexp').checked ? '' : $('#cd_exp').value || '', noExpiry: $('#cd_noexp').checked, by: G.user()?.email || '', at: Date.now()}, false);
+    $('#cdm')?.remove(); G.toast('Code saved. The winner gets it in their prize email.');
+    const p = await db.get(`contests/${cid}/prizes/${pid}`); const l = mySponsorLinks().find(x => x.sid === p?.sponsorId); if (l && WK) { WK.loading.delete(l.compId + '|' + l.sid); load(l); }
+    return;
+  }
+  if (a === 'codex') { $('#cdm')?.remove(); return; }
   if (a === 'made' || a === 'delivered' || a === 'undo') {
     const cid = t.dataset.c, path = `contests/${cid}/prizes/${t.dataset.id}`, p = await db.get(path); if (!p) return;
     const status = a === 'undo' ? 'made' : a;

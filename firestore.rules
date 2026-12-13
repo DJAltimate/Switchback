@@ -133,6 +133,10 @@ service cloud.firestore {
       allow read, delete: if signedIn() && request.auth.uid == uid;
       allow create, update: if signedIn() && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['first', 'last', 'carNumber', 'updatedAt', 'notifyReg']) && request.resource.data.get('carNumber', '') is string && request.resource.data.get('carNumber', '').size() <= 4;
+      // The driver's saved shipping address: only they can see it.
+      match /private/{doc} {
+        allow read, write: if signedIn() && request.auth.uid == uid;
+      }
       match /cars/{car} {
         allow read, delete: if signedIn() && request.auth.uid == uid;
         allow create, update: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['name', 'model', 'notes', 'photo', 'ts'])
@@ -200,6 +204,22 @@ service cloud.firestore {
         allow read, write: if isStaff(cid);
       }
       // Prizes: public (they attract drivers), managed by staff. Photos are shrunk in the browser to about 100 KB.
+      // E-gift codes: the organizers, the prize's sponsor, and the winner.
+      match /prizeCodes/{pid} {
+        allow read: if isStaff(cid) || isSponsorFor(compOf(cid), get(/databases/$(database)/documents/contests/$(cid)/prizes/$(pid)).data.get('sponsorId', ''))
+          || (signedIn() && get(/databases/$(database)/documents/contests/$(cid)/prizes/$(pid)).data.get('winner', {}).get('uid', '') == request.auth.uid);
+        allow delete: if isStaff(cid);
+        allow create, update: if (isStaff(cid) || isSponsorFor(compOf(cid), get(/databases/$(database)/documents/contests/$(cid)/prizes/$(pid)).data.get('sponsorId', '')))
+          && request.resource.data.get('code', '') is string && request.resource.data.get('code', '').size() <= 200
+          && request.resource.data.get('terms', '') is string && request.resource.data.get('terms', '').size() <= 1000;
+      }
+      // Shipping address for this event's prizes: the winner writes it, the organizers read it.
+      match /shipping/{uid} {
+        allow read: if isStaff(cid) || (signedIn() && request.auth.uid == uid);
+        allow write: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['name', 'line1', 'line2', 'city', 'state', 'zip', 'at'])
+          && request.resource.data.get('line1', '').size() <= 120;
+        allow delete: if isStaff(cid) || (signedIn() && request.auth.uid == uid);
+      }
       match /prizes/{pid} {
         allow read: if true;
         allow delete: if isStaff(cid);
