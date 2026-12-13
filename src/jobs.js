@@ -8,6 +8,7 @@ import {hasSA, getDoc, listDocs, patchDoc, collectionGroup} from './gfs.js';
 import {promotions, classUsage} from '../public/lib/waitlist.js';
 import {regState} from '../public/lib/regwindow.js';
 import {regTick} from './regjobs.js';
+import {sponsorTick} from './sponsorjobs.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
 async function mail(env, to, subject, html) {
@@ -50,7 +51,7 @@ export async function onRegSync({request, env}) {
 
 // ---- backups ----
 // Every collection the app uses, read as collection-group queries (one request per 500 documents).
-const COLLECTIONS = ['admins', 'competitions', 'sounds', 'soundsets', 'prizes', 'applications', 'rulesets', 'forms', 'bugs', 'profiles', 'cars', 'contests', 'entries', 'runs', 'scores', 'cards', 'sigs', 'seats', 'breaks', 'judges', 'private', 'live', 'audit', 'disputes', 'push'];
+const COLLECTIONS = ['admins', 'competitions', 'sounds', 'soundsets', 'prizes', 'sponsors', 'sponsorAccess', 'applications', 'rulesets', 'forms', 'bugs', 'profiles', 'cars', 'contests', 'entries', 'runs', 'scores', 'cards', 'sigs', 'seats', 'breaks', 'judges', 'private', 'live', 'audit', 'disputes', 'push'];
 export async function backupNow(env, why = 'nightly') {
   if (!hasSA(env)) throw new Error('Service account not set up (GOOGLE_SA_KEY).');
   if (!env.BACKUPS) throw new Error('R2 bucket not connected (BACKUPS).');
@@ -87,6 +88,7 @@ export async function onBackups({request, env}) {
 // the request limit of one run.
 export async function scheduled(event, env, ctx) {
   ctx.waitUntil((async () => {
+    if (event.cron === '0 14 * * *') { if (hasSA(env)) { try { await sponsorTick(env); } catch (e) {} } return; }
     if (event.cron === '*/10 * * * *') { if (hasSA(env)) { try { await regTick(env); } catch (e) {} } return; }
     if (event.cron === env.CRON_SWEEP || /^30 /.test(event.cron || '')) {
       try { if (hasSA(env)) { const cs = await listDocs(env, 'contests'); for (const c of cs.filter(x => regState(x).open)) await syncContest(env, c.id, env.SITE_URL || 'https://events.minirockrumble.com'); } } catch (e) {}

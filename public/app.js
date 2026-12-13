@@ -15,6 +15,7 @@ import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfi
 import {SLOTS, slotOf, mapsToNotes, parseWav, fromB64} from './lib/sounds.js';
 import {ask} from './lib/ask.js';
 import {TZS, DEFAULT_TZ, tzOf, eventDays, eventStart, regState, regFields, regLine, fmtWhen, fmtDays, closeShown} from './lib/regwindow.js';
+import {initSponsors, sponsorsPage, sponsorWork, watchSponsors, onSponsors, sponsorStrip, watchMine, onMine, mySponsorLinks} from './sponsors.js';
 import {initPrizes, prizesTab, prizeInfoHTML, prizeLine} from './prizes.js';
 import {initSounds, soundsPage, watchSets, onSets, visibleSets, setById} from './sounds.js';
 const $ = s => document.querySelector(s), app = $('#app');
@@ -39,18 +40,21 @@ async function main() {
   document.addEventListener('click', orgClick);
   initSounds({db: () => db, user: () => user, esc, toast, sk: n => skLines(n), theme: t => applyTheme(t), preview: previewSlot, stop: stopPreview, unlock: unlockAudio,
     isMod: id => isModOf(id), isStaffOf: c => isStaffOf(c), compName: id => compById(id)?.name || '', contests: () => CONTESTS || []});
-  initPrizes({db: () => db, esc, toast, ST: () => ST, dn, $tb: () => $('#tabbody'), audit: (...x) => audit(...x)});
+  initPrizes({db: () => db, esc, toast, ST: () => ST, dn, user: () => user, $tb: () => $('#tabbody'), audit: (...x) => audit(...x)});
+  initSponsors({db: () => db, esc, toast, dn, user: () => user, sk: n => skLines(n), comp: id => compById(id), isStaffComp: id => !!user?.admin || isModOf(id), onComps, contests: () => CONTESTS || [], onContests});
+  onMine(() => who());
   onSets(() => { const el = $('#ssel'); if (el && D) el.innerHTML = soundSetOptions(); });
   watchComps(); watchContests(); onComps(() => { if (ST.c) { staffSubs(); draw(ST.tab); } who(); });
   if (DEMO) { $('#demo').hidden = false; seedDemo(); }
   let bugSub = null;
   netBanner();
-  db.onAuth(u => { user = u; ST.profile = undefined; ST.cars = undefined; if (u) syncClock(); bugSub?.(); bugSub = null; clearSubs(); who(); if (u?.admin) bugSub = watchBugCount(n => { const b = $('#bugn'); if (b) { b.textContent = n || ''; b.hidden = !n; } }); route(); });
+  db.onAuth(u => { user = u; watchMine(u); ST.profile = undefined; ST.cars = undefined; if (u) syncClock(); bugSub?.(); bugSub = null; clearSubs(); who(); if (u?.admin) bugSub = watchBugCount(n => { const b = $('#bugn'); if (b) { b.textContent = n || ''; b.hidden = !n; } }); route(); });
   addEventListener('hashchange', route);
 }
 function who() {
   const snd = '<a class="btn sm home" href="#/">\u2302 Home</a> <button class="btn sm" data-a="sndpanel">♪ Sound</button> ';
-  $('#who').innerHTML = snd + (user ? `<span class="muted">${esc(user.email)}${user.admin ? ' · admin' : myComps().length ? ' · moderator' : ''}</span> ${user.admin ? '<a class="btn sm" href="#/admin">Admin <b id="appn" class="bugn" hidden></b></a> <a class="btn sm" href="#/bugs">Bugs <b id="bugn" class="bugn" hidden></b></a> ' : ''}<a class="btn sm" href="#/me">My garage</a> <button class="btn sm" data-a="out">Sign out</button>` : `<a class="btn sm" href="#/signin">Sign in</a>`);
+  const spb = user && mySponsorLinks().length ? '<a class="btn sm" href="#/sponsor">Sponsor</a> ' : '';
+  $('#who').innerHTML = snd + spb + (user ? `<span class="muted">${esc(user.email)}${user.admin ? ' · admin' : myComps().length ? ' · moderator' : ''}</span> ${user.admin ? '<a class="btn sm" href="#/admin">Admin <b id="appn" class="bugn" hidden></b></a> <a class="btn sm" href="#/bugs">Bugs <b id="bugn" class="bugn" hidden></b></a> ' : ''}<a class="btn sm" href="#/me">My garage</a> <button class="btn sm" data-a="out">Sign out</button>` : `<a class="btn sm" href="#/signin">Sign in</a>`);
 }
 let lastHash = '';
 const THEMES = {'': 'Switchback (default)', rumble: 'Mini Rock Rumble'};
@@ -87,6 +91,8 @@ function route() {
   if (p[0] === 'me') return profilePage(app);
   if (p[0] === 'apply') return applyPage(app, unsubs);
   if (p[0] === 'admin') return adminPage(app, unsubs);
+  if (p[0] === 'k' && p[1] && p[2] === 'sponsors') return sponsorsPage(app, unsubs, p[1]);
+  if (p[0] === 'sponsor') return sponsorWork(app, unsubs);
   if (p[0] === 'k' && p[1] && p[2] === 'sounds') return soundsPage(app, unsubs, p[1]);
   if (p[0] === 'k' && p[1]) return compPage(app, unsubs, p[1]);
   listPage();
@@ -141,6 +147,7 @@ function staffSubs() {
   unsubs.push(db.watch(`contests/${cid}/judges`, j => { ST.unlocked = j; if (ST.tab === 'run') draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/checks`, x => { ST.checks = x; if (['run', 'dash'].includes(ST.tab) && !ST.dragging) draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/audit`, x => { ST.audit = x.sort((p, q) => q.at - p.at); if (ST.tab === 'scores' && !ST.editingLock) draw(ST.tab); }));
+  unsubs.push(() => { ST.spUn?.(); ST.spUn = null; ST.spComp = undefined; }, onSponsors(() => { if (['info', 'results', 'prizes'].includes(ST.tab)) { ST.drawn = null; draw(ST.tab); } }));
   unsubs.push(db.watch(`contests/${cid}/prizes`, x => { ST.prizes = x; if (['prizes', 'info', 'results'].includes(ST.tab)) { if (ST.tab === 'prizes') ST.drawn = null; draw(ST.tab); } }));
   unsubs.push(db.watch(`contests/${cid}/disputes`, x => { ST.disputes = x.sort((p, q) => q.at - p.at); if (ST.tab === 'scores') draw(ST.tab); }));
   unsubs.push(db.watch('forms', f => { ST.forms = f.sort((a, b) => a.name.localeCompare(b.name)); }));
@@ -156,7 +163,7 @@ function judgeWatch(cid) {
 }
 function contestPage(cid, tab) {
   clearSubs(); ST = {cid, tab, runs: [], entries: [], scores: [], live: null, c: null, loaded: {}};
-  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } followPack(c.compId || '', c.soundSet || ''); staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
+  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } followPack(c.compId || '', c.soundSet || ''); if ((c.compId || '') !== ST.spComp) { ST.spUn?.(); ST.spComp = c.compId || ''; ST.spUn = watchSponsors(ST.spComp); } staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/classes`, u => { ST.classUse = u?.use || null; if (ST.tab === 'register') document.querySelectorAll('.spots[data-k]').forEach(el => { const k = (ST.c.classes || []).find(x => x.id === el.dataset.k); if (k) el.innerHTML = spotsPill(k); }); }));
@@ -240,7 +247,7 @@ function info() {
    ${regBlock(c)}</div>
    ${(c.courses || []).some(co => co.map) ? `<h2>Courses</h2>${(c.courses || []).filter(co => co.map).map(co => `<details class="card"><summary><b>${esc(co.name)}</b> <span class="sub">${esc(gateCountText(co.map))}</span></summary>${courseMapSVG(co.map)}${co.crawlagon ? `<p><a href="${esc(co.crawlagon)}" target="_blank" rel="noopener">Open in the Crawlagon builder (3D)</a></p>` : ''}</details>`).join('')}` : ''}
    ${c.generalRules ? `<h2>General rules</h2><div class="card rules">${esc(c.generalRules)}</div>` : ''}
-   ${prizeInfoHTML()}
+   ${prizeInfoHTML()}${c.compId ? sponsorStrip(c.compId) : ''}
    <h2>Classes</h2>${(c.classes || []).map(k => `<details class="card"><summary>${esc(k.name)} <span class="sub">· $${k.feeAdult} (18+) / $${k.feeYoung} (17 &amp; under)</span></summary><div class="rules">${esc(k.rules || 'No class rules posted.')}</div></details>`).join('') || '<p class="muted">Classes coming soon.</p>'}`;
 }
 

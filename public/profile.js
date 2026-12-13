@@ -12,12 +12,12 @@ export async function loadCars(uid) { try { return (await G.db().list(`profiles/
 export async function saveProfile(uid, d) { return G.db().set(`profiles/${uid}`, {...d, updatedAt: Date.now()}); }
 
 // Shrink a photo to at most 720 px on the long side, JPEG, so it fits in the database (about 100 KB).
-export function shrinkPhoto(file) {
+export function shrinkPhoto(file, max = 720, type = 'image/jpeg') {
   return new Promise((ok, no) => {
     const img = new Image(), url = URL.createObjectURL(file);
-    img.onload = () => { const s = Math.min(1, 720 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+    img.onload = () => { const s = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
-      let q = 0.8, d = c.toDataURL('image/jpeg', q); while (d.length > 250000 && q > 0.3) { q -= 0.1; d = c.toDataURL('image/jpeg', q); } ok(d); };
+      let q = 0.8, d = c.toDataURL(type, q); if (type === 'image/png' && d.length > 250000) type = 'image/jpeg'; while (d.length > 250000 && q > 0.3) { q -= 0.1; d = c.toDataURL(type === 'image/png' ? 'image/jpeg' : type, q); } ok(d); };
     img.onerror = () => no(new Error('That file isn’t a photo this browser can read.')); img.src = url;
   });
 }

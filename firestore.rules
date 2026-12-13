@@ -13,6 +13,11 @@ service cloud.firestore {
     function compOf(cid) { return get(/databases/$(database)/documents/contests/$(cid)).data.get('compId', ''); }
     // Staff of an event: any admin, or a moderator of the competition the event belongs to.
     function isStaff(cid) { return isAdmin() || isMod(compOf(cid)); }
+    function isSponsorFor(compId, sid) {
+      return signedIn() && request.auth.token.email_verified == true && sid is string && sid != '' && compId != ''
+        && exists(/databases/$(database)/documents/sponsorAccess/$(request.auth.token.email.lower() + '__' + compId))
+        && get(/databases/$(database)/documents/sponsorAccess/$(request.auth.token.email.lower() + '__' + compId)).data.sid == sid;
+    }
     function isJudge(cid) { return signedIn() && exists(/databases/$(database)/documents/contests/$(cid)/judges/$(request.auth.uid)); }
     // Registration window: older events use the regOpen switch; newer ones a mode plus open/close times (ms) worked out
     // from their dates. Auto mode needs the event published. Every mode closes at regUntil (end of the last contest day).
@@ -57,6 +62,20 @@ service cloud.firestore {
       allow create, delete: if isAdmin();
       allow update: if isAdmin() || (isMod(compId) && request.resource.data.get('status', '') == resource.data.get('status', '')
         && request.resource.data.get('modEmails', []).size() > 0);
+    }
+    // Sponsors (prizes): public profiles, managed by the competition's staff.
+    match /competitions/{compId}/sponsors/{sid} {
+      allow read: if true;
+      allow delete: if isAdmin() || isMod(compId);
+      allow create, update: if (isAdmin() || isMod(compId)) && request.resource.data.get('name', '') is string
+        && request.resource.data.get('name', '').size() > 0 && request.resource.data.get('logo', '').size() < 400000;
+    }
+    // Sponsor access: {email}__{compId} -> which sponsor that person can act for. Read by them and the competition's staff.
+    match /sponsorAccess/{id} {
+      allow read: if signedIn() && (resource.data.email == request.auth.token.email.lower() || isAdmin() || isMod(resource.data.compId));
+      allow create, update: if (isAdmin() || isMod(request.resource.data.compId)) && request.resource.data.email is string
+        && id == request.resource.data.email + '__' + request.resource.data.compId;
+      allow delete: if isAdmin() || isMod(resource.data.compId);
     }
     // A competition's sound pack: replacement countdown and timer sounds, read by every event's devices.
     function validSound(slot, d) {
@@ -184,6 +203,12 @@ service cloud.firestore {
       match /prizes/{pid} {
         allow read: if true;
         allow delete: if isStaff(cid);
+        // A sponsor may only move their own prize's make-and-deliver status (not its date or anything else).
+        allow update: if isSponsorFor(compOf(cid), resource.data.get('sponsorId', ''))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['make'])
+          && request.resource.data.make.get('needed', false) == resource.data.make.get('needed', false)
+          && request.resource.data.make.get('by', '') == resource.data.make.get('by', '')
+          && request.resource.data.make.get('status', 'todo') in ['todo', 'made', 'delivered'];
         allow create, update: if isStaff(cid) && request.resource.data.get('photo', '').size() < 400000
           && request.resource.data.get('title', '') is string && request.resource.data.get('title', '').size() <= 120;
       }

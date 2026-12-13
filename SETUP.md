@@ -339,3 +339,22 @@ Stored in `contests/{id}/prizes`, publicly readable and written by staff. The ev
 `prizeShowValue`. **Publish the updated firestore.rules.** Included in backups and in event deletion.
 Later phases (sponsor access, winner alerts and emails, e-gift codes, shipping addresses, templates, inventory,
 Best in Show voting, raffle, discount codes) are in the "Switchback prizes" plan doc.
+
+## Sponsors and Sponsor access (prizes phase 2)
+
+- **Competition page → Sponsors and Sponsor access** (`#/k/{id}/sponsors`, moderators): add sponsors with a name,
+  website, logo (shrunk to 320 px), staff notes, and **Sponsor access** emails (one per line). Logos show as a "Thanks
+  to our sponsors" strip on the competition page and each event page, and beside prize credits.
+- **Prize editor:** pick the sponsor from the list (or "Other" with a typed name). Tick "Someone needs to make or produce
+  this" to set a **made-by date** (defaults to the day before the event) and a status: to do, made, or delivered to organizer.
+  Manage → Prizes shows a **Make and deliver** board for the event.
+- **Sponsor access:** someone signed in with one of those emails gets a **Sponsor** button and **My sponsor work**
+  (`#/sponsor`). It shows the prizes they owe across the competition's events, with Mark made and Mark delivered buttons, and
+  their numbers: prizes provided, total value, and class entries reached. They can change only the make-and-deliver
+  status of their own prizes, and never see registrations or scores.
+- **Reminders:** a daily job (cron `0 14 * * *`, about 8 am Central) emails each sponsor 14, 7 and 1 days before a
+  made-by date for anything not yet made. The day before, the event's moderators get a list of everything still
+  outstanding. Each reminder is sent once.
+
+Stored in `competitions/{id}/sponsors` (public) and `sponsorAccess/{email}__{compId}` (that person and staff).
+**Publish the updated firestore.rules.** Both are included in backups.

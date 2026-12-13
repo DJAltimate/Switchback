@@ -1,5 +1,6 @@
 import {regState, eventStart} from './lib/regwindow.js';
 import {ask} from './lib/ask.js';
+import {watchSponsors, onSponsors, sponsorStrip} from './sponsors.js';
 import {RULESETS} from './lib/rulesets.js';
 import {seasonStandings, DEFAULT_POINTS} from './lib/season.js';
 // Competitions (series of events), moderators, organizer applications and the admin page.
@@ -138,11 +139,12 @@ export function compPage(app, unsubs, compId) {
     ${c.about ? `<p>${esc(c.about)}</p>` : ''}${c.website ? `<p><a href="${esc(/^https?:/.test(c.website) ? c.website : 'https://' + c.website)}" target="_blank" rel="noopener">${esc(c.website)}</a></p>` : ''}
     <h2>Events</h2>${staff ? '<button class="btn pri" data-o="newevent">+ New event</button>' : ''}
     ${evs.map(e => `<a class="card ev" href="#/c/${e.id}/info"><div class="band"></div><div class="in"><h3>${esc(e.name)} ${e.published ? '' : '<span class="pill w">draft</span>'}${regState(e).open ? '<span class="pill">registration open</span>' : ''}</h3><div class="sub">${esc(G.dateStr(e) || 'Dates coming soon')}</div></div></a>`).join('') || '<div class="empty">No events yet.</div>'}
+    ${sponsorStrip(compId)}${staff ? `<p><a class="btn" href="#/k/${esc(compId)}/sponsors">Sponsors and Sponsor access</a></p>` : ''}
     <h2>Season standings</h2><div id="season"></div>
     ${staff ? compSettings(c) : ''}`;
     loadSeason(c, evs);
   };
-  draw(); unsubs.push(onComps(draw)); unsubs.push(G.onContests(draw));
+  draw(); unsubs.push(onComps(draw)); unsubs.push(G.onContests(draw)); unsubs.push(watchSponsors(compId)); unsubs.push(onSponsors(id => { if (id === compId) draw(); }));
 }
 function compSettings(c) {
   const u = G.user();
