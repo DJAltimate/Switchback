@@ -88,7 +88,7 @@ export async function onPushPost({request, env}) {
     if (!r.ok) return;
     const subs = Object.values(fromFirestore(await r.json()).subs || {}).filter(s => s?.endpoint && s.keys?.p256dh && s.keys?.auth && /^https:\/\//.test(s.endpoint));
     for (const m of list) for (const s of subs.slice(0, 5)) {
-      try { const st = await sendOne(env, s, {title: String(m.title || '').slice(0, 80), body: String(m.body || '').slice(0, 200), tag: String(m.tag || '').slice(0, 64), url}); if (st >= 200 && st < 300) sent++; else failed++; }
+      try { const st = await sendOne(env, s, {title: String(m.title || '').slice(0, 80), body: String(m.body || '').slice(0, 200), tag: String(m.tag || '').slice(0, 64), url: m.tab === 'vote' ? `${site}/#/c/${cid}/vote` : url}); if (st >= 200 && st < 300) sent++; else failed++; }
       catch (e) { failed++; }
     }
   }));

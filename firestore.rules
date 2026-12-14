@@ -154,7 +154,8 @@ service cloud.firestore {
       }
       match /cars/{car} {
         allow read, delete: if signedIn() && request.auth.uid == uid;
-        allow create, update: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['name', 'model', 'notes', 'photo', 'ts'])
+        allow create, update: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['name', 'model', 'notes', 'photo', 'ts', 'scale'])
+          && request.resource.data.get('scale', '') is string && request.resource.data.get('scale', '').size() <= 8
           && request.resource.data.name is string && request.resource.data.name.size() <= 40 && request.resource.data.get('photo', '') is string && request.resource.data.get('photo', '').size() <= 300000;
       }
     }
@@ -238,6 +239,33 @@ service cloud.firestore {
         allow write: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['name', 'line1', 'line2', 'city', 'state', 'zip', 'at'])
           && request.resource.data.get('line1', '').size() <= 120;
         allow delete: if isStaff(cid) || (signedIn() && request.auth.uid == uid);
+      }
+      // Show and Shine: each contestant's one truck (public). A registered driver manages their own, except while voting is open.
+      match /ssEntries/{uid} {
+        allow read: if true;
+        allow create, update: if (isStaff(cid) || (signedIn() && request.auth.uid == uid && exists(/databases/$(database)/documents/contests/$(cid)/entries/$(uid))
+              && get(/databases/$(database)/documents/contests/$(cid)).data.get('vote', {}).get('state', 'closed') != 'open'))
+          && request.resource.data.keys().hasOnly(['uid', 'display', 'carNumber', 'carId', 'carName', 'scale', 'photo', 'at'])
+          && request.resource.data.uid == uid && request.resource.data.scale is string && request.resource.data.scale.size() <= 8
+          && request.resource.data.carName is string && request.resource.data.carName.size() <= 40
+          && request.resource.data.get('photo', '') is string && request.resource.data.get('photo', '').size() <= 400000;
+        allow delete: if isStaff(cid) || (signedIn() && request.auth.uid == uid
+              && get(/databases/$(database)/documents/contests/$(cid)).data.get('vote', {}).get('state', 'closed') != 'open');
+      }
+      // Best in Show ballots: anyone may add one while voting is open (no sign-in); only organizers read them.
+      match /ballots/{bid} {
+        allow read, delete: if isStaff(cid);
+        allow create: if get(/databases/$(database)/documents/contests/$(cid)).data.get('vote', {}).get('state', 'closed') == 'open'
+          && request.resource.data.keys().hasOnly(['round', 'device', 'voter', 'withUids', 'votes', 'at'])
+          && request.resource.data.round == get(/databases/$(database)/documents/contests/$(cid)).data.get('vote', {}).get('round', 1)
+          && request.resource.data.votes is map && request.resource.data.votes.size() <= 6
+          && request.resource.data.withUids is list && request.resource.data.withUids.size() <= 30
+          && request.resource.data.device is string && request.resource.data.device.size() <= 40;
+      }
+      // Discount codes for everyone who entered: drivers see them once they're checked in.
+      match /perks/{id} {
+        allow read: if isStaff(cid) || (signedIn() && get(/databases/$(database)/documents/contests/$(cid)/entries/$(request.auth.uid)).data.get('present', false) == true);
+        allow write: if isStaff(cid);
       }
       match /prizes/{pid} {
         allow read: if true;

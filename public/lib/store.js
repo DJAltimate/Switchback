@@ -1,5 +1,8 @@
 import {firebaseConfig} from '../config.js';
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
+// Like Firestore's merge: nested maps merge key by key; arrays and other values replace.
+const isMap = v => v && typeof v === 'object' && !Array.isArray(v);
+function deepMerge(a, b) { const o = {...a}; for (const [k, v] of Object.entries(b)) o[k] = isMap(v) && isMap(a[k]) ? deepMerge(a[k], v) : v; return o; }
 export const DEMO = !firebaseConfig.apiKey;
 let impl;
 export async function init() { impl = DEMO ? demo() : await firebase(); return impl; }
@@ -111,10 +114,10 @@ function demo() {
     async get(p) { return data[p] ? {id: p.split('/').pop(), ...data[p]} : null; },
     async fresh(p) { return data[p] ? {id: p.split('/').pop(), ...data[p]} : null; },
     async guarded(paths, fn) { const r = fn(paths.map(p => data[p] ? {id: p.split('/').pop(), ...data[p]} : null)); if (typeof r === 'string' || !r) return r || 'refused'; data[paths[0]] = {...(data[paths[0]] || {}), ...r}; save(); return true; },
-    async set(p, d, merge = true) { data[p] = merge ? {...(data[p] || {}), ...d} : d; save(); },
+    async set(p, d, merge = true) { data[p] = merge ? deepMerge(data[p] || {}, d) : d; save(); },
     async del(p) { delete data[p]; save(); },
     async delNow(p) { delete data[p]; save(); },
-    async setQuiet(p, d, merge = true) { data[p] = merge ? {...(data[p] || {}), ...d} : d; save(); },
+    async setQuiet(p, d, merge = true) { data[p] = merge ? deepMerge(data[p] || {}, d) : d; save(); },
     async add(p, d) { const id = 'd' + Math.random().toString(36).slice(2, 9); data[p + '/' + id] = d; save(); return id; },
     seedOnce(fn) { if (data.__seeded) return; data.__seeded = true; fn(api); }
   };

@@ -11,12 +11,14 @@ import {planSchedule, cycleTimes, orderChanged, sameFamily} from './lib/schedule
 import {eventStats} from './lib/stats.js';
 import {classUsage, splitRequest, placeInLine} from './lib/waitlist.js';
 import {qrSVG} from './lib/qr.js';
-import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile} from './profile.js';
+import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile, shrinkPhoto} from './profile.js';
 import {SLOTS, slotOf, mapsToNotes, parseWav, fromB64} from './lib/sounds.js';
 import {ask} from './lib/ask.js';
 import {TZS, DEFAULT_TZ, tzOf, eventDays, eventStart, regState, regFields, regLine, fmtWhen, fmtDays, closeShown} from './lib/regwindow.js';
 import {initSponsors, sponsorsPage, sponsorWork, watchSponsors, onSponsors, sponsorStrip, watchMine, onMine, mySponsorLinks} from './sponsors.js';
-import {initPrizes, prizesTab, prizeInfoHTML, prizeLine, applyPlan} from './prizes.js';
+import {initPrizes, prizesTab, prizeInfoHTML, prizeLine, applyPlan, setBisWinners, addPrize} from './prizes.js';
+import {initSS, ssRegInit, ssRegHTML, ssCheck, ssSnapshot, ssSaveFromForm, ssCheckinBit, ssSetupCard, voteTvHTML, votePage, bisWinnersHTML} from './showshine.js';
+import {initRaffle, perksDriverHTML} from './raffle.js';
 import {initSounds, soundsPage, watchSets, onSets, visibleSets, setById} from './sounds.js';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -41,6 +43,9 @@ async function main() {
   initSounds({db: () => db, user: () => user, esc, toast, sk: n => skLines(n), theme: t => applyTheme(t), preview: previewSlot, stop: stopPreview, unlock: unlockAudio,
     isMod: id => isModOf(id), isStaffOf: c => isStaffOf(c), compName: id => compById(id)?.name || '', contests: () => CONTESTS || []});
   initPrizes({db: () => db, esc, toast, ST: () => ST, dn, user: () => user, $tb: () => $('#tabbody'), audit: (...x) => audit(...x), redraw: () => draw(ST.tab), addUnsub: f => unsubs.push(f), demo: () => DEMO, idToken: () => db.idToken(), comp: id => compById(id), contests: () => CONTESTS || []});
+  initSS({db: () => db, esc, toast, ST: () => ST, $tb: () => $('#tabbody'), user: () => user, qrSVG, shrink: f => shrinkPhoto(f), setBisWinners,
+    onVoteOpen: () => sendPush([...new Set((ST.entries || []).filter(e => !e.withdrawn).map(e => e.id))].map(uid => ({uid, title: 'Best in Show voting is open', body: `Vote for your favorite truck in each scale at ${ST.c?.name || 'the event'}.`, tag: 'vote-' + ST.cid, tab: 'vote'})))});
+  initRaffle({db: () => db, esc, toast, ST: () => ST, redraw: () => draw(ST.tab), addUnsub: f => unsubs.push(f), addPrize});
   initSponsors({db: () => db, esc, toast, dn, user: () => user, sk: n => skLines(n), comp: id => compById(id), isStaffComp: id => !!user?.admin || isModOf(id), onComps, contests: () => CONTESTS || [], onContests});
   onMine(() => who());
   onSets(() => { const el = $('#ssel'); if (el && D) el.innerHTML = soundSetOptions(); });
@@ -80,11 +85,11 @@ function route() {
   // stuck on the old tab now and then (most often in Safari).
   if (p[0] === 'c' && p[1] && ST.cid === p[1] && ST.c) {
     clearInterval(tmr); clearTimeout(wt); clearInterval(tvt); tvt = null;
-    document.body.classList.remove('tv'); ST.editing = false; ST.drawn = null; ST.tab = p[2] || 'info';
+    document.body.classList.remove('tv'); ST.editing = false; ST.drawn = null; ST.tab = p[2] || 'info'; ST.station = p[3] === 'station';
     return draw(ST.tab);
   }
   clearSubs(); document.body.classList.remove('tv');
-  if (p[0] === 'c' && p[1]) { if (ST_last !== p[1]) { applyTheme(cachedTheme(p[1])); document.documentElement.style.removeProperty('--acc'); } ST_last = p[1]; return contestPage(p[1], p[2] || 'info'); }
+  if (p[0] === 'c' && p[1]) { if (ST_last !== p[1]) { applyTheme(cachedTheme(p[1])); document.documentElement.style.removeProperty('--acc'); } ST_last = p[1]; { const r = contestPage(p[1], p[2] || 'info'); ST.station = p[3] === 'station'; return r; } }
   ST_last = null; applyTheme(''); { const bk = $('#brk'); if (bk) bk.hidden = true; } document.documentElement.style.removeProperty('--acc');
   if (p[0] === 'signin') return signInPage();
   if (p[0] === 'bugs') return bugsPage(app, unsubs);
@@ -152,6 +157,7 @@ function staffSubs() {
   unsubs.push(db.watch(`contests/${cid}/audit`, x => { ST.audit = x.sort((p, q) => q.at - p.at); if (ST.tab === 'scores' && !ST.editingLock) draw(ST.tab); }));
   unsubs.push(() => { ST.spUn?.(); ST.spUn = null; ST.spComp = undefined; }, onSponsors(() => { if (['info', 'results', 'prizes'].includes(ST.tab)) { ST.drawn = null; draw(ST.tab); } }));
   unsubs.push(db.watch(`contests/${cid}/prizes`, x => { ST.prizes = x; if (['prizes', 'info', 'results'].includes(ST.tab)) { if (ST.tab === 'prizes') ST.drawn = null; draw(ST.tab); } }));
+  unsubs.push(db.watch(`contests/${cid}/ballots`, x => { ST.ballots = x; ssRefresh(); }));
   unsubs.push(db.watch(`contests/${cid}/disputes`, x => { ST.disputes = x.sort((p, q) => q.at - p.at); if (ST.tab === 'scores') draw(ST.tab); }));
   unsubs.push(db.watch('forms', f => { ST.forms = f.sort((a, b) => a.name.localeCompare(b.name)); }));
   unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; ST.entries = e; ST.loaded.entries = true; publishClassUse(); draw(ST.tab); }));
@@ -166,7 +172,8 @@ function judgeWatch(cid) {
 }
 function contestPage(cid, tab) {
   clearSubs(); ST = {cid, tab, runs: [], entries: [], scores: [], live: null, c: null, loaded: {}};
-  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } followPack(c.compId || '', c.soundSet || ''); if ((c.compId || '') !== ST.spComp) { ST.spUn?.(); ST.spComp = c.compId || ''; ST.spUn = watchSponsors(ST.spComp); } staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
+  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } followPack(c.compId || '', c.soundSet || ''); if ((c.compId || '') !== ST.spComp) { ST.spUn?.(); ST.spComp = c.compId || ''; ST.spUn = watchSponsors(ST.spComp); } staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); if (ST.tab === 'setup') { const el = $('#sscard'); if (el) el.outerHTML = ssSetupCard(); } }));
+  unsubs.push(db.watch(`contests/${cid}/ssEntries`, x => { ST.ssEntries = x; ssRefresh(); }));
   unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/classes`, u => { ST.classUse = u?.use || null; if (ST.tab === 'register') document.querySelectorAll('.spots[data-k]').forEach(el => { const k = (ST.c.classes || []).find(x => x.id === el.dataset.k); if (k) el.innerHTML = spotsPill(k); }); }));
@@ -208,7 +215,7 @@ function draw(tab) {
   if (ST.shell !== shell || !$('#tabbody')) { app.innerHTML = shell + '<div id="tabbody"></div>'; ST.shell = shell; }
   ST.drawn = tab;
   if ((NEEDS[tab] || []).some(k => k === 'entries' ? STAFF() && !ST.loaded.entries : !ST.loaded[k])) { $('#tabbody').innerHTML = skLines(4); ST.drawn = null; return; }
-  ({ck: ckTab, check: checkTab, practice: practiceTab, info, register, live, schedule: scheduleTab, results, media, tv, judge, dash, checkin, run: runControl, scores: scoresTab, prizes: prizesTab, setup}[tab] || info)();
+  ({ck: ckTab, check: checkTab, practice: practiceTab, info, register, live, schedule: scheduleTab, results, media, tv, judge, dash, checkin, run: runControl, scores: scoresTab, prizes: prizesTab, setup, vote: () => votePage(/\/vote\/station$/.test(location.hash))}[tab] || info)();
 }
 // ---------- loading skeletons ----------
 const skLines = (n = 3) => Array.from({length: n}, (_, i) => `<div class="sk sk-card"><i class="sk-l w${60 + (i * 13) % 35}"></i><i class="sk-l s w${30 + (i * 17) % 40}"></i></div>`).join('');
@@ -244,13 +251,19 @@ function regBlock(c) {
   if (r.open) return `<div class="row" style="align-items:center"><a class="btn pri" href="#/c/${ST.cid}/register">${ST.mine && !ST.mine.withdrawn ? 'My registration' : 'Register'}</a><span class="sub">${esc(regLine(r))}</span></div>`;
   return `<div class="row" style="align-items:center"><span class="pill w">${esc(regLine(r))}</span>${ST.mine && !ST.mine.withdrawn ? `<a class="btn sm" href="#/c/${ST.cid}/register">My registration</a>` : ''}</div>`;
 }
+// Discount codes are readable once this driver is checked in.
+function perksWatch() {
+  if (!ST.mine?.present || ST.perkW || STAFF()) return; ST.perkW = true;
+  unsubs.push(db.watch(`contests/${ST.cid}/perks`, l => { ST.perks = l || []; if (ST.tab === 'info') { ST.drawn = null; draw('info'); } }));
+}
+const voteBanner = c => c.showShine?.on && c.vote?.state === 'open' ? `<div class="card good"><b>Best in Show voting is open!</b> <a class="btn pri" href="#/c/${esc(ST.cid)}/vote">Vote now</a></div>` : '';
 function info() {
-  const c = ST.c;
-  $('#tabbody').innerHTML = `${ST.mine && !ST.mine.present && user ? `<details class="card ckcode"><summary><b>My check-in code</b> <span class="sub">show it at the check-in table</span></summary>${ckCodeHTML(user.uid)}</details>` : ''}${myCard()}${c.theme === 'rumble' ? '<div class="mrrlogo"><img src="mrr/logo-full.jpg" alt="Mini Rock Rumble"></div>' : ''}${c.scoringSummary ? `<details class="card"><summary><b>How scoring works</b>${c.ruleset?.name ? ` <span class="sub">\u00b7 ${esc(c.ruleset.name)}${c.ruleset.version ? ' ' + esc(c.ruleset.version) : ''}</span>` : ''}</summary><div class="rules">${esc(c.scoringSummary)}</div>${c.ruleset?.source ? `<p class="sub"><a href="${esc(c.ruleset.source)}" target="_blank" rel="noopener">Official rules</a></p>` : ''}</details>` : ''}<div class="card"><div>${dateStr(c)}</div><div class="sub">${esc(c.location)}</div><p class="rules">${esc(c.about)}</p>
+  const c = ST.c; perksWatch();
+  $('#tabbody').innerHTML = `${ST.mine && !ST.mine.present && user ? `<details class="card ckcode"><summary><b>My check-in code</b> <span class="sub">show it at the check-in table</span></summary>${ckCodeHTML(user.uid)}</details>` : ''}${voteBanner(c)}${myCard()}${ST.mine?.present ? perksDriverHTML(ST.perks) : ''}${c.theme === 'rumble' ? '<div class="mrrlogo"><img src="mrr/logo-full.jpg" alt="Mini Rock Rumble"></div>' : ''}${c.scoringSummary ? `<details class="card"><summary><b>How scoring works</b>${c.ruleset?.name ? ` <span class="sub">\u00b7 ${esc(c.ruleset.name)}${c.ruleset.version ? ' ' + esc(c.ruleset.version) : ''}</span>` : ''}</summary><div class="rules">${esc(c.scoringSummary)}</div>${c.ruleset?.source ? `<p class="sub"><a href="${esc(c.ruleset.source)}" target="_blank" rel="noopener">Official rules</a></p>` : ''}</details>` : ''}<div class="card"><div>${dateStr(c)}</div><div class="sub">${esc(c.location)}</div><p class="rules">${esc(c.about)}</p>
    ${regBlock(c)}</div>
    ${(c.courses || []).some(co => co.map) ? `<h2>Courses</h2>${(c.courses || []).filter(co => co.map).map(co => `<details class="card"><summary><b>${esc(co.name)}</b> <span class="sub">${esc(gateCountText(co.map))}</span></summary>${courseMapSVG(co.map)}${co.crawlagon ? `<p><a href="${esc(co.crawlagon)}" target="_blank" rel="noopener">Open in the Crawlagon builder (3D)</a></p>` : ''}</details>`).join('')}` : ''}
    ${c.generalRules ? `<h2>General rules</h2><div class="card rules">${esc(c.generalRules)}</div>` : ''}
-   ${prizeInfoHTML()}${c.compId ? sponsorStrip(c.compId) : ''}
+   ${prizeInfoHTML()}${bisWinnersHTML()}${c.compId ? sponsorStrip(c.compId) : ''}
    <h2>Classes</h2>${(c.classes || []).map(k => `<details class="card"><summary>${esc(k.name)} <span class="sub">· $${k.feeAdult} (18+) / $${k.feeYoung} (17 &amp; under)</span></summary><div class="rules">${esc(k.rules || 'No class rules posted.')}</div></details>`).join('') || '<p class="muted">Classes coming soon.</p>'}`;
 }
 
@@ -268,7 +281,9 @@ function register() {
     Object.assign(reg, {init: true, cid: ST.cid, cars: {}, first: ST.profile?.first || (user.name || '').split(' ')[0] || '', last: ST.profile?.last || (user.name || '').split(' ').slice(1).join(' '), heard: '', prev: '', setup: '', judge: '', adult: '', young: 0, counts: {}, ack: false, age13: false, freeAsk: false, answers: {}}, mine ? mine.form || {} : {});
     // Older entries kept these two answers as their own fields.
     reg.answers = {...(reg.heard ? {heard: reg.heard} : {}), ...(reg.prev ? {prev: reg.prev} : {}), ...(reg.answers || {})};
+    ssRegInit(ST.cid, (ST.ssEntries || []).find(x => x.id === user.uid), true);
   }
+  ssRegInit(ST.cid, (ST.ssEntries || []).find(x => x.id === user.uid));
   const F = formOf(c);
   const maxD = 1 + (F.askYoung ? Number(reg.young || 0) : 0);
   const untilTxt = rs.until ? ` until ${esc(fmtWhen(closeShown(rs.until, rs.tz), rs.tz))}` : ' while registration is open';
@@ -292,6 +307,7 @@ function register() {
     <select data-cls="${k.id}">${Array.from({length: maxD + 1}, (_, n) => `<option ${Number(reg.counts[k.id] || 0) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
     ${Number(reg.counts[k.id] || 0) > 0 && ST.cars?.length ? `<div class="row carpick"><span class="sub">Car</span><select data-car="${k.id}"><option value="">Not picked yet</option>${ST.cars.map(x => `<option value="${x.id}" ${reg.cars?.[k.id] === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
     ${Number(reg.counts[k.id] || 0) > 0 && k.rules ? `<details><summary>Rules for ${esc(k.name)}</summary><div class="rules">${esc(k.rules)}</div></details>` : ''}`).join('')}
+  ${ssRegHTML(ST.cars)}
   <label class="f"><input type="checkbox" name="ack" ${reg.ack ? 'checked' : ''}> I have read the rules for the classes I chose.</label>
   <p><button class="btn pri big" type="submit">${mine && !wd ? 'Update registration' : 'Submit registration'}</button></p>
   ${mine && !wd ? (mine.present ? '<p class="sub">You\u2019re checked in. To withdraw now, see the check-in table.</p>' : '<p><button type="button" class="btn warn" data-a="withdraw">Withdraw from this event</button></p>') : ''}<div id="rmsg">${ST.regMsg && ST.regMsg.cid === ST.cid ? ST.regMsg.html : ''}</div></form>`;
@@ -333,6 +349,8 @@ async function submitReg(form) {
   (c.classes || []).forEach(k => { const n = Number(r.counts[k.id] || 0); if (n) { counts[k.id] = n; total += n; } });
   if (!total) return bad('Choose at least one class.');
   if (!r.ack) return bad('Please confirm you read the rules.');
+  { const ssErr = ssCheck(); if (ssErr) return bad(ssErr); }
+  const ssSnap = ssSnapshot();
   const answers = cleanAnswers(F, r.answers);
   // After registration closes, an entry keeps its classes, drivers and fee group exactly; only details change.
   const locked = !regState(c, now()).open && ST.mine && !ST.mine.withdrawn;
@@ -341,12 +359,13 @@ async function submitReg(form) {
     setup: F.setup ? String(r.setup).startsWith('Yes') : false, judge: F.judge ? r.judge : 'no', adult: locked ? !!ST.mine.adult : r.adult.startsWith('Yes'), young: locked ? Number(ST.mine.young || 0) : F.askYoung ? Number(r.young) : 0, counts: split.fit, wait: split.wait, ack: true,
     freeAsk: !!(F.freeAsk && r.freeAsk), answers,
     carNumber: String(ST.profile?.carNumber || ''), cars: Object.fromEntries(Object.entries(r.cars || {}).filter(([k, v]) => v && counts[k]).map(([k, v]) => [k, {id: v, name: (ST.cars || []).find(x => x.id === v)?.name || ''}])),
-    ts: Date.now(), present: ST.mine ? !!ST.mine.present : false, free: ST.mine ? ST.mine.free || 0 : 0,
+    ts: Date.now(), present: ST.mine ? !!ST.mine.present : false, free: ST.mine ? ST.mine.free || 0 : 0, ...(ST.mine?.perkMailed ? {perkMailed: ST.mine.perkMailed} : {}),
     form: {cars: r.cars || {}, first: r.first, last: r.last, setup: r.setup, judge: r.judge, adult: r.adult, young: r.young, counts, ack: true, age13: true, freeAsk: !!r.freeAsk, answers}};
   if (entry.wait === undefined) delete entry.wait;
   msg.innerHTML = '<p class="muted">Saving…</p>';
   try {
     await db.set(`contests/${ST.cid}/entries/${user.uid}`, entry, false);
+    await ssSaveFromForm(user.uid, entry, ssSnap).catch(e => toast('Show and Shine entry not saved: ' + e.message));
     if (!ST.profile?.first || ST.profile.first !== r.first.trim() || ST.profile.last !== r.last.trim()) { saveProfile(user.uid, {first: r.first.trim(), last: r.last.trim()}).catch(() => {}); ST.profile = {...(ST.profile || {}), first: r.first.trim(), last: r.last.trim()}; }
     let emailed = false;
     if (!DEMO) { try { const res = await fetch('/api/confirm', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({contestId: ST.cid, idToken: await db.idToken()})}); emailed = res.ok; } catch (e) {} }
@@ -415,7 +434,7 @@ function ckList() {
   $('#cklist').innerHTML = (words.length || f !== 'all' ? `<div class="sub">${es.length} match${es.length === 1 ? '' : 'es'}</div>` : '') + (es.map(e => { const ss = slotsFor(e), bal = ss.filter(s => !s.free && !s.run.paid).reduce((a, s) => a + s.fee, 0), open = ST.open?.[e.id];
     return `<div class="card ${e.present ? 'here' : ''}"><div class="row" data-a="tog" data-id="${e.id}" style="cursor:pointer"><div class="grow"><b>${esc(e.name)}</b><div class="sub">${e.withdrawn ? '<span class="pill w">withdrew</span> ' : ''}${ss.length} entr${ss.length === 1 ? 'y' : 'ies'}${e.free ? ' · ' + e.free + ' free' : ''}${e.present ? ' · here' : ''}</div></div><b style="color:var(--${bal ? 'warn' : 'ok'})">${bal ? 'Owes $' + bal : 'Paid'}</b></div>
     ${open ? `<div class="row" style="margin:10px 0"><button class="btn ${e.present ? 'ok' : 'herebtn'}" data-a="here" data-id="${e.id}">${e.present ? '✓ Present' : 'Mark present'}</button>
-     <span class="step" style="margin-left:auto">Free <button data-a="fm" data-id="${e.id}">−</button><b>${e.free || 0}</b><button data-a="fp" data-id="${e.id}">+</button></span></div>
+     ${ssCheckinBit(e)}<span class="step" style="margin-left:auto">Free <button data-a="fm" data-id="${e.id}">−</button><b>${e.free || 0}</b><button data-a="fp" data-id="${e.id}">+</button></span></div>
      <div>${e.freeAsk ? `<span class="pill">${esc(formOf(c).freeAskLabel || 'free entry question')}</span>` : ''}${e.setup ? '<span class="pill">setup help</span>' : ''}${e.judge !== 'no' ? '<span class="pill">judge</span>' : ''}${e.young ? `<span class="pill">${e.young} young driver${e.young > 1 ? 's' : ''}</span>` : ''}</div>
      ${ss.map(s => `<div class="ent"><div><b>${esc(s.k.name)}</b><div class="sub">${s.i === 0 && e.adult ? esc(e.name) : 'Driver ' + (s.i + 1)} ${s.free ? '<span class="fee free">FREE</span>' : `<button class="fee" data-a="rate" data-id="${e.id}" data-s="${s.id}">${s.young ? '17 &amp; under · $' + s.k.feeYoung : '18+ · $' + s.k.feeAdult}</button>`}</div></div>
        <div class="cks">${ck(e.id, s.id, 'paid', 'Paid', s.free || s.run.paid, s.free)}${ck(e.id, s.id, 'tech', 'Tech', s.run.tech)}</div></div>`).join('')}
@@ -427,6 +446,7 @@ const entryById = id => ST.entries.find(e => e.id === id);
 const slotById = (e, sid) => slotsFor(e).find(s => s.id === sid);
 async function setPresent(e) {
   const on = !e.present; presentTick(); await db.set(`contests/${ST.cid}/entries/${e.id}`, {present: on});
+  if (on && !e.perkMailed && !DEMO) db.idToken().then(t => fetch('/api/perk-email', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, uid: e.id, idToken: t})})).catch(() => {});
   const ee = {...e, present: on};
   for (const s of slotsFor(ee)) { const base = s.run.uid ? s.run : baseRun(ee, s); await db.set(`contests/${ST.cid}/runs/${s.id}`, {...(s.run.uid ? {} : base), present: on, ...joinLine(s, base, {...base, present: on})}); }
 }
@@ -1085,6 +1105,10 @@ function boardHTML(limit = 99) {
   return out || '<div class="empty">No classes yet.</div>';
 }
 function tv() {
+  if (ST.c?.vote?.state === 'open' && ST.c.vote.qr && ST.c.showShine?.on) {
+    const html = voteTvHTML(), tb = $('#tabbody'); if (tb && tb.dataset.vh !== html) { tb.innerHTML = html; tb.dataset.vh = html; } return;
+  }
+  { const tb = $('#tabbody'); if (tb?.dataset.vh) { tb.innerHTML = ''; delete tb.dataset.vh; } }
   const c = ST.c, {q} = queueNow(), cls = id => (c.classes.find(k => k.id === id) || {}).name || '', cl = c.classes || [];
   const PAGE = 8, pages = Math.max(1, Math.ceil(cl.length / PAGE)), pg = tvi % pages, shown = cl.slice(pg * PAGE, pg * PAGE + PAGE);
   const rowsN = shown.length <= 4 ? 8 : (shown.length <= 6 ? 7 : 6);
@@ -1174,7 +1198,9 @@ async function shareLink(kind, id) {
 // ---------- duplicate an event ----------
 // Copies the saved setup of this event to a new one. Not copied: entries, runs, scores, check-ins and other event-day
 // data (they live in sub-collections), the announcement record, and publishing (asked in the dialog).
-const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'regOpenAt', 'regCloseAt', 'start', 'end', 'dates', 'about', 'name', 'prizeFinal', 'prizeSkip'];
+const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'regOpenAt', 'regCloseAt', 'start', 'end', 'dates', 'about', 'name', 'prizeFinal', 'prizeSkip', 'prizeNotified', 'vote'];
+// Fields other screens change live (prizes, voting). Saving Setup keeps their current values instead of the copy it opened with.
+const LIVE_KEYS = ['prizeFinal', 'prizeSkip', 'prizeNotified', 'vote', 'showShine', 'raffle', 'regAnnounced'];
 const dayDiff = (a, b) => Math.round((Date.UTC(...b.split('-').map((x, i) => i === 1 ? x - 1 : +x)) - Date.UTC(...a.split('-').map((x, i) => i === 1 ? x - 1 : +x))) / 864e5);
 const addDays = (d, n) => { const [y, m, dd] = d.split('-').map(Number); return new Date(Date.UTC(y, m - 1, dd + n)).toISOString().slice(0, 10); };
 function dupDialog() {
@@ -1226,6 +1252,13 @@ async function dupCreate() {
   for (const p of ST.prizes || []) { const {id: _p, winner: _w, handoff: _h, handoffAt: _ha, tracking: _t, stockTaken: _st, ...plan} = p; await db.set(`contests/${id}/prizes/${_p}`, {...plan, ...(plan.make?.needed ? {make: {...plan.make, status: 'todo', reminded: {}}} : {}), ts: Date.now()}, false).catch(() => {}); if (ST.costs?.[_p]) await db.set(`contests/${id}/prizeCosts/${_p}`, {cost: ST.costs[_p]}, false).catch(() => {}); }
   $('#dupm')?.remove(); toast(`Created "${name}". Check the setup, then publish when it’s ready.`); location.hash = `#/c/${id}/setup`;
 }
+// Show and Shine data changed: refresh whatever screen shows it.
+function ssRefresh() {
+  const t = ST.tab;
+  if (t === 'setup') { const el = $('#sscard'); if (el) el.outerHTML = ssSetupCard(); return; }
+  if (t === 'vote') { if (!document.activeElement?.matches?.('#ss_kid')) draw(t); return; }
+  if (['prizes', 'info', 'checkin'].includes(t)) { ST.drawn = null; draw(t); }
+}
 function setup() {
   if (!D || ST.cid !== D._cid) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.regForm = JSON.parse(JSON.stringify(formOf(D))); D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; D.pointOut = D.pointOut ?? 0; migrateDates(D); db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
   const t = (path, label, type = 'text') => `<label class="f">${label}</label><input type="${type}" data-p="${path}" value="${esc(get(D, path))}">`;
@@ -1249,6 +1282,7 @@ function setup() {
   <div class="card"><h3>Sounds</h3><p class="sub">${compById(D.compId) ? `By default this event uses the ${esc(compById(D.compId).name)} sound pack for the countdown, timer and call sounds. Pick a saved set to give just this event different sounds.` : 'Pick a saved set of sounds for this event, or keep the built-in sounds.'}</p>
   <label class="f">Sounds for this event</label><select id="ssel" data-p="soundSet">${soundSetOptions()}</select><p class="sub">Changes apply right away on every device.</p>
   ${compById(D.compId) ? `<a class="btn sm" href="#/k/${D.compId}/sounds">Edit sound pack and sets</a>` : ''}</div>
+  ${ssSetupCard()}
   <div class="card"><h3>Courses</h3>${(D.courses || []).map((co, i) => `<div class="row"><input type="text" class="grow" data-p="courses.${i}.name" value="${esc(co.name)}"><button class="rm" data-a="delcourse" data-i="${i}">remove</button></div>
     <div class="row cgrow"><input type="url" class="grow" id="cg_${i}" placeholder="Crawlagon share link (optional)" value="${esc(co.crawlagon || '')}"><button class="btn sm" data-a="cgimport" data-i="${i}">${co.map ? 'Re-import' : 'Import'}</button></div>
     ${co.map ? `<details><summary class="sub">Course map from Crawlagon: ${esc(gateCountText(co.map))}</summary>${courseMapSVG(co.map)}<button class="btn sm" data-a="cgclear" data-i="${i}">Remove map</button></details>` : ''}`).join('')}<button class="btn sm" data-a="addcourse">+ Add course</button></div>
@@ -2037,7 +2071,7 @@ document.addEventListener('click', async e => {
     if (typed === null) return;
     const cid = ST.cid, comp = ST.c.compId, paths = [];
     toast('Deleting…', null, 30000);
-    for (const col of ['entries', 'runs', 'scores', 'cards', 'seats', 'breaks', 'sigs', 'judges', 'live', 'private', 'disputes', 'prizes', 'prizeCodes', 'prizeCosts', 'shipping']) {
+    for (const col of ['entries', 'runs', 'scores', 'cards', 'seats', 'breaks', 'sigs', 'judges', 'live', 'private', 'disputes', 'prizes', 'prizeCodes', 'prizeCosts', 'shipping', 'ssEntries', 'ballots', 'perks']) {
       const docs = col === 'entries' ? ST.entries : col === 'runs' ? ST.runs : col === 'scores' ? ST.scores : col === 'cards' ? ST.cards : col === 'seats' ? ST.seats : col === 'breaks' ? ST.breaks : await db.list(`contests/${cid}/${col}`).catch(() => []);
       (docs || []).forEach(d => paths.push(`contests/${cid}/${col}/${d.id}`));
     }
@@ -2157,7 +2191,7 @@ document.addEventListener('click', async e => {
     if (!DEMO) fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid})}).catch(() => {});
     ST.regMsg = null; Object.assign(reg, {init: false}); toast('You have withdrawn from this event.'); ST.drawn = null; draw(ST.tab);
   }
-  else if (a === 'savesetup') { const {_cid, id: _i, _pin, ...rest} = D; if (rest.end && rest.start && rest.end < rest.start) rest.end = rest.start; if (rest.start && !rest.end) rest.end = rest.start; Object.assign(rest, regFields(rest), {regOpen: rest.regMode !== 'closed'}); try { await db.set('contests/' + ST.cid, rest, false); if (_pin) await db.set(`contests/${ST.cid}/private/judging`, {pin: String(_pin)}, false); $('#ssm').textContent = 'Saved.'; } catch (x) { $('#ssm').textContent = 'Could not save: ' + x.message; } }
+  else if (a === 'savesetup') { const {_cid, id: _i, _pin, ...rest} = D; if (rest.end && rest.start && rest.end < rest.start) rest.end = rest.start; if (rest.start && !rest.end) rest.end = rest.start; Object.assign(rest, regFields(rest), {regOpen: rest.regMode !== 'closed'}); LIVE_KEYS.forEach(k => { if (ST.c && ST.c[k] !== undefined) rest[k] = ST.c[k]; else delete rest[k]; }); try { await db.set('contests/' + ST.cid, rest, false); if (_pin) await db.set(`contests/${ST.cid}/private/judging`, {pin: String(_pin)}, false); $('#ssm').textContent = 'Saved.'; } catch (x) { $('#ssm').textContent = 'Could not save: ' + x.message; } }
 });
 
 // ---------- demo seed ----------

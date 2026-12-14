@@ -11,6 +11,8 @@ import {sponsorsOf, sponsorById, safeUrl as spUrl, MAKE, makeName} from './spons
 import {eventDays} from './lib/regwindow.js';
 import {initPlus, plusWatches, templatesCard, inventoryCard, numbersCard, stockOnHandoff} from './prizeplus.js';
 export {applyPlan} from './prizeplus.js';
+import {staffRaffleWatch, raffleCard, perksCard} from './raffle.js';
+import {scalesOf} from './showshine.js';
 let G = {};
 const $ = s => document.querySelector(s);
 const esc = s => G.esc(s);
@@ -39,7 +41,8 @@ export function prizeInfoHTML() {
     const lines = PLACES.map(pl => { const ps = forPlace(k.id, pl); return ps.length ? `<div class="pzpub"><b>${ord(pl)}</b><div>${ps.map(p => `<div class="pzitem">${item(p)}</div>`).join('')}</div></div>` : ''; }).join('');
     return lines ? `<div class="pzcls"><div class="sec">${esc(k.name)}</div>${lines}</div>` : '';
   }).join('');
-  const sp = [...specials()].map(([t, ps]) => `<div class="pzcls"><div class="sec">${esc(t)}</div><div class="pzpub"><b></b><div>${ps.map(p => `<div class="pzitem">${item(p)}</div>`).join('')}</div></div></div>`).join('');
+  const grp = (t, ps) => ps.length ? `<div class="pzcls"><div class="sec">${esc(t)}</div><div class="pzpub"><b></b><div>${ps.map(p => `<div class="pzitem">${item(p)}</div>`).join('')}</div></div></div>` : '';
+  const sp = [...specials()].map(([t, ps]) => grp(t, ps)).join('') + (c.showShine?.on ? scalesOf(c).map(s => grp('Best in Show ' + s, bisFor(s))).join('') : '') + grp('Raffle and door prizes', P().filter(p => p.award?.type === 'raffle'));
   return cls || sp ? `<div class="card"><h3>Prizes</h3>${cls}${sp}</div>` : '';
 }
 // Under a podium spot, once that class is final: the prizes this driver actually won (after any moving up).
@@ -56,14 +59,32 @@ function staffWatches() {
   const u2 = G.db().watch(`contests/${s.cid}/shipping`, l => { s.shipping = Object.fromEntries((l || []).map(x => [x.id, x])); if (s.tab === 'prizes') { s.drawn = null; G.redraw(); } });
   G.addUnsub(() => { u1(); u2(); if (ST()) ST().pzWatch = null; });
 }
+const awardName = a => a?.type === 'place' ? `${esc((C().classes || []).find(k => k.id === a.classId)?.name || '')}, ${ord(a.place)}` : a?.type === 'bis' ? `Best in Show ${esc(a.scale)}` : a?.type === 'raffle' ? 'Raffle / door prize' : esc(a?.title || 'Special award');
+const bisFor = s => P().filter(p => p.award?.type === 'bis' && p.award.scale === s).sort((a, b) => (a.order || 0) - (b.order || 0));
+export const addPrize = award => editor({award, kind: award.type === 'raffle' ? 'product' : 'trophy'});
+// Best in Show winners from the vote: each scale's prizes go to that scale's winner.
+export async function setBisWinners(winners) {
+  const ents = ST().ssEntries || [];
+  for (const p of P().filter(p => p.award?.type === 'bis')) {
+    const uid = winners?.[p.award.scale], e = ents.find(x => x.id === uid);
+    await G.db().set(`contests/${ST().cid}/prizes/${p.id}`, {winner: e ? {uid: e.id, display: e.display || '', carNumber: e.carNumber || '', source: 'vote', at: Date.now()} : null, handoff: 'pending'});
+  }
+}
+function bisSection() {
+  if (!C().showShine?.on) return '';
+  return `<h2 style="margin-top:22px">Best in Show</h2><p class="sub">Winners come from the Show and Shine vote (Setup → Show and Shine). Prizes here go to each scale's winner when you confirm the vote.</p>${scalesOf(C()).map(s => {
+    const ps = bisFor(s), w = ps.find(p => p.winner)?.winner;
+    return `<div class="card"><h3 style="margin:0">Best in Show ${esc(s)}</h3>${w ? `<div class="pzwin"><span class="pill">Winner</span> <b>${esc(G.dn(w))}</b></div>${notifyRow(ps, `data-b="${esc(s)}"`)}${ps.map(p => `<div class="pzhand"><span class="sub">${esc(p.title)}:</span> ${handoffSel(p)}</div>${shipTo(p)}`).join('')}` : ''}
+      ${ps.map(prizeChip).join('')}<button class="btn sm" data-pz="addbis" data-s="${esc(s)}">+ Prize</button></div>`; }).join('')}`;
+}
 export function prizesTab() {
-  staffWatches(); plusWatches();
+  staffWatches(); plusWatches(); staffRaffleWatch();
   const c = C(), cls = c.classes || [];
   const head = `<div class="card"><h3>Prizes</h3><p class="sub">Plan what 1st, 2nd and 3rd win in each class, plus any special awards. When a class is done, press <b>Results are final</b>: its prizes go to the top three by the rulesheet (lowest score, then fastest time). Prizes show on the event page, and on results and the TV once a class is final.</p>
   <label class="f" style="font-weight:400"><input type="checkbox" data-pzc="showval" ${c.prizeShowValue ? 'checked' : ''}> Show prize values on the public event page</label></div>`;
   const body = cls.map(k => classCard(k)).join('') || '<div class="card"><p class="muted">Add classes in Setup first.</p></div>';
   const sp = [...specials()].map(([t, ps]) => specialCard(t, ps)).join('');
-  G.$tb().innerHTML = head + makeBoard() + templatesCard() + inventoryCard() + numbersCard() + body + `<h2 style="margin-top:22px">Special awards</h2><p class="sub">Awards not tied to a class place, such as hard luck or a judge's pick. You choose the winner.</p>${sp}<button class="btn" data-pz="newspecial">+ Special award</button>`;
+  G.$tb().innerHTML = head + makeBoard() + templatesCard() + inventoryCard() + numbersCard() + raffleCard() + perksCard() + body + bisSection() + `<h2 style="margin-top:22px">Special awards</h2><p class="sub">Awards not tied to a class place, such as hard luck or a judge's pick. You choose the winner.</p>${sp}<button class="btn" data-pz="newspecial">+ Special award</button>`;
 }
 function prizeChip(p) {
   return `<div class="pzchip">${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}<div class="grow"><b>${esc(p.title)}</b> <span class="pill w">${esc(kindName(p.kind))}</span>${p.kind === 'egift' ? (ST().codes?.[p.id]?.code ? ' <span class="pill">code ready</span>' : ' <span class="pill bad">code needed</span>') : ''}
@@ -120,7 +141,7 @@ function makeBoard() {
 // ---------- editor ----------
 function editor(p) {
   const ov = document.createElement('div'); ov.className = 'modal'; ov.id = 'pzm';
-  const a = p.award || {}, where = a.type === 'place' ? `${esc((C().classes || []).find(k => k.id === a.classId)?.name || '')}, ${ord(a.place)}` : esc(a.title || 'Special award');
+  const a = p.award || {}, where = awardName(a);
   ov.innerHTML = `<div class="modalbox"><h2 style="margin-top:0">${p.id ? 'Edit prize' : 'Add a prize'}</h2><p class="sub">For ${where}</p>
     <label class="f">What it is</label><select id="pz_kind">${KINDS.map(([v, l]) => `<option value="${v}" ${(p.kind || 'trophy') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <label class="f">Title</label><input type="text" id="pz_title" placeholder="1st place trophy">
@@ -207,6 +228,7 @@ function pickDriver(title, options) {
 async function click(t) {
   const a = t.dataset.pz, db = G.db(), cid = ST().cid, k = t.dataset.k, pl = Number(t.dataset.pl);
   if (a === 'add') return editor({award: {type: 'place', classId: k, place: pl}, kind: pl === 1 ? 'trophy' : 'product'});
+  if (a === 'addbis') return editor({award: {type: 'bis', scale: t.dataset.s}, kind: 'trophy'});
   if (a === 'addsp') return editor({award: {type: 'special', title: t.dataset.t}, kind: 'trophy'});
   if (a === 'edit') { const p = P().find(x => x.id === t.dataset.id); if (p) editor(p); return; }
   if (a === 'cancel') { $('#pzm')?.remove(); return; }
@@ -215,11 +237,12 @@ async function click(t) {
   if (a === 'del') { if (await ask({title: 'Delete this prize?', message: `"${ED.p.title}" will be removed from this event.`, input: false, ok: 'Delete', danger: true}) === null) return; await db.del(`contests/${cid}/prizes/${ED.p.id}`); $('#pzm')?.remove(); G.toast('Prize deleted.'); return; }
   if (a === 'newspecial') { const title = (await ask({title: 'New special award', message: 'Name of the award:', placeholder: 'Hard luck award', ok: 'Next'}) || '').trim(); if (title) editor({award: {type: 'special', title: title.slice(0, 80)}, kind: 'trophy'}); return; }
   if (a === 'notify' || a === 'notifytest') {
-    const body = {cid, classId: k || undefined, special: t.dataset.t || undefined, test: a === 'notifytest'};
-    if (a === 'notify') { const scope = P().filter(p => (k ? p.award?.classId === k && p.award?.type === 'place' : p.award?.type === 'special' && p.award.title === t.dataset.t) && p.winner?.uid);
+    const body = {cid, classId: k || undefined, special: t.dataset.t || undefined, bis: t.dataset.b || undefined, test: a === 'notifytest'};
+    const inScope = p => k ? p.award?.type === 'place' && p.award.classId === k : t.dataset.b ? p.award?.type === 'bis' && p.award.scale === t.dataset.b : p.award?.type === 'special' && p.award.title === t.dataset.t;
+    if (a === 'notify') { const scope = P().filter(p => inScope(p) && p.winner?.uid);
       const fresh = scope.filter(p => !C().prizeNotified?.[p.id]); body.resend = !fresh.length;
       if (body.resend && await ask({title: 'Send again?', message: 'Every winner here has already been sent their message. Send it again to all of them?', input: false, ok: 'Send again'}) === null) return; }
-    if (G.demo()) { if (a === 'notify') await db.set('contests/' + cid, {prizeNotified: Object.fromEntries(P().filter(p => p.winner?.uid && (k ? p.award?.classId === k : p.award?.title === t.dataset.t)).map(p => [p.id, Date.now()]))}); G.toast('Demo mode: nothing is actually sent.'); return; }
+    if (G.demo()) { if (a === 'notify') await db.set('contests/' + cid, {prizeNotified: Object.fromEntries(P().filter(p => p.winner?.uid && inScope(p)).map(p => [p.id, Date.now()]))}); G.toast('Demo mode: nothing is actually sent.'); return; }
     t.disabled = true; G.toast(a === 'notify' ? 'Sending…' : 'Sending a test to you…');
     try { const r = await fetch('/api/prize-notify', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({...body, idToken: await G.idToken()})}), j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || 'status ' + r.status);

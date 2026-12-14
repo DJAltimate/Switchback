@@ -395,3 +395,23 @@ All on **Manage → Prizes**:
 
 Stored in `prizeplans/{id}` (+ `items`), `competitions/{id}/inventory` and `contests/{id}/prizeCosts`.
 **Publish the updated firestore.rules.** All are included in backups.
+
+## Show and Shine, raffle, discount codes and season awards (prizes phase 5)
+
+**Show and Shine (Best in Show by scale).** Turn it on in **Manage → Setup → Show and Shine**.
+- Each contestant enters **one** truck in **one** scale (1/18, 1/24 or 1/30), so nobody can win more than one scale. They enter on the registration form (picking a truck from My garage brings its photo and scale), and staff can add, change or remove an entry at check-in (the "Show and Shine" button on a driver's card, with a photo).
+- Cars in My garage now have a **Scale** field.
+- **Open voting** in Setup. That turns on a big QR code on the **TV** tab and sends a phone alert to drivers with alerts on. "Hide QR code" puts the TV back to the scoreboard.
+- Voters scan the code (no sign-in). Screen 1: who's voting on this phone (add kids by first name, up to 6). Screen 2: "I'm here with…", where they pick every driver they came with; there's no going back. Screen 3: one favorite per scale for each person, with the trucks of the people they came with greyed out. One set of ballots per phone.
+- **Voting station:** "Open a voting station" opens the same flow for a shared tablet; it resets for the next person.
+- **Gate-marker backup:** if you count paper votes instead, type the counts under "Counted gate markers instead?" They're added to the phone votes.
+- **Close voting** shows the counts. A tie in a scale gives a **Start a runoff** button: voting reopens between the tied trucks only (the other scales keep their winners). Then **Confirm winners**: the Best in Show prizes for each scale (Prizes tab → Best in Show) go to the winners, and the winners show on the Info page. "Notify winners" works like the class prizes.
+- Ballots are an honor system: someone determined could vote from several phones. Watch the count against the crowd size.
+
+**Raffle and door prizes** (Prizes tab). Choose the mode: free door prizes (every checked-in driver gets one entry), paid tickets by name (record each buyer and how many tickets), or numbered paper tickets (enter the first and last number sold). Add raffle prizes, then **Draw**. Must be present to win: "Not here" skips that ticket and draws again. Someone who already won is out of the later draws. The draw history is kept for organizers only. Check your local raffle rules before selling tickets.
+
+**Discount codes for everyone** (Prizes tab). Add one shared code (for example a sponsor's 15% off). Each driver sees it on the event's Info page and in My garage once they're checked in, and gets one email with it when they're marked present (needs RESEND_API_KEY and MAIL_FROM, already set up).
+
+**Season awards.** In the competition settings, tick **Season awards**. The competition page then shows the season champions (top 3 overall and each class leader), marked "so far" until a moderator presses **Mark the season final**.
+
+**After deploying:** publish the updated `firestore.rules` (new: ssEntries, ballots, perks, and the car scale field).

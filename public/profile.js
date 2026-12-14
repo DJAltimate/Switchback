@@ -50,6 +50,7 @@ export async function profilePage(app) {
   const carForm = c => `<div class="card carform"><h3>${c?.id ? 'Edit car' : 'Add a car'}</h3>
     <label class="f">Name</label><input id="cf_name" maxlength="40" value="${esc(c?.name || '')}" placeholder="e.g. Blue Bronco">
     <label class="f">Make and model</label><input id="cf_model" maxlength="60" value="${esc(c?.model || '')}" placeholder="e.g. Axial SCX24 Bronco">
+    <label class="f">Scale <span class="muted">(for the Show and Shine)</span></label><select id="cf_scale"><option value="">Not set</option>${['1/18', '1/24', '1/30'].map(s => `<option ${c?.scale === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
     <label class="f">Build details</label><textarea id="cf_notes" rows="3" maxlength="600" placeholder="Motor, tires, weights, upgrades…">${esc(c?.notes || '')}</textarea>
     <label class="f">Photo</label>${c?.photo ? `<img class="carphoto" src="${esc(c.photo)}" alt="">` : ''}<input type="file" id="cf_photo" accept="image/*">
     <p><button class="btn pri" data-a="carsave" data-id="${c?.id || ''}">Save car</button> <button class="btn" data-a="carcancel">Cancel</button>${c?.id ? ` <button class="btn warn" data-a="cardel" data-id="${c.id}">Remove</button>` : ''}</p></div>`;
@@ -64,7 +65,7 @@ export async function profilePage(app) {
   <h2>Cars</h2>
   ${editing ? carForm(editing === 'new' ? null : cars.find(c => c.id === editing)) : ''}
   <div class="cars">${cars.map(c => `<div class="card car">${c.photo ? `<img class="carphoto" src="${esc(c.photo)}" alt="">` : '<div class="carphoto none">\u{1F699}</div>'}
-    <div class="grow"><b>${esc(c.name)}</b><div class="sub">${esc(c.model || '')}</div>${c.notes ? `<div class="carnotes">${esc(c.notes)}</div>` : ''}<div class="sub" id="carrec_${c.id}"></div></div>
+    <div class="grow"><b>${esc(c.name)}</b><div class="sub">${esc([c.model, c.scale ? c.scale + ' scale' : ''].filter(Boolean).join(' \u00b7 '))}</div>${c.notes ? `<div class="carnotes">${esc(c.notes)}</div>` : ''}<div class="sub" id="carrec_${c.id}"></div></div>
     <button class="btn sm" data-a="caredit" data-id="${c.id}">Edit</button></div>`).join('') || (editing ? '' : '<p class="muted">No cars yet.</p>')}</div>
   ${editing ? '' : '<p><button class="btn" data-a="caradd">+ Add a car</button></p>'}
   <h2>My events</h2><div id="hist"><p class="muted">Loading your results…</p></div>`;
@@ -92,7 +93,7 @@ export async function profileClick(a, t, app) {
   if (a === 'cardel') { if (!confirm('Remove this car from your garage? Past results keep its name.')) return true; await G.db().del(`profiles/${user.uid}/cars/${t.dataset.id}`); G.state.carEdit = null; profilePage(app); return true; }
   if (a === 'carsave') {
     const name = $('#cf_name').value.trim(); if (!name) { G.toast('Give the car a name.'); return true; }
-    const id = t.dataset.id || 'car' + Date.now().toString(36), f = $('#cf_photo').files[0], d = {name: name.slice(0, 40), model: $('#cf_model').value.trim().slice(0, 60), notes: $('#cf_notes').value.trim().slice(0, 600), ...(t.dataset.id ? {} : {ts: Date.now()})};
+    const id = t.dataset.id || 'car' + Date.now().toString(36), f = $('#cf_photo').files[0], d = {name: name.slice(0, 40), model: $('#cf_model').value.trim().slice(0, 60), notes: $('#cf_notes').value.trim().slice(0, 600), scale: $('#cf_scale').value, ...(t.dataset.id ? {} : {ts: Date.now()})};
     if (f) { try { d.photo = await shrinkPhoto(f); } catch (e) { G.toast(e.message); return true; } }
     await G.db().set(`profiles/${user.uid}/cars/${id}`, d); G.state.carEdit = null; profilePage(app); return true;
   }

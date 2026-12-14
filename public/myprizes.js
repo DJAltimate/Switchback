@@ -12,18 +12,20 @@ export async function renderMyPrizes(el, ctx) {
   const out = [];
   for (const c of (ctx.contests() || [])) {
     let ps = []; try { ps = (await db.list(`contests/${c.id}/prizes`)).filter(p => p.winner?.uid === uid); } catch (e) {}
-    if (!ps.length) continue;
+    // Discount codes: readable only once this driver checked in at that event.
+    let perks = []; { try { perks = await db.list(`contests/${c.id}/perks`); } catch (e) {} }
+    if (!ps.length && !perks.length) continue;
     for (const p of ps.filter(p => p.kind === 'egift')) { try { p._code = await db.get(`contests/${c.id}/prizeCodes/${p.id}`); } catch (e) { p._code = null; } }
     let ship = null; if (ps.some(p => ['ship', 'owed', 'shipped'].includes(p.handoff))) { try { ship = await db.get(`contests/${c.id}/shipping/${uid}`); } catch (e) {} }
-    out.push({c, ps, ship});
+    out.push({c, ps, ship, perks});
   }
   X.won = out;
   let saved = null; try { saved = await db.get(`profiles/${uid}/private/address`); } catch (e) {}
   X.saved = saved;
   if (!el.isConnected) return;
-  if (!out.length) { el.innerHTML = '<p class="muted">No prizes yet. Good luck at the next event!</p>'; return; }
-  const label = (c, p) => p.award?.type === 'place' ? `${ord(p.award.place)}, ${esc((c.classes || []).find(k => k.id === p.award.classId)?.name || '')}` : esc(p.award?.title || 'Special award');
-  el.innerHTML = out.map(({c, ps, ship}) => {
+  if (!out.length) { el.innerHTML = '<p class="muted">No prizes or discount codes yet. Good luck at the next event!</p>'; return; }
+  const label = (c, p) => p.award?.type === 'place' ? `${ord(p.award.place)}, ${esc((c.classes || []).find(k => k.id === p.award.classId)?.name || '')}` : p.award?.type === 'bis' ? `Best in Show ${esc(p.award.scale)}` : p.award?.type === 'raffle' ? 'Raffle' : esc(p.award?.title || 'Special award');
+  el.innerHTML = out.map(({c, ps, ship, perks}) => {
     const needsAddr = ps.some(p => ['ship', 'owed'].includes(p.handoff)) && !ps.every(p => p.handoff === 'shipped');
     return `<div class="card"><b><a href="#/c/${esc(c.id)}/results">${esc(c.name)}</a></b>
     ${ps.map(p => `<div class="pzchip">${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}<div class="grow">
@@ -31,7 +33,8 @@ export async function renderMyPrizes(el, ctx) {
       <div class="sub">${p.kind === 'egift' ? (p._code?.code ? 'Your code is below' : 'Your code is on its way') : esc(STATUS[p.handoff || 'pending'] || '')}${p.handoff === 'shipped' && p.tracking ? ' · tracking ' + esc(p.tracking) : ''}</div>
       ${p._code?.code ? `<div class="mpcode"><code>${esc(p._code.code)}</code><button class="btn sm" data-mp="copy" data-code="${esc(p._code.code)}">Copy</button><div class="sub">${p._code.noExpiry ? 'Doesn’t expire' : p._code.expires ? 'Use by ' + esc(p._code.expires) : ''}</div>${p._code.terms ? `<div class="sub" style="white-space:pre-line">${esc(p._code.terms)}</div>` : ''}</div>` : ''}
     </div></div>`).join('')}
-    ${needsAddr ? `<div class="mpship"><b>Shipping address</b>${ship ? `<div class="sub">${esc([ship.name, ship.line1, ship.line2, [ship.city, ship.state, ship.zip].filter(Boolean).join(' ')].filter(Boolean).join(', '))}</div><button class="btn sm" data-mp="addr" data-c="${esc(c.id)}">Change address</button>` : `<div class="sub">Add where to send your prize.</div><button class="btn sm pri" data-mp="addr" data-c="${esc(c.id)}">Add shipping address</button>`}</div>` : ''}</div>`;
+    ${needsAddr ? `<div class="mpship"><b>Shipping address</b>${ship ? `<div class="sub">${esc([ship.name, ship.line1, ship.line2, [ship.city, ship.state, ship.zip].filter(Boolean).join(' ')].filter(Boolean).join(', '))}</div><button class="btn sm" data-mp="addr" data-c="${esc(c.id)}">Change address</button>` : `<div class="sub">Add where to send your prize.</div><button class="btn sm pri" data-mp="addr" data-c="${esc(c.id)}">Add shipping address</button>`}</div>` : ''}
+    ${perks?.length ? `<div class="mpship"><b>Discount codes</b>${perks.map(x => `<div class="mpcode"><span>${esc(x.title)}</span> <code>${esc(x.code)}</code> <button class="btn sm" data-mp="copy" data-code="${esc(x.code)}">Copy</button>${x.expires ? `<div class="sub">Use by ${esc(x.expires)}</div>` : ''}${x.details ? `<div class="sub">${esc(x.details)}</div>` : ''}</div>`).join('')}</div>` : ''}</div>`;
   }).join('');
 }
 
@@ -49,9 +52,10 @@ function addrDialog(cid) {
   setTimeout(() => document.getElementById('ad_name')?.focus(), 40);
 }
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-mp]'); if (!t || !X) return;
+  const t = e.target.closest('[data-mp]'); if (!t) return;
   const a = t.dataset.mp;
-  if (a === 'copy') { try { await navigator.clipboard.writeText(t.dataset.code); X.toast('Code copied.'); } catch (x) { X.toast('Select the code and copy it.'); } return; }
+  if (a === 'copy') { let ok = true; try { await navigator.clipboard.writeText(t.dataset.code); } catch (x) { ok = false; } t.textContent = ok ? 'Copied' : 'Select and copy'; setTimeout(() => { t.textContent = 'Copy'; }, 2000); return; }
+  if (!X) return;
   if (a === 'addr') return addrDialog(t.dataset.c);
   if (a === 'addrx') { document.getElementById('mpm')?.remove(); return; }
   if (a === 'addrsave') {

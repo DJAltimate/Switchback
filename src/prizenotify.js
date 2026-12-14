@@ -18,7 +18,7 @@ async function listAs(env, path, token) {
   } while (page);
   return out;
 }
-export const awardLabel = (c, p) => p.award?.type === 'place' ? `${ord(p.award.place)} in ${(c.classes || []).find(k => k.id === p.award.classId)?.name || 'your class'}` : (p.award?.title || 'a special award');
+export const awardLabel = (c, p) => p.award?.type === 'place' ? `${ord(p.award.place)} in ${(c.classes || []).find(k => k.id === p.award.classId)?.name || 'your class'}` : p.award?.type === 'bis' ? `Best in Show (${p.award.scale})` : p.award?.type === 'raffle' ? 'a raffle prize' : (p.award?.title || 'a special award');
 
 export function winnerEmail(c, entry, prizes, codes, site) {
   const first = esc(String(entry.name || '').split(' ')[0] || 'there'), award = awardLabel(c, prizes[0]);
@@ -34,16 +34,17 @@ export function winnerEmail(c, entry, prizes, codes, site) {
   <p><a href="${site}/#/me">See your prizes in My garage</a> &middot; <a href="${site}/#/c/${c.id}/results">Full results</a></p></div>`;
 }
 
+// The scope of one press: a class, a special award or one Best in Show scale.
 export async function onPrizeNotify({request, env}) {
   let b; try { b = await request.json(); } catch (e) { return json({error: 'bad request'}, 400); }
-  const {cid, idToken, classId, special, resend, test} = b || {};
+  const {cid, idToken, classId, special, bis, resend, test} = b || {};
   if (!/^[\w-]{1,80}$/.test(cid || '') || !idToken) return json({error: 'bad request'}, 400);
   let entries, codesL, pushes;
   try { [entries, codesL, pushes] = await Promise.all([listAs(env, `contests/${cid}/entries`, idToken), listAs(env, `contests/${cid}/prizeCodes`, idToken).catch(() => []), listAs(env, `contests/${cid}/push`, idToken).catch(() => [])]); }
   catch (e) { return json({error: e.status === 403 ? 'organizers only' : e.message}, e.status === 403 ? 403 : 500); }
   const [cr, prizesAll] = await Promise.all([fetch(base(env) + 'contests/' + cid).then(r => r.json()), listAs(env, `contests/${cid}/prizes`)]);
   const c = {id: cid, ...fromFirestore(cr)}, site = new URL(request.url).origin, done = c.prizeNotified || {};
-  const inScope = p => classId ? p.award?.type === 'place' && p.award.classId === classId : special ? p.award?.type === 'special' && p.award.title === special : true;
+  const inScope = p => classId ? p.award?.type === 'place' && p.award.classId === classId : special ? p.award?.type === 'special' && p.award.title === special : bis ? p.award?.type === 'bis' && p.award.scale === bis : true;
   const prizes = prizesAll.filter(p => inScope(p) && p.winner?.uid && (resend || test || !done[p.id]));
   const codes = Object.fromEntries(codesL.map(k => [k.id, k]));
   const byUid = new Map(); prizes.forEach(p => byUid.set(p.winner.uid, [...(byUid.get(p.winner.uid) || []), p]));

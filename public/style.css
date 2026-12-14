@@ -376,3 +376,33 @@ label.f2{display:flex;flex-direction:column;gap:4px;font-weight:600;flex:1;min-w
 .ppnum{width:72px;padding:4px 6px}
 .pill.bad{background:#f6d5cf;color:#8a2a17;border-color:#e8b1a6}
 .pptable input.ppnum{width:80px;min-width:0}
+
+/* ---------- Show and Shine voting, raffle, season awards (prizes phase 5) ---------- */
+.ssteps{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;font-size:13px}
+.ssteps span{padding:3px 10px;border-radius:99px;border:1px solid var(--line);color:var(--mut)}
+.ssteps span.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.ssteps span.done{color:var(--ok);border-color:var(--ok)}
+.ssvote h2{margin-top:4px}
+.sswith{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin:10px 0}
+.sswho{display:flex;gap:8px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:16px;cursor:pointer}
+.sswho.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.sswho input{width:22px;height:22px}
+.ssperson{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
+.ssperson h3:empty{display:none}
+.ssscale{margin:10px 0}
+.sstrucks{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin-top:6px}
+.sstruck{display:flex;flex-direction:column;gap:2px;align-items:stretch;text-align:left;padding:6px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;cursor:pointer}
+.sstruck img,.sstruck .ssnoimg{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px;background:var(--line);display:block}
+.sstruck.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+.sstruck:disabled{opacity:.35;cursor:not-allowed;filter:grayscale(1)}
+.sswin{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+.sswin .sstruck{cursor:default}
+.ssres{padding:6px 0;border-bottom:1px solid var(--line)}
+.tvvote .tvvoteb{display:flex;gap:6vw;align-items:center;justify-content:center;padding:4vh 4vw;min-height:70vh}
+.tvvote .tvqr{background:#fff;padding:18px;border-radius:16px;width:min(42vw,62vh)}
+.tvvote .tvqr svg{width:100%;height:auto;display:block}
+.tvvote h1{font-size:6vw;margin:0 0 2vh}
+.tvvote p{font-size:2.4vw;margin:1vh 0}
+.rfbig{font-size:44px;margin:16px 0;word-break:break-word}
+.sschamps .sschamp{flex:1 1 140px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.sschamps .sschamp.r1{border-color:var(--acc)}

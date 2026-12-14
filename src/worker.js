@@ -1,6 +1,7 @@
 import {onRequestPost} from './confirm.js';
 import {onBugPost} from './bug.js';
 import {onApplyPost, onDecisionPost} from './orgmail.js';
+import {onPerkEmail} from './perkemail.js';
 import {onPushPost, onPushKey, onPushTest} from './push.js';
 import {onRegSync, onBackups, scheduled} from './jobs.js';
 import {onResultsEmail} from './results.js';
@@ -24,6 +25,7 @@ export default {
     if (url.pathname.startsWith('/api/backups')) return onBackups({request, env});
     if (url.pathname === '/api/results-email' && request.method === 'POST') return onResultsEmail({request, env});
     if (url.pathname === '/api/prize-notify' && request.method === 'POST') return onPrizeNotify({request, env});
+    if (url.pathname === '/api/perk-email' && request.method === 'POST') return onPerkEmail({request, env});
     if (url.pathname === '/api/qr.png' && request.method === 'GET') return onQR({request, env});
     if (url.pathname === '/api/crawlagon' && request.method === 'GET') return onCrawlagon({request, env});
     if (url.pathname.startsWith('/s/')) return onShare({request, env});
