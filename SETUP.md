@@ -415,3 +415,12 @@ Stored in `prizeplans/{id}` (+ `items`), `competitions/{id}/inventory` and `cont
 **Season awards.** In the competition settings, tick **Season awards**. The competition page then shows the season champions (top 3 overall and each class leader), marked "so far" until a moderator presses **Mark the season final**.
 
 **After deploying:** publish the updated `firestore.rules` (new: ssEntries, ballots, perks, and the car scale field).
+
+## Calendar invites for drivers
+
+- In **Setup → Contest days**, set **Starts each day at** and **Ends each day at** (leave blank for all-day entries).
+- The registration confirmation email now carries a calendar invite. Gmail, Outlook and Apple Mail show an "Add to calendar" button for it (Gmail may add it on its own, depending on the driver's settings). It holds each contest day, plus setup day for drivers who said they'd help set up (any "Other date" whose label contains "setup").
+- After registering, drivers also get **Google Calendar** and **Apple / Outlook (.ics)** buttons on the "You're in!" screen and on their registration page.
+- If you change the dates, times, setup day, place or name of a published event and save Setup, you're asked whether to email registered drivers an updated invite. It replaces the old entry on their calendar. Each invite is one email toward Resend's 100 a day.
+- When a driver withdraws, they get a cancellation that removes the entry from their calendar (and their Show and Shine entry is removed).
+- No calendar access is asked of anyone: it all works through the email invite and the buttons.

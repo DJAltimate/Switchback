@@ -406,3 +406,4 @@ label.f2{display:flex;flex-direction:column;gap:4px;font-weight:600;flex:1;min-w
 .rfbig{font-size:44px;margin:16px 0;word-break:break-word}
 .sschamps .sschamp{flex:1 1 140px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
 .sschamps .sschamp.r1{border-color:var(--acc)}
+.calbtns{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}

@@ -2,6 +2,7 @@
 // Emails the signed-in person a confirmation with the rules for the classes they entered.
 // Variables and secrets (Cloudflare Worker > Settings > Variables and Secrets): FIREBASE_API_KEY, FIREBASE_PROJECT_ID, RESEND_API_KEY, MAIL_FROM
 import {fmtDays} from '../public/lib/regwindow.js';
+import {icsText, calEvents, b64} from '../public/lib/ics.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function fromFS(v) {
   if (v == null) return null;
@@ -36,6 +37,12 @@ export function buildEmail(contest, entry, site = '', cid = '') {
   ${picked.map(k => `<h3>${esc(k.name)} rules</h3><div style="white-space:pre-wrap">${esc(k.rules || 'No extra rules posted.')}</div>`).join('')}
   <p style="color:#666;font-size:12px">Please do not reply with any information about children. We collect that in person.</p></div>`;
 }
+// The calendar invite that goes with an email (Gmail, Outlook and Apple Mail offer "Add to calendar").
+export function calAttach(contest, entry, cid, site, env, method = 'REQUEST') {
+  if (!calEvents(contest, entry, cid).length) return {};
+  const ics = icsText(contest, entry, {cid, site, method, seq: contest.calSeq || 0, organizer: env.MAIL_FROM});
+  return {attachments: [{filename: method === 'CANCEL' ? 'cancel.ics' : 'invite.ics', content: b64(ics), content_type: `text/calendar; method=${method}; charset=UTF-8`}]};
+}
 export async function onRequestPost({request, env}) {
   const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
   try {
@@ -51,7 +58,8 @@ export async function onRequestPost({request, env}) {
     const contest = doc(await cr.json()), entry = doc(await er.json());
     if (String(entry.email).toLowerCase() !== String(u.email).toLowerCase()) return json({error: 'email mismatch'}, 403);
     const r = await fetch('https://api.resend.com/emails', {method: 'POST', headers: {authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json'},
-      body: JSON.stringify({from: env.MAIL_FROM, to: [u.email], subject: `You're registered: ${contest.name}`, html: buildEmail(contest, entry, new URL(request.url).origin, contestId)})});
+      body: JSON.stringify({from: env.MAIL_FROM, to: [u.email], subject: `You're registered: ${contest.name}`, html: buildEmail(contest, entry, new URL(request.url).origin, contestId),
+        ...calAttach(contest, {...entry, uid: u.localId}, contestId, new URL(request.url).origin, env, 'REQUEST')})});
     return r.ok ? json({ok: true}) : json({error: 'email failed'}, 502);
   } catch (e) { return json({error: 'server error'}, 500); }
 }

@@ -14,6 +14,7 @@ import {qrSVG} from './lib/qr.js';
 import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile, shrinkPhoto} from './profile.js';
 import {SLOTS, slotOf, mapsToNotes, parseWav, fromB64} from './lib/sounds.js';
 import {ask} from './lib/ask.js';
+import {calEvents, icsText, googleLinks} from './lib/ics.js';
 import {TZS, DEFAULT_TZ, tzOf, eventDays, eventStart, regState, regFields, regLine, fmtWhen, fmtDays, closeShown} from './lib/regwindow.js';
 import {initSponsors, sponsorsPage, sponsorWork, watchSponsors, onSponsors, sponsorStrip, watchMine, onMine, mySponsorLinks} from './sponsors.js';
 import {initPrizes, prizesTab, prizeInfoHTML, prizeLine, applyPlan, setBisWinners, addPrize} from './prizes.js';
@@ -289,7 +290,7 @@ function register() {
   const untilTxt = rs.until ? ` until ${esc(fmtWhen(closeShown(rs.until, rs.tz), rs.tz))}` : ' while registration is open';
   body.innerHTML = `${wd ? '<div class="note">You withdrew from this event. If your plans change, register again below.</div>'
     : locked ? '<div class="note"><b>Registration is closed.</b> You can still update your details or withdraw. Classes can\u2019t be changed now; ask an organizer if you need to.</div>'
-    : mine ? `<div class="good">You are registered. You can change your entries${untilTxt}.</div>` : ''}
+    : mine ? `<div class="good">You are registered. You can change your entries${untilTxt}.${ST.regMsg?.cid === ST.cid ? '' : calButtons({...mine, uid: user.uid})}</div>` : ''}
   <form id="rf">
   <label class="f">First name</label><input type="text" name="first" value="${esc(reg.first)}" required maxlength="40">
   <label class="f">Last name</label><input type="text" name="last" value="${esc(reg.last)}" required maxlength="40">
@@ -371,9 +372,30 @@ async function submitReg(form) {
     if (!DEMO) { try { const res = await fetch('/api/confirm', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({contestId: ST.cid, idToken: await db.idToken()})}); emailed = res.ok; } catch (e) {} }
     if (!DEMO) fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid})}).catch(() => {});
     const waitK = Object.keys(split.wait).map(k => (c.classes.find(x => x.id === k) || {}).name).filter(Boolean);
-    msg.innerHTML = (ST.regMsg = {cid: ST.cid, html: `<div class="good"><h3>${Object.keys(split.fit).length ? 'You\u2019re in!' : 'You\u2019re on the waitlist'}</h3>${waitK.length ? `<p><b>Waitlist:</b> ${esc(waitK.join(', '))} ${waitK.length > 1 ? 'are' : 'is'} full. You\u2019re in line and will be moved in automatically, with an email, if a spot opens.</p>` : ''}${emailed ? 'A confirmation email with your class rules is on its way.' : DEMO ? '(Demo: an email would be sent here.)' : 'We could not send the confirmation email, but your entry is saved.'}</div>`}).html;
+    msg.innerHTML = (ST.regMsg = {cid: ST.cid, html: `<div class="good"><h3>${Object.keys(split.fit).length ? 'You\u2019re in!' : 'You\u2019re on the waitlist'}</h3>${waitK.length ? `<p><b>Waitlist:</b> ${esc(waitK.join(', '))} ${waitK.length > 1 ? 'are' : 'is'} full. You\u2019re in line and will be moved in automatically, with an email, if a spot opens.</p>` : ''}${emailed ? 'A confirmation email with your class rules is on its way.' : DEMO ? '(Demo: an email would be sent here.)' : 'We could not send the confirmation email, but your entry is saved.'}${emailed ? ' It includes a calendar invite.' : ''}${calButtons({...entry, uid: user.uid})}</div>`}).html;
     { const el = $('#rmsg'); if (el) el.innerHTML = ST.regMsg.html; }   // the form may have been redrawn while saving
   } catch (e) { bad('Could not save: ' + e.message); }
+}
+
+// Add-to-calendar buttons for a registration: Google Calendar (one link per day) and an .ics file for Apple and Outlook.
+function calButtons(entry) {
+  const c = ST.c; if (!c || !calEvents(c, entry, ST.cid).length) return '';
+  const links = googleLinks(c, entry, ST.cid, location.origin), ics = icsText(c, {...entry, email: ''}, {cid: ST.cid, site: location.origin, method: 'PUBLISH', seq: c.calSeq || 0});
+  const fname = String(c.name || 'event').replace(/[^\w ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 40) || 'event';
+  return `<div class="calbtns"><b>Add it to your calendar:</b> ${links.map(l => `<a class="btn sm" href="${esc(l.url)}" target="_blank" rel="noopener">Google Calendar${links.length > 1 ? ' \u00b7 ' + esc(shortDay(l.date)) : ''}</a>`).join(' ')}
+    <a class="btn sm" href="data:text/calendar;charset=utf-8,${encodeURIComponent(ics)}" download="${esc(fname)}.ics">Apple / Outlook (.ics)</a></div>`;
+}
+// The calendar changes for drivers when the dates, times, setup days or place change.
+const calKey = c => JSON.stringify([c.name, c.start, c.end, c.dayStart || '', c.dayEnd || '', c.tz || '', c.location || '', (c.dates || []).filter(d => /set\s*-?up/i.test(d.label || '')).map(d => d.date)]);
+async function calUpdate() {
+  const n = (ST.entries || []).filter(e => !e.withdrawn).length; if (!n) return;
+  const go = await ask({title: 'Update drivers\u2019 calendars?', message: `The date, time or place changed. Send the ${n} registered driver${n === 1 ? '' : 's'} an updated calendar invite by email? Each one counts toward the email plan\u2019s 100 a day.`, ok: 'Send updates', cancel: 'Not now'});
+  if (!go) return;
+  if (DEMO) return toast(`Demo: ${n} updated invite${n === 1 ? '' : 's'} would be emailed.`);
+  let from = 0, sent = 0, err = '';
+  try { while (from !== null) { const r = await (await fetch('/api/calendar', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, idToken: await db.idToken(), mode: 'update', from})})).json(); sent += r.sent || 0; err = r.error || ''; from = r.next ?? null; if (err && /limit/.test(err)) break; } }
+  catch (x) { err = x.message; }
+  toast(err ? `Sent ${sent} updated invite${sent === 1 ? '' : 's'}. ${err}` : `Sent ${sent} updated calendar invite${sent === 1 ? '' : 's'}.`);
 }
 
 // ---------- shared helpers: slots ----------
@@ -1198,7 +1220,7 @@ async function shareLink(kind, id) {
 // ---------- duplicate an event ----------
 // Copies the saved setup of this event to a new one. Not copied: entries, runs, scores, check-ins and other event-day
 // data (they live in sub-collections), the announcement record, and publishing (asked in the dialog).
-const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'regOpenAt', 'regCloseAt', 'start', 'end', 'dates', 'about', 'name', 'prizeFinal', 'prizeSkip', 'prizeNotified', 'vote'];
+const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'regOpenAt', 'regCloseAt', 'start', 'end', 'dates', 'about', 'name', 'prizeFinal', 'prizeSkip', 'prizeNotified', 'vote', 'calSeq'];
 // Fields other screens change live (prizes, voting). Saving Setup keeps their current values instead of the copy it opened with.
 const LIVE_KEYS = ['prizeFinal', 'prizeSkip', 'prizeNotified', 'vote', 'showShine', 'raffle', 'regAnnounced'];
 const dayDiff = (a, b) => Math.round((Date.UTC(...b.split('-').map((x, i) => i === 1 ? x - 1 : +x)) - Date.UTC(...a.split('-').map((x, i) => i === 1 ? x - 1 : +x))) / 864e5);
@@ -1267,6 +1289,8 @@ function setup() {
   <h4 style="margin:16px 0 4px">Contest days</h4>
   <div class="row wrap"><label class="f2">Start<input type="date" data-p="start" value="${esc(D.start || '')}"></label><label class="f2">End<input type="date" data-p="end" value="${esc(D.end || '')}" min="${esc(D.start || '')}"></label>
     <label class="f2">Time zone<select data-p="tz">${TZS.map(([k, v]) => `<option value="${k}" ${D.tz === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+  <div class="row wrap"><label class="f2">Starts each day at<input type="time" data-p="dayStart" value="${esc(D.dayStart || '')}"></label><label class="f2">Ends each day at<input type="time" data-p="dayEnd" value="${esc(D.dayEnd || '')}"></label></div>
+  <p class="sub">The times go on drivers’ calendars. Leave them blank for all-day calendar entries.</p>
   <p class="sub">For a one-day event, leave End blank or the same as Start. Registration always closes when the last contest day ends.</p>
   <label class="f">Other dates <span class="muted">(setup day, practice night… shown on the event page; they don’t affect registration)</span></label>${(D.dates || []).map((d, i) => `<div class="row"><input type="date" data-p="dates.${i}.date" value="${esc(d.date)}"><input type="text" class="grow" data-p="dates.${i}.label" value="${esc(d.label)}" placeholder="Label (e.g. Setup night)"><button class="rm" data-a="deldate" data-i="${i}">remove</button></div>`).join('')}<button class="btn sm" data-a="adddate">+ Add date</button>
   <div class="radio"><label><input type="checkbox" data-p="published" ${D.published ? 'checked' : ''}> Published (visible to the public)</label></div>
@@ -2189,9 +2213,11 @@ document.addEventListener('click', async e => {
     try { await db.set(`contests/${ST.cid}/entries/${user.uid}`, {...rest, counts: {}, wait: {}, withdrawn: true, ts: Date.now()}, false); }
     catch (x) { return toast('Could not withdraw: ' + x.message); }
     if (!DEMO) fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid})}).catch(() => {});
+    if (!DEMO) db.idToken().then(t => fetch('/api/calendar', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, idToken: t, mode: 'cancel'})})).catch(() => {});
+    if ((ST.ssEntries || []).some(x => x.id === user.uid)) db.del(`contests/${ST.cid}/ssEntries/${user.uid}`).catch(() => {});
     ST.regMsg = null; Object.assign(reg, {init: false}); toast('You have withdrawn from this event.'); ST.drawn = null; draw(ST.tab);
   }
-  else if (a === 'savesetup') { const {_cid, id: _i, _pin, ...rest} = D; if (rest.end && rest.start && rest.end < rest.start) rest.end = rest.start; if (rest.start && !rest.end) rest.end = rest.start; Object.assign(rest, regFields(rest), {regOpen: rest.regMode !== 'closed'}); LIVE_KEYS.forEach(k => { if (ST.c && ST.c[k] !== undefined) rest[k] = ST.c[k]; else delete rest[k]; }); try { await db.set('contests/' + ST.cid, rest, false); if (_pin) await db.set(`contests/${ST.cid}/private/judging`, {pin: String(_pin)}, false); $('#ssm').textContent = 'Saved.'; } catch (x) { $('#ssm').textContent = 'Could not save: ' + x.message; } }
+  else if (a === 'savesetup') { const {_cid, id: _i, _pin, ...rest} = D; if (rest.end && rest.start && rest.end < rest.start) rest.end = rest.start; if (rest.start && !rest.end) rest.end = rest.start; Object.assign(rest, regFields(rest), {regOpen: rest.regMode !== 'closed'}); LIVE_KEYS.forEach(k => { if (ST.c && ST.c[k] !== undefined) rest[k] = ST.c[k]; else delete rest[k]; }); const calChanged = ST.c && ST.c.published && calKey(ST.c) !== calKey(rest); rest.calSeq = (ST.c?.calSeq || 0) + (calChanged ? 1 : 0); try { await db.set('contests/' + ST.cid, rest, false); if (calChanged) calUpdate(); if (_pin) await db.set(`contests/${ST.cid}/private/judging`, {pin: String(_pin)}, false); $('#ssm').textContent = 'Saved.'; } catch (x) { $('#ssm').textContent = 'Could not save: ' + x.message; } }
 });
 
 // ---------- demo seed ----------
