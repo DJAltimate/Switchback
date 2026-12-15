@@ -407,3 +407,13 @@ label.f2{display:flex;flex-direction:column;gap:4px;font-weight:600;flex:1;min-w
 .sschamps .sschamp{flex:1 1 140px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
 .sschamps .sschamp.r1{border-color:var(--acc)}
 .calbtns{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+
+/* ---------- Common prizes ---------- */
+.cprow{border-top:1px solid var(--line);padding:10px 0}
+.cpgrid{border-collapse:collapse;margin:8px 0}
+.cpgrid th,.cpgrid td{padding:3px 8px;text-align:center}
+.cpgrid tbody th{text-align:left;font-weight:600}
+.cpgrid .btn.link{background:none;border:0;padding:2px 0;color:var(--ink);text-decoration:underline dotted;font-weight:600}
+.cpbox{display:inline-flex;align-items:center;gap:2px;cursor:pointer}
+.cpbox input{width:22px;height:22px}
+.cpx{color:var(--acc);font-weight:700}

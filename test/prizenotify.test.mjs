@@ -33,3 +33,11 @@ assert.ok(amy.html.includes('prize table')); assert.ok(bo.html.includes('ship it
 assert.equal(patches.length, 1); assert.equal(patches[0].auth, 'Bearer STAFF'); assert.deepEqual(Object.keys(patches[0].body.fields.prizeNotified.mapValue.fields).sort(), ['p1', 'p2', 'p3']);
 mails.length = 0; r = await call({cid: 'e', idToken: 'STAFF', special: 'Nope'}); assert.equal(r.winners, 0); assert.equal(mails.length, 0);
 console.log('prizenotify ok');
+{ // trophy text in the winner email
+  const {winnerEmail} = await import('../src/prizenotify.js');
+  const c = {id: 'e', name: 'Jan Rumble', start: '2027-01-09', classes: [{id: 'k1', name: 'Pro'}]};
+  const p = {id: 'p', title: 'Pro 1st Place Trophy', award: {type: 'place', classId: 'k1', place: 1}, winner: {display: 'Amy Smith'}, engrave: {fields: ['event', 'class', 'place', 'name'], custom: 'MRR 2027'}};
+  const html = winnerEmail(c, {name: 'Amy Smith'}, [p], {}, 'https://s');
+  if (!html.includes('Trophy reads: <i>MRR 2027 · Jan Rumble · Pro · 1st Place · Amy Smith</i>')) throw new Error('trophy text missing: ' + html.slice(0, 600));
+  console.log('trophy text ok');
+}

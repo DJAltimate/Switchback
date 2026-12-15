@@ -13,6 +13,8 @@ import {initPlus, plusWatches, templatesCard, inventoryCard, numbersCard, stockO
 export {applyPlan} from './prizeplus.js';
 import {staffRaffleWatch, raffleCard, perksCard} from './raffle.js';
 import {scalesOf} from './showshine.js';
+import {syncCommon, withNewClasses, ticked, boxId, ENGRAVE, engraveText} from './commonprizes.js';
+import {fmtDays} from './lib/regwindow.js';
 let G = {};
 const $ = s => document.querySelector(s);
 const esc = s => G.esc(s);
@@ -57,7 +59,8 @@ function staffWatches() {
   const s = ST(); if (s.pzWatch === s.cid) return; s.pzWatch = s.cid;
   const u1 = G.db().watch(`contests/${s.cid}/prizeCodes`, l => { s.codes = Object.fromEntries((l || []).map(x => [x.id, x])); if (s.tab === 'prizes') { s.drawn = null; G.redraw(); } });
   const u2 = G.db().watch(`contests/${s.cid}/shipping`, l => { s.shipping = Object.fromEntries((l || []).map(x => [x.id, x])); if (s.tab === 'prizes') { s.drawn = null; G.redraw(); } });
-  G.addUnsub(() => { u1(); u2(); if (ST()) ST().pzWatch = null; });
+  const u3 = G.db().watch(`contests/${s.cid}/commonPrizes`, l => { s.commons = (l || []).sort((a, b) => (a.order || 0) - (b.order || 0)); if (s.tab === 'prizes') { s.drawn = null; G.redraw(); } });
+  G.addUnsub(() => { u1(); u2(); u3(); if (ST()) ST().pzWatch = null; });
 }
 const awardName = a => a?.type === 'place' ? `${esc((C().classes || []).find(k => k.id === a.classId)?.name || '')}, ${ord(a.place)}` : a?.type === 'bis' ? `Best in Show ${esc(a.scale)}` : a?.type === 'raffle' ? 'Raffle / door prize' : esc(a?.title || 'Special award');
 const bisFor = s => P().filter(p => p.award?.type === 'bis' && p.award.scale === s).sort((a, b) => (a.order || 0) - (b.order || 0));
@@ -84,10 +87,57 @@ export function prizesTab() {
   <label class="f" style="font-weight:400"><input type="checkbox" data-pzc="showval" ${c.prizeShowValue ? 'checked' : ''}> Show prize values on the public event page</label></div>`;
   const body = cls.map(k => classCard(k)).join('') || '<div class="card"><p class="muted">Add classes in Setup first.</p></div>';
   const sp = [...specials()].map(([t, ps]) => specialCard(t, ps)).join('');
-  G.$tb().innerHTML = head + makeBoard() + templatesCard() + inventoryCard() + numbersCard() + raffleCard() + perksCard() + body + bisSection() + `<h2 style="margin-top:22px">Special awards</h2><p class="sub">Awards not tied to a class place, such as hard luck or a judge's pick. You choose the winner.</p>${sp}<button class="btn" data-pz="newspecial">+ Special award</button>`;
+  setTimeout(ensureCommons, 0);
+  G.$tb().innerHTML = head + commonsCard() + makeBoard() + templatesCard() + inventoryCard() + numbersCard() + raffleCard() + perksCard() + body + bisSection() + `<h2 style="margin-top:22px">Special awards</h2><p class="sub">Awards not tied to a class place, such as hard luck or a judge's pick. You choose the winner.</p>${sp}<button class="btn" data-pz="newspecial">+ Special award</button>`;
 }
+// ---------- common prizes ----------
+const commons = () => ST().commons || [];
+const clsName = id => (C().classes || []).find(k => k.id === id)?.name || '';
+function engraveLine(p) {
+  const t = engraveText(p, C(), p.award?.type === 'place' ? clsName(p.award.classId) : '', fmtDays(C()));
+  return t ? `<div class="sub">Trophy reads: ${esc(t)}${p.engrave?.fields?.includes('name') && !p.winner ? ' · (winner’s name)' : ''}</div>` : '';
+}
+const winnerFor = (classId, place) => isFinal(classId) ? forPlace(classId, place).find(p => p.winner)?.winner || null : null;
+let syncing = false;
+async function ensureCommons() {
+  const s = ST(); if (syncing || !s.commons || !s.prizes || s.tab !== 'prizes') return; syncing = true;
+  try {
+    const cls = C().classes || [];
+    for (const g of commons()) {
+      const upd = withNewClasses(g, cls); if (upd) { await G.db().set(`contests/${s.cid}/commonPrizes/${g.id}`, upd); Object.assign(g, upd); }
+      await syncCommon(G.db(), s.cid, g, cls, P(), s.costs || {}, winnerFor);
+    }
+  } finally { syncing = false; }
+}
+function commonsCard() {
+  const cls = C().classes || [];
+  const grid = g => `<table class="cpgrid"><thead><tr><th></th>${PLACES.map(pl => `<th><button class="btn sm" data-pz="ctcol" data-g="${esc(g.id)}" data-pl="${pl}" title="Tick or untick ${ord(pl)} in every class">${ord(pl)}</button></th>`).join('')}</tr></thead><tbody>
+    ${cls.map(k => { const box = pl => P().find(p => p.id === boxId(g.id, k.id, pl));
+      return `<tr><th><button class="btn sm link" data-pz="ctrow" data-g="${esc(g.id)}" data-k="${esc(k.id)}" title="Tick or untick every place in this class">${esc(k.name)}</button></th>${PLACES.map(pl => `<td><label class="cpbox"><input type="checkbox" data-pzc="tick" data-g="${esc(g.id)}" data-k="${esc(k.id)}" data-pl="${pl}" ${ticked(g, k.id, pl) ? 'checked' : ''}>${box(pl)?.linked === false ? '<span class="cpx" title="Customized in the class">*</span>' : ''}</label></td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
+  const n = g => cls.reduce((t, k) => t + PLACES.filter(pl => ticked(g, k.id, pl)).length, 0);
+  return `<details class="card" open><summary><b>Common prizes</b> <span class="sub">${commons().length ? `${commons().length} prize${commons().length === 1 ? '' : 's'} for many class places` : 'enter a prize once, tick which classes and places get it'}</span></summary>
+    <p class="sub">Enter a prize once and tick each class and place that gets it. Editing it here changes every ticked box. Editing one from its class below makes that one <b>customized</b> (*). Prizes added in a class card are given in addition to these.</p>
+    ${commons().map(g => `<div class="cprow"><div class="row" style="align-items:center;gap:8px">${g.photo ? `<img class="pzthumb" src="${esc(g.photo)}" alt="">` : ''}<div class="grow"><b>${esc(g.autoName ? `“{Class} {Place} Place ${g.title}”` : g.title)}</b> <span class="pill w">${esc(kindName(g.kind))}</span>
+        <div class="sub">${[money(g.value), g.sponsor ? 'from ' + esc(g.sponsor) : '', `${n(g)} class place${n(g) === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</div></div>
+        <button class="btn sm" data-pz="cpedit" data-g="${esc(g.id)}">Edit</button></div>
+      ${cls.length ? grid(g) : '<p class="muted">Add classes in Setup first.</p>'}
+      <div class="row wrap" style="align-items:center"><button class="btn sm" data-pz="ctall" data-g="${esc(g.id)}">Tick all</button><button class="btn sm" data-pz="ctnone" data-g="${esc(g.id)}">Untick all</button>
+        <label class="sub" style="font-weight:400"><input type="checkbox" data-pzc="newcls" data-g="${esc(g.id)}" ${g.newClasses ? 'checked' : ''}> Tick classes added later too</label></div></div>`).join('')}
+    <div class="row wrap"><button class="btn sm pri" data-pz="addcommon" data-kind="trophy">+ Trophy for every class</button><button class="btn sm" data-pz="addcommon" data-kind="giftcard">+ Common prize</button></div></details>`;
+}
+// Change which boxes a common prize covers. Asks first before taking away a prize that's already been given out or customized.
+async function setTicks(g, ticks) {
+  const cls = C().classes || [], gone = [];
+  cls.forEach(k => PLACES.forEach(pl => { if (ticked(g, k.id, pl) && !(ticks[k.id] || []).includes(pl)) { const b = P().find(p => p.id === boxId(g.id, k.id, pl)); if (b && (b.linked === false || (b.winner && b.handoff && b.handoff !== 'pending'))) gone.push(b); } }));
+  if (gone.length && await ask({title: 'Remove these prizes?', message: `${gone.map(b => b.title).join(', ')} ${gone.length === 1 ? 'is' : 'are'} customized or already handed out. Unticking removes ${gone.length === 1 ? 'it' : 'them'} from the event.`, input: false, ok: 'Remove', danger: true}) === null) { ST().drawn = null; G.redraw(); return; }
+  await G.db().set(`contests/${ST().cid}/commonPrizes/${g.id}`, {ticks: null}); await G.db().set(`contests/${ST().cid}/commonPrizes/${g.id}`, {ticks});
+  g = {...g, ticks}; await syncCommon(G.db(), ST().cid, g, cls, P(), ST().costs || {}, winnerFor);
+}
+const allTicks = (g, on) => Object.fromEntries((C().classes || []).map(k => [k.id, on ? [...PLACES] : []]));
+const tickCopy = g => Object.fromEntries((C().classes || []).map(k => [k.id, PLACES.filter(pl => ticked(g, k.id, pl))]));
+
 function prizeChip(p) {
-  return `<div class="pzchip">${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}<div class="grow"><b>${esc(p.title)}</b> <span class="pill w">${esc(kindName(p.kind))}</span>${p.kind === 'egift' ? (ST().codes?.[p.id]?.code ? ' <span class="pill">code ready</span>' : ' <span class="pill bad">code needed</span>') : ''}
+  return `<div class="pzchip">${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}<div class="grow"><b>${esc(p.title)}</b> <span class="pill w">${esc(kindName(p.kind))}</span>${p.kind === 'egift' ? (ST().codes?.[p.id]?.code ? ' <span class="pill">code ready</span>' : ' <span class="pill bad">code needed</span>') : ''}${p.common ? (p.linked === false ? ` <span class="pill w">customized</span> <button class="btn sm" data-pz="relink" data-id="${esc(p.id)}">Re-link to common</button>` : ' <span class="pill">common</span>') : ''}${engraveLine(p)}
     <div class="sub">${[money(p.value), p.sponsor ? 'from ' + esc(p.sponsor) : '', p.make?.needed ? `${esc(makeName(p.make.status))}${p.make.by ? ' by ' + esc(p.make.by) : ''}` : ''].filter(Boolean).join(' · ')}</div></div><button class="btn sm" data-pz="edit" data-id="${esc(p.id)}">Edit</button></div>`;
 }
 function shipTo(p) {
@@ -141,11 +191,15 @@ function makeBoard() {
 // ---------- editor ----------
 function editor(p) {
   const ov = document.createElement('div'); ov.className = 'modal'; ov.id = 'pzm';
-  const a = p.award || {}, where = awardName(a);
+  const a = p.award || {}, where = a.type === 'common' ? 'every class place you tick on the Common prizes card' : awardName(a);
   ov.innerHTML = `<div class="modalbox"><h2 style="margin-top:0">${p.id ? 'Edit prize' : 'Add a prize'}</h2><p class="sub">For ${where}</p>
     <label class="f">What it is</label><select id="pz_kind">${KINDS.map(([v, l]) => `<option value="${v}" ${(p.kind || 'trophy') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <label class="f">Title</label><input type="text" id="pz_title" placeholder="1st place trophy">
     ${(ST().inv || []).length ? `<label class="f">From inventory <span class="muted">(optional: takes one from stock when handed out)</span></label><select id="pz_inv"><option value="">Not from inventory</option>${(ST().inv || []).map(x => `<option value="${esc(x.id)}" ${p.inventoryId === x.id ? 'selected' : ''}>${esc(x.name)} (${Number(x.qty) || 0} on hand)</option>`).join('')}</select>` : ''}
+    ${a.type === 'common' ? `<label class="f" style="font-weight:400"><input type="checkbox" id="pz_auto" ${(p.autoName ?? (p.kind || 'trophy') === 'trophy') ? 'checked' : ''}> Name each one by its class and place, like “Pro 1st Place <span id="pz_autot">${esc(p.title || 'Trophy')}</span>”</label>` : ''}
+    ${p.common && p.linked !== false ? '<p class="note">This comes from a common prize. Saving changes here makes it <b>customized</b>: later edits to the common prize won’t change it until you re-link it.</p>' : ''}
+    <div id="pz_engb" ${(p.kind || 'trophy') === 'trophy' ? '' : 'hidden'}><label class="f">Trophy text <span class="muted">(goes in the winner’s email)</span></label><div class="row wrap">${ENGRAVE.map(([v, l]) => `<label style="font-weight:400"><input type="checkbox" data-eng="${v}" ${(p.engrave ? p.engrave.fields?.includes(v) : !p.id) ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+      <input type="text" id="pz_engc" maxlength="80" placeholder="Extra line, e.g. Mini Rock Rumble 2027 (optional)"></div>
     <label class="f">Details <span class="muted">(optional)</span></label><textarea id="pz_about" rows="2" placeholder="3D-printed winch trophy with your name on it"></textarea>
     <div class="row wrap"><label class="f2">Value ($)<input type="number" id="pz_value" min="0" step="0.01"></label><label class="f2">Cost to you ($) <span class="muted">(staff only)</span><input type="number" id="pz_cost" min="0" step="0.01"></label><label class="f2">Sponsor<select id="pz_sid"><option value="">None</option>${sponsorsOf(C().compId).map(s => `<option value="${esc(s.id)}" ${p.sponsorId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}<option value="_other" ${!p.sponsorId && p.sponsor ? 'selected' : ''}>Other (type a name)</option></select></label></div>
     <div id="pz_other" ${!p.sponsorId && p.sponsor ? '' : 'hidden'}><div class="row wrap"><label class="f2">Sponsor name<input type="text" id="pz_sp" placeholder="Hobby Shop X"></label><label class="f2">Website<input type="url" id="pz_url" placeholder="https://"></label></div></div>
@@ -166,8 +220,10 @@ function editor(p) {
   $('#pz_by').value = p.make?.by || dayBefore;
   $('#pz_sid').addEventListener('change', e => { $('#pz_other').hidden = e.target.value !== '_other'; });
   $('#pz_make').addEventListener('change', e => { $('#pz_makeb').hidden = !e.target.checked; });
-  $('#pz_kind').addEventListener('change', e => { $('#pz_codeb').hidden = e.target.value !== 'egift'; });
-  $('#pz_cost').value = p.id && ST().costs?.[p.id] ? ST().costs[p.id] : '';
+  $('#pz_kind').addEventListener('change', e => { $('#pz_codeb').hidden = e.target.value !== 'egift'; $('#pz_engb').hidden = e.target.value !== 'trophy'; });
+  $('#pz_engc').value = p.engrave?.custom || '';
+  $('#pz_title').addEventListener('input', e => { const t = $('#pz_autot'); if (t) t.textContent = e.target.value || 'Trophy'; });
+  $('#pz_cost').value = a.type === 'common' ? (p.cost || '') : p.id && ST().costs?.[p.id] ? ST().costs[p.id] : '';
   $('#pz_inv')?.addEventListener('change', e => { const x = (ST().inv || []).find(y => y.id === e.target.value); if (!x) return;
     if (!$('#pz_title').value.trim()) $('#pz_title').value = x.name; $('#pz_kind').value = x.kind || $('#pz_kind').value; $('#pz_codeb').hidden = $('#pz_kind').value !== 'egift'; if (!$('#pz_cost').value && Number(x.cost)) $('#pz_cost').value = x.cost; });
   $('#pz_noexp').addEventListener('change', e => { $('#pz_exp').disabled = e.target.checked; });
@@ -176,6 +232,7 @@ function editor(p) {
   $('#pz_file').addEventListener('change', async e => { const f = e.target.files?.[0]; if (!f) return; $('#pz_msg').innerHTML = '<p class="muted">Shrinking photo…</p>';
     try { ED.photo = await shrinkPhoto(f); $('#pz_img').src = ED.photo; $('#pz_img').hidden = false; ov.querySelector('[data-pz=nophoto]').hidden = false; $('#pz_msg').innerHTML = ''; }
     catch (x) { $('#pz_msg').innerHTML = `<div class="note">${esc(x.message || 'That photo could not be read.')}</div>`; } });
+  if (a.type === 'common') { $('#pz_codeb').innerHTML = '<p class="note">Each winner needs their own code: enter them on each class’s prize once the prizes are made.</p>'; if (!p.id && !p.title) $('#pz_title').value = p.kind === 'trophy' ? 'Trophy' : ''; }
   setTimeout(() => $('#pz_title')?.focus(), 40);
 }
 let ED = null;
@@ -188,6 +245,10 @@ async function saveEditor() {
   doc.inventoryId = $('#pz_inv')?.value || ''; if (p.stockTaken) doc.stockTaken = true;
   doc.make = $('#pz_make').checked ? {...(p.make || {}), needed: true, by: $('#pz_by').value || '', status: $('#pz_ms').value || 'todo'} : {needed: false};
   if (doc.make.needed && doc.make.status !== (p.make?.status || 'todo')) Object.assign(doc.make, {at: Date.now(), who: G.user?.()?.email || ''});
+  const engF = [...document.querySelectorAll('#pzm [data-eng]')].filter(x => x.checked).map(x => x.dataset.eng), engC = $('#pz_engc').value.trim().slice(0, 80);
+  doc.engrave = doc.kind === 'trophy' && (engF.length || engC) ? {fields: engF, custom: engC} : null;
+  if (p.award?.type === 'common') return saveCommon(p, doc);
+  if (p.common) { doc.common = p.common; doc.linked = false; }
   if (p.winner) doc.winner = p.winner; if (p.handoff) doc.handoff = p.handoff; if (p.tracking) doc.tracking = p.tracking;
   // A new prize for a place that's already final gets that place's current winner.
   if (!p.id && p.award?.type === 'place' && isFinal(p.award.classId)) { const w = forPlace(p.award.classId, p.award.place)[0]?.winner; if (w) doc.winner = w; }
@@ -201,6 +262,17 @@ async function saveEditor() {
     if (code || old) await G.db().set(`contests/${ST().cid}/prizeCodes/${id}`, {code: code.slice(0, 200), terms: $('#pz_terms').value.trim().slice(0, 1000), expires: $('#pz_noexp').checked ? '' : $('#pz_exp').value || '', noExpiry: $('#pz_noexp').checked, by: G.user?.()?.email || '', at: Date.now()}, false);
   }
   $('#pzm')?.remove(); G.toast('Prize saved.');
+}
+
+async function saveCommon(p, doc) {
+  const cls = C().classes || [], id = p.id || 'cg' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  const {award: _a, ...rest} = doc;
+  const g = {...rest, id, autoName: !!$('#pz_auto')?.checked, cost: Math.max(0, Number($('#pz_cost').value) || 0),
+    ticks: p.id ? tickCopy(p) : allTicks(p, doc.kind === 'trophy'), newClasses: p.id ? !!p.newClasses : doc.kind === 'trophy', seen: p.id ? (p.seen || cls.map(k => k.id)) : cls.map(k => k.id)};
+  const {id: _i, ...save} = g;
+  await G.db().set(`contests/${ST().cid}/commonPrizes/${id}`, save, false);
+  $('#pzm')?.remove(); G.toast(p.id ? 'Common prize saved. Updating every linked class place\u2026' : doc.kind === 'trophy' ? 'Trophy added to every class place. Untick any that don\u2019t get one.' : 'Common prize added. Now tick the classes and places that get it.');
+  await syncCommon(G.db(), ST().cid, g, cls, P(), ST().costs || {}, winnerFor);
 }
 
 // ---------- matching ----------
@@ -231,9 +303,27 @@ async function click(t) {
   if (a === 'addbis') return editor({award: {type: 'bis', scale: t.dataset.s}, kind: 'trophy'});
   if (a === 'addsp') return editor({award: {type: 'special', title: t.dataset.t}, kind: 'trophy'});
   if (a === 'edit') { const p = P().find(x => x.id === t.dataset.id); if (p) editor(p); return; }
+  if (a === 'addcommon') return editor({award: {type: 'common'}, kind: t.dataset.kind || 'trophy'});
+  const g = t.dataset.g && commons().find(x => x.id === t.dataset.g);
+  if (a === 'cpedit' && g) return editor({...g, award: {type: 'common'}});
+  if (a === 'ctall' && g) return setTicks(g, allTicks(g, true));
+  if (a === 'ctnone' && g) return setTicks(g, allTicks(g, false));
+  if (a === 'ctrow' && g) { const tk = tickCopy(g), full = tk[k]?.length === PLACES.length; tk[k] = full ? [] : [...PLACES]; return setTicks(g, tk); }
+  if (a === 'ctcol' && g) { const tk = tickCopy(g), all = (C().classes || []).every(c => tk[c.id].includes(pl)); (C().classes || []).forEach(c => { tk[c.id] = all ? tk[c.id].filter(x => x !== pl) : [...new Set([...tk[c.id], pl])].sort(); }); return setTicks(g, tk); }
+  if (a === 'relink') { const p = P().find(x => x.id === t.dataset.id), gg = commons().find(x => x.id === p?.common); if (!p || !gg) return G.toast('That common prize no longer exists.');
+    await db.set(`contests/${cid}/prizes/${p.id}`, {linked: true}); await syncCommon(db, cid, gg, C().classes || [], P().map(x => x.id === p.id ? {...x, linked: true} : x), ST().costs || {}, winnerFor); G.toast('Re-linked to the common prize.'); return; }
   if (a === 'cancel') { $('#pzm')?.remove(); return; }
   if (a === 'save') return saveEditor();
   if (a === 'nophoto') { ED.photo = ''; $('#pz_img').hidden = true; t.hidden = true; return; }
+  if (a === 'del' && ED.p.award?.type === 'common') { const n = P().filter(p => p.common === ED.p.id).length;
+    if (await ask({title: 'Delete this common prize?', message: `"${ED.p.title}" and the ${n} class prize${n === 1 ? '' : 's'} made from it will be removed from this event.`, input: false, ok: 'Delete', danger: true}) === null) return;
+    for (const p of P().filter(p => p.common === ED.p.id)) { await db.del(`contests/${cid}/prizes/${p.id}`); if (ST().costs?.[p.id] != null) await db.del(`contests/${cid}/prizeCosts/${p.id}`).catch(() => {}); }
+    await db.del(`contests/${cid}/commonPrizes/${ED.p.id}`); $('#pzm')?.remove(); G.toast('Common prize deleted.'); return; }
+  if (a === 'del' && ED.p.common) { const gg = commons().find(x => x.id === ED.p.common);
+    if (gg) { if (await ask({title: 'Remove this prize?', message: `"${ED.p.title}" comes from a common prize. Removing it unticks ${clsName(ED.p.award.classId)} ${ord(ED.p.award.place)} there.`, input: false, ok: 'Remove', danger: true}) === null) return;
+      const tk = tickCopy(gg); tk[ED.p.award.classId] = (tk[ED.p.award.classId] || []).filter(x => x !== Number(ED.p.award.place));
+      await db.set(`contests/${cid}/commonPrizes/${gg.id}`, {ticks: null}); await db.set(`contests/${cid}/commonPrizes/${gg.id}`, {ticks: tk}); }
+    await db.del(`contests/${cid}/prizes/${ED.p.id}`); $('#pzm')?.remove(); G.toast('Prize removed.'); return; }
   if (a === 'del') { if (await ask({title: 'Delete this prize?', message: `"${ED.p.title}" will be removed from this event.`, input: false, ok: 'Delete', danger: true}) === null) return; await db.del(`contests/${cid}/prizes/${ED.p.id}`); $('#pzm')?.remove(); G.toast('Prize deleted.'); return; }
   if (a === 'newspecial') { const title = (await ask({title: 'New special award', message: 'Name of the award:', placeholder: 'Hard luck award', ok: 'Next'}) || '').trim(); if (title) editor({award: {type: 'special', title: title.slice(0, 80)}, kind: 'trophy'}); return; }
   if (a === 'notify' || a === 'notifytest') {
@@ -294,6 +384,9 @@ async function click(t) {
 }
 async function change(t) {
   const a = t.dataset.pzc, db = G.db(), cid = ST().cid;
+  if (a === 'tick' || a === 'newcls') { const g = commons().find(x => x.id === t.dataset.g); if (!g) return;
+    if (a === 'newcls') { await db.set(`contests/${cid}/commonPrizes/${g.id}`, {newClasses: t.checked}); return; }
+    const tk = tickCopy(g), k = t.dataset.k, pl = Number(t.dataset.pl); tk[k] = t.checked ? [...new Set([...tk[k], pl])].sort() : tk[k].filter(x => x !== pl); return setTicks(g, tk); }
   if (a === 'showval') { await db.set('contests/' + cid, {prizeShowValue: t.checked}); return; }
   if (a === 'handoff') { const p = P().find(x => x.id === t.dataset.id), extra = await stockOnHandoff(p, t.value); await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {handoff: t.value, handoffAt: Date.now(), ...extra}); return; }
   if (a === 'make') { const p = P().find(x => x.id === t.dataset.id); await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {make: {...(p?.make || {}), status: t.value, at: Date.now(), who: G.user?.()?.email || ''}}); return; }

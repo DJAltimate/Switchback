@@ -5,6 +5,7 @@
 //  competitions/{id}/inventory/{item} = {name, kind, qty, cost, notes}: stock on hand (staff only).
 //    A prize linked to an item takes one from stock when it's picked up or shipped, and puts it back if that's undone.
 //  contests/{cid}/prizeCosts/{prize} = {cost}: what a prize cost the organizer (staff only).
+import {syncCommon} from './commonprizes.js';
 import {ask} from './lib/ask.js';
 import {eventDays} from './lib/regwindow.js';
 import {KINDS, kindName} from './lib/prizes.js';
@@ -43,19 +44,28 @@ export function templatesCard() {
       <div class="row wrap">${comp() ? `<button class="btn sm" data-pp="default" data-id="${esc(p.id)}">${p.id === def ? 'Stop using as default' : 'Make default'}</button>` : ''}<button class="btn sm warn" data-pp="deltpl" data-id="${esc(p.id)}">Delete</button></div></div>`).join('')}</details>`;
 }
 async function saveTemplate() {
-  const prizes = H.P(); if (!prizes.length) return G.toast('Add some prizes first.');
+  const prizes = H.P().filter(p => !(p.common && p.linked !== false)), commons = H.ST().commons || [];
+  if (!prizes.length && !commons.length) return G.toast('Add some prizes first.');
   const name = ((await ask({title: 'Save as a template', message: 'Name for this prize plan:', placeholder: 'Standard prizes', ok: 'Save'})) || '').trim().slice(0, 60); if (!name) return;
   const db = G.db(), start = eventDays(H.C()).start, same = (H.ST().plans || []).find(p => p.compId === comp() && p.name.toLowerCase() === name.toLowerCase());
   if (same && await ask({title: 'Replace template?', message: `Replace "${same.name}" with this event's prizes?`, input: false, ok: 'Replace'}) === null) return;
   const id = same?.id || 'pl' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
   if (same) for (let i = 0; i < (same.count || 0); i++) await db.del(`prizeplans/${id}/items/i${i}`).catch(() => {});
-  await db.set('prizeplans/' + id, {name, compId: comp(), shareAll: !!same?.shareAll, count: prizes.length, by: G.user()?.uid || '', ts: Date.now()}, false);
+  await db.set('prizeplans/' + id, {name, compId: comp(), shareAll: !!same?.shareAll, count: prizes.length + commons.length, by: G.user()?.uid || '', ts: Date.now()}, false);
   let i = 0;
   for (const p of prizes) {
-    const {id: _i, winner: _w, handoff: _h, handoffAt: _ha, tracking: _t, stockTaken: _s, ...item} = p;
+    const {id: _i, winner: _w, handoff: _h, handoffAt: _ha, tracking: _t, stockTaken: _s, common: _c, linked: _l, ...item} = p;
     if (item.award?.type === 'place') item.award = {type: 'place', className: (H.C().classes || []).find(k => k.id === p.award.classId)?.name || '', place: p.award.place};
     if (item.make?.needed) item.make = {needed: true, status: 'todo', daysBefore: item.make.by && start ? daysBefore(item.make.by, start) : 1};
     item.cost = H.ST().costs?.[p.id] || 0;
+    await db.set(`prizeplans/${id}/items/i${i++}`, item, false);
+  }
+  // Common prizes travel with their ticks by class name, so they fit an event whose classes have new ids.
+  const cname = id => (H.C().classes || []).find(k => k.id === id)?.name || '';
+  for (const g of commons) {
+    const {id: _g, ticks, seen: _s, ...item} = g;
+    item.award = {type: 'common'}; item.ticksByName = Object.fromEntries(Object.entries(ticks || {}).map(([k, v]) => [cname(k), v]).filter(([k]) => k));   // unticked classes kept (as []), so they stay unticked
+    if (item.make?.needed) item.make = {needed: true, daysBefore: item.make.by && start ? daysBefore(item.make.by, start) : 1};
     await db.set(`prizeplans/${id}/items/i${i++}`, item, false);
   }
   G.toast(`Saved the template "${name}".`);
@@ -67,6 +77,16 @@ export async function applyPlan(db, planId, cid, event) {
   let added = 0;
   for (const it of items) {
     const {id: _i, cost, ...p} = it;
+    if (p.award?.type === 'common') {
+      const {award: _a, ticksByName = {}, ...g} = p, cls = event.classes || [], key = s => String(s || '').trim().toLowerCase();
+      g.ticks = Object.fromEntries(cls.map(k => [k.id, (Object.entries(ticksByName).find(([n]) => key(n) === key(k.name))?.[1] || (g.newClasses ? [1, 2, 3] : []))]));
+      g.seen = cls.map(k => k.id); g.cost = Number(cost) || Number(g.cost) || 0;
+      if (g.make?.needed) g.make = {needed: true, by: start ? dayShift(start, -(Number(g.make.daysBefore) || 1)) : ''};
+      const gid = 'cg' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      await db.set(`contests/${cid}/commonPrizes/${gid}`, {...g, order: Date.now() + added, ts: Date.now()}, false);
+      added += await syncCommon(db, cid, {...g, id: gid, order: Date.now() + added}, cls, [], {}, null) ? 1 : 0;
+      continue;
+    }
     if (p.award?.type === 'place') {
       const k = (event.classes || []).find(x => String(x.name).trim().toLowerCase() === String(p.award.className || '').trim().toLowerCase());
       if (!k) { unmatched.add(p.award.className); continue; }

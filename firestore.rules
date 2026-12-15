@@ -267,6 +267,10 @@ service cloud.firestore {
         allow read: if isStaff(cid) || (signedIn() && get(/databases/$(database)/documents/contests/$(cid)/entries/$(request.auth.uid)).data.get('present', false) == true);
         allow write: if isStaff(cid);
       }
+      // Common prizes: one prize given to many class places (staff only; the class prizes made from it are public).
+      match /commonPrizes/{gid} {
+        allow read, write: if isStaff(cid);
+      }
       match /prizes/{pid} {
         allow read: if true;
         allow delete: if isStaff(cid);

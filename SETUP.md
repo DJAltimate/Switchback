@@ -424,3 +424,17 @@ Stored in `prizeplans/{id}` (+ `items`), `competitions/{id}/inventory` and `cont
 - If you change the dates, times, setup day, place or name of a published event and save Setup, you're asked whether to email registered drivers an updated invite. It replaces the old entry on their calendar. Each invite is one email toward Resend's 100 a day.
 - When a driver withdraws, they get a cancellation that removes the entry from their calendar (and their Show and Shine entry is removed).
 - No calendar access is asked of anyone: it all works through the email invite and the buttons.
+
+## Common prizes
+
+On **Manage → Prizes**, the **Common prizes** card lets you enter a prize once and give it to many class places.
+- **+ Trophy for every class** adds a trophy ticked for 1st, 2nd and 3rd in every class. Each one is named by its class and place, like "Pro 1st Place Trophy". Tick what goes on the trophy (event name, contest date, class, place, winner's name, plus an extra line); that text goes in the winner's email and shows on the prize.
+- **+ Common prize** (a gift card, a product…) starts with nothing ticked. Tick each class and place that gets it. The 1st/2nd/3rd buttons tick or untick a whole column, a class name ticks or unticks its row, and there are Tick all / Untick all.
+- Editing the common prize changes every ticked box. Editing one from its class card makes that one **customized** (marked * in the grid); later common edits skip it until you press **Re-link to common**.
+- Prizes added with **+ Prize** in a class card are given in addition to the common ones.
+- Unticking a box removes that prize; you're asked first if it was customized or already handed out.
+- New classes start unticked, except on prizes with **Tick classes added later too** (on by default for trophies).
+- Prize plan templates and Duplicate event keep common prizes and their ticks (matched by class name in templates).
+- E-gift codes are still entered on each class's prize, since every winner needs their own code.
+
+**After deploying:** publish the updated `firestore.rules` (new: commonPrizes).

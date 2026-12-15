@@ -5,6 +5,8 @@
 // Sent prizes are recorded on the event as prizeNotified {prizeId: time}, so a second press only sends new ones.
 import {fromFirestore} from './confirm.js';
 import {sendOne} from './push.js';
+import {engraveText} from '../public/lib/engrave.js';
+import {fmtDays} from '../public/lib/regwindow.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
 const ord = n => ['', '1st', '2nd', '3rd'][n] || n + 'th';
@@ -24,7 +26,7 @@ export function winnerEmail(c, entry, prizes, codes, site) {
   const first = esc(String(entry.name || '').split(' ')[0] || 'there'), award = awardLabel(c, prizes[0]);
   const ship = prizes.some(p => ['ship', 'owed'].includes(p.handoff)), picked = prizes.every(p => p.handoff === 'picked');
   const item = p => { const k = codes[p.id];
-    return `<tr><td style="padding:10px 0;border-top:1px solid #ddd"><b>${esc(p.title)}</b>${p.sponsor ? ` <span style="color:#666">from ${esc(p.sponsor)}</span>` : ''}${p.about ? `<br><span style="color:#666">${esc(p.about)}</span>` : ''}
+    return `<tr><td style="padding:10px 0;border-top:1px solid #ddd"><b>${esc(p.title)}</b>${p.sponsor ? ` <span style="color:#666">from ${esc(p.sponsor)}</span>` : ''}${p.about ? `<br><span style="color:#666">${esc(p.about)}</span>` : ''}${(t => t ? `<br><span style="color:#444">Trophy reads: <i>${esc(t)}</i></span>` : '')(engraveText(p, c, p.award?.type === 'place' ? ((c.classes || []).find(k => k.id === p.award.classId)?.name || '') : '', fmtDays(c)))}
       ${k?.code ? `<div style="margin-top:8px;padding:10px 12px;background:#f4efe6;border-radius:8px"><div style="font-size:12px;color:#666">Your code</div><div style="font-family:monospace;font-size:18px;font-weight:700;letter-spacing:1px">${esc(k.code)}</div>${k.noExpiry ? '<div style="font-size:12px;color:#666">Doesn’t expire</div>' : k.expires ? `<div style="font-size:12px;color:#666">Use by ${esc(k.expires)}</div>` : ''}${k.terms ? `<div style="font-size:12px;color:#444;margin-top:6px;white-space:pre-line">${esc(k.terms)}</div>` : ''}</div>` : ''}</td></tr>`; };
   return `<div style="font-family:system-ui,sans-serif;max-width:600px">
   <h2>Congratulations, you won ${esc(award)}!</h2>
