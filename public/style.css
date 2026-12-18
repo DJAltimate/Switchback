@@ -1,6 +1,9 @@
-:root{--bg:#ece4d3;--card:#fbf8f1;--ink:#26231d;--mut:#756d5e;--line:#d8cdb6;--acc:#c4501b;--acc-ink:#fff;--moss:#4f6b34;--ok:#3f6b2a;--warn:#a85d0a;--okbg:#e2ecd4;--wbg:#f6e6c8;--dark:#23251f;--rock:#3b352b;--sand:#efe6d2;--head:'Barlow Condensed','Arial Narrow',system-ui,sans-serif;--body:'Barlow',system-ui,sans-serif}
-@media(prefers-color-scheme:dark){:root{--bg:#181a15;--card:#23261f;--ink:#efe8d7;--mut:#a39b88;--line:#3a3d31;--acc:#ec7a3a;--acc-ink:#1b1408;--moss:#8fb067;--ok:#9cc472;--warn:#f0b04a;--okbg:#26321c;--wbg:#3a2d12}}
+:root{--bg:#ece4d3;--card:#fbf8f1;--ink:#26231d;--mut:#756d5e;--line:#d8cdb6;--acc:#c4501b;--acc-ink:#fff;--moss:#4f6b34;--ok:#3f6b2a;--warn:#a85d0a;--okbg:#e2ecd4;--wbg:#f6e6c8;--dark:#23251f;--rock:#3b352b;--sand:#efe6d2;--link:#a8441a;--head:'Barlow Condensed','Arial Narrow',system-ui,sans-serif;--body:'Barlow',system-ui,sans-serif}
+@media(prefers-color-scheme:dark){:root{--bg:#181a15;--card:#23261f;--ink:#efe8d7;--mut:#a39b88;--line:#3a3d31;--acc:#ec7a3a;--acc-ink:#1b1408;--moss:#8fb067;--ok:#9cc472;--warn:#f0b04a;--okbg:#26321c;--wbg:#3a2d12;--link:#f4a06a}}
 *{box-sizing:border-box}
+/* Links: the theme's own color, readable on light and dark backgrounds (browser blue was hard to read in dark mode). */
+:where(a){color:var(--link);text-underline-offset:2px}:where(a:visited){color:var(--link)}:where(a:hover){text-decoration-thickness:2px}
+:where(.top a:not(.btn):not(.brand)){color:var(--sand)}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 var(--body);-webkit-tap-highlight-color:transparent;
  background-image:repeating-radial-gradient(circle at 15% -10%,transparent 0 26px,rgba(120,100,60,.07) 26px 27px)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -100,7 +103,7 @@ body.tv main{max-width:none;padding:0;height:100vh}
 
 /* Theme: Mini Rock Rumble. Light desert-tan look matching the Crawlagon builder's Mini Rock Rumble theme:
    Neon Green #44d62c, Chocolate Brown #402000, Desert Tan, Black. Logo, wordmark and jeep cutout live in /mrr. */
-:root[data-theme="rumble"]{--bg:#efe6d2;--card:#f7f0e0;--ink:#1b1612;--mut:#6b5d4c;--line:#9c8c72;--acc:#44d62c;--acc-ink:#0c1a07;--moss:#1f7a14;--ok:#1f7a14;--warn:#8a5a00;--okbg:#dcefd0;--wbg:#f1e0b8;--dark:#1b1612;--rock:#402000;--sand:#1b1612;color-scheme:light}
+:root[data-theme="rumble"]{--link:#1f6e12;--bg:#efe6d2;--card:#f7f0e0;--ink:#1b1612;--mut:#6b5d4c;--line:#9c8c72;--acc:#44d62c;--acc-ink:#0c1a07;--moss:#1f7a14;--ok:#1f7a14;--warn:#8a5a00;--okbg:#dcefd0;--wbg:#f1e0b8;--dark:#1b1612;--rock:#402000;--sand:#1b1612;color-scheme:light}
 :root[data-theme="rumble"] body{background-image:none}
 :root[data-theme="rumble"] .top{background:#f7f0e0;color:#1b1612;border-bottom:2px solid #1b1612}
 :root[data-theme="rumble"] .brand{color:#1b1612}
