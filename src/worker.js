@@ -3,6 +3,7 @@ import {onBugPost} from './bug.js';
 import {onApplyPost, onDecisionPost} from './orgmail.js';
 import {onPerkEmail} from './perkemail.js';
 import {onCalendar} from './calendar.js';
+import {onSponsorUpdate} from './sponsorupdate.js';
 import {onPushPost, onPushKey, onPushTest} from './push.js';
 import {onRegSync, onBackups, scheduled} from './jobs.js';
 import {onResultsEmail} from './results.js';
@@ -28,6 +29,7 @@ export default {
     if (url.pathname === '/api/prize-notify' && request.method === 'POST') return onPrizeNotify({request, env});
     if (url.pathname === '/api/perk-email' && request.method === 'POST') return onPerkEmail({request, env});
     if (url.pathname === '/api/calendar' && request.method === 'POST') return onCalendar({request, env});
+    if (url.pathname === '/api/sponsor-update' && request.method === 'POST') return onSponsorUpdate({request, env});
     if (url.pathname === '/api/qr.png' && request.method === 'GET') return onQR({request, env});
     if (url.pathname === '/api/crawlagon' && request.method === 'GET') return onCrawlagon({request, env});
     if (url.pathname.startsWith('/s/')) return onShare({request, env});

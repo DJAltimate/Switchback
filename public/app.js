@@ -47,7 +47,7 @@ async function main() {
   initSS({db: () => db, esc, toast, ST: () => ST, $tb: () => $('#tabbody'), user: () => user, qrSVG, shrink: f => shrinkPhoto(f), setBisWinners,
     onVoteOpen: () => sendPush([...new Set((ST.entries || []).filter(e => !e.withdrawn).map(e => e.id))].map(uid => ({uid, title: 'Best in Show voting is open', body: `Vote for your favorite truck in each scale at ${ST.c?.name || 'the event'}.`, tag: 'vote-' + ST.cid, tab: 'vote'})))});
   initRaffle({db: () => db, esc, toast, ST: () => ST, redraw: () => draw(ST.tab), addUnsub: f => unsubs.push(f), addPrize});
-  initSponsors({db: () => db, esc, toast, dn, user: () => user, sk: n => skLines(n), comp: id => compById(id), isStaffComp: id => !!user?.admin || isModOf(id), onComps, contests: () => CONTESTS || [], onContests});
+  initSponsors({db: () => db, demo: () => DEMO, idToken: () => db.idToken(), esc, toast, dn, user: () => user, sk: n => skLines(n), comp: id => compById(id), isStaffComp: id => !!user?.admin || isModOf(id), onComps, contests: () => CONTESTS || [], onContests});
   onMine(() => who());
   onSets(() => { const el = $('#ssel'); if (el && D) el.innerHTML = soundSetOptions(); });
   watchComps(); watchContests(); onComps(() => { if (ST.c) { staffSubs(); draw(ST.tab); } who(); });
@@ -812,7 +812,9 @@ function pushCard() {
 async function pushState() {
   if (!pushOK() || !user) return;
   try { const reg = await navigator.serviceWorker.getRegistration(); const s = await reg?.pushManager.getSubscription(); const on = !!s && Notification.permission === 'granted';
-    if (on !== !!ST.pushOn) { ST.pushOn = on; const el = $('#pushcard'); if (el) el.outerHTML = pushCard(); } } catch (e) {}
+    if (on !== !!ST.pushOn) { ST.pushOn = on; const el = $('#pushcard'); if (el) el.outerHTML = pushCard(); }
+    // Organizers' alert addresses carry their email, so sponsor updates can reach them.
+    if (on && ST.staffOn && user.email && !ST.pushMailed) { ST.pushMailed = true; db.set(`contests/${ST.cid}/push/${user.uid}`, {email: user.email}, true).catch(() => {}); } } catch (e) {}
 }
 const b64u = s => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, ch => ch.charCodeAt(0)); };
 const hashOf = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].slice(0, 8).map(x => x.toString(16).padStart(2, '0')).join('');
@@ -823,7 +825,7 @@ async function pushOn() {
     const key = DEMO ? '' : (await (await fetch('/api/push/key')).json()).key;
     if (!key) return toast('Phone alerts aren’t set up for this site yet. Ask the organizer.');
     const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64u(key)}), j = sub.toJSON();
-    await db.set(`contests/${ST.cid}/push/${user.uid}`, {subs: {[await hashOf(j.endpoint)]: {endpoint: j.endpoint, keys: j.keys, ts: Date.now()}}}, true);
+    await db.set(`contests/${ST.cid}/push/${user.uid}`, {subs: {[await hashOf(j.endpoint)]: {endpoint: j.endpoint, keys: j.keys, ts: Date.now()}}, ...(user.email ? {email: user.email} : {})}, true);
     ST.pushOn = true; toast('Phone alerts are on. You’ll get one when your run moves or you’re up.');
   } catch (e) { toast('Couldn’t turn on alerts: ' + (e.message || e)); }
   const el = $('#pushcard'); if (el) el.outerHTML = pushCard();
@@ -1222,7 +1224,7 @@ async function shareLink(kind, id) {
 // data (they live in sub-collections), the announcement record, and publishing (asked in the dialog).
 const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'regOpenAt', 'regCloseAt', 'start', 'end', 'dates', 'about', 'name', 'prizeFinal', 'prizeSkip', 'prizeNotified', 'vote', 'calSeq'];
 // Fields other screens change live (prizes, voting). Saving Setup keeps their current values instead of the copy it opened with.
-const LIVE_KEYS = ['prizeFinal', 'prizeSkip', 'prizeNotified', 'vote', 'showShine', 'raffle', 'regAnnounced'];
+const LIVE_KEYS = ['prizeFinal', 'prizeSkip', 'prizeNotified', 'vote', 'showShine', 'raffle', 'regAnnounced', 'prizeOrder', 'prizeSeq'];
 const dayDiff = (a, b) => Math.round((Date.UTC(...b.split('-').map((x, i) => i === 1 ? x - 1 : +x)) - Date.UTC(...a.split('-').map((x, i) => i === 1 ? x - 1 : +x))) / 864e5);
 const addDays = (d, n) => { const [y, m, dd] = d.split('-').map(Number); return new Date(Date.UTC(y, m - 1, dd + n)).toISOString().slice(0, 10); };
 function dupDialog() {

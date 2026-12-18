@@ -268,6 +268,19 @@ service cloud.firestore {
         allow write: if isStaff(cid);
       }
       // Common prizes: one prize given to many class places (staff only; the class prizes made from it are public).
+      // How a sponsor's finished prize reached the organizer: tracking, notes and a photo stay with the organizers and that sponsor.
+      match /prizeDelivery/{pid} {
+        allow read: if isStaff(cid) || (exists(/databases/$(database)/documents/contests/$(cid)/prizes/$(pid))
+          && isSponsorFor(compOf(cid), get(/databases/$(database)/documents/contests/$(cid)/prizes/$(pid)).data.get('sponsorId', '')));
+        allow delete: if isStaff(cid);
+        allow create, update: if (isStaff(cid) || (exists(/databases/$(database)/documents/contests/$(cid)/prizes/$(pid))
+          && isSponsorFor(compOf(cid), get(/databases/$(database)/documents/contests/$(cid)/prizes/$(pid)).data.get('sponsorId', ''))))
+          && request.resource.data.keys().hasOnly(['how', 'courier', 'tracking', 'who', 'note', 'photo', 'at', 'by'])
+          && request.resource.data.get('note', '') is string && request.resource.data.get('note', '').size() <= 500
+          && request.resource.data.get('tracking', '') is string && request.resource.data.get('tracking', '').size() <= 60
+          && request.resource.data.get('who', '') is string && request.resource.data.get('who', '').size() <= 120
+          && request.resource.data.get('photo', '') is string && request.resource.data.get('photo', '').size() <= 400000;
+      }
       match /commonPrizes/{gid} {
         allow read, write: if isStaff(cid);
       }
@@ -279,14 +292,16 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['make'])
           && request.resource.data.make.get('needed', false) == resource.data.make.get('needed', false)
           && request.resource.data.make.get('by', '') == resource.data.make.get('by', '')
-          && request.resource.data.make.get('status', 'todo') in ['todo', 'made', 'delivered'];
+          && request.resource.data.make.get('status', 'todo') in ['todo', 'progress', 'made', 'delivered']
+          && request.resource.data.make.get('how', '') in [null, '', 'handoff', 'hq', 'shipped'];
         allow create, update: if isStaff(cid) && request.resource.data.get('photo', '').size() < 400000
           && request.resource.data.get('title', '') is string && request.resource.data.get('title', '').size() <= 120;
       }
       // Phone alert addresses for one person's devices. Only organizers (who send the alerts) and the person can read them.
       match /push/{uid} {
         allow read: if isStaff(cid) || (signedIn() && request.auth.uid == uid);
-        allow write: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['subs']) && request.resource.data.subs is map && request.resource.data.subs.size() <= 10;
+        allow write: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['subs', 'email']) && request.resource.data.subs is map && request.resource.data.subs.size() <= 10
+          && request.resource.data.get('email', request.auth.token.email) == request.auth.token.email;
       }
       // Two-judge scoring: which judge holds the lead and second seat on each course.
       match /seats/{course} {

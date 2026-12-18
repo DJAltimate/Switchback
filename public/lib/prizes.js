@@ -36,3 +36,13 @@ export function matchPrizes(prizes, classId, rows, skip, runs = [], at = Date.no
 }
 
 export const HANDOFF = [['pending', 'Not handed out'], ['picked', 'Picked up'], ['owed', 'Owed (winner left)'], ['ship', 'To ship'], ['shipped', 'Shipped']];
+
+// Display order of prizes within a class place: a per-class custom order first (contest.prizeSeq[classId], set by the
+// up/down arrows), then prize type in the organizer's order (event's prizeOrder.types, else the competition's), then
+// value (highest first), then when it was added.
+export const typeOrder = (c, comp) => { const t = c?.prizeOrder?.types?.length ? c.prizeOrder.types : comp?.prizeOrder?.types?.length ? comp.prizeOrder.types : KINDS.map(k => k[0]);
+  return [...t.filter(k => KINDS.some(x => x[0] === k)), ...KINDS.map(k => k[0]).filter(k => !t.includes(k))]; };
+export function prizeSort(ps, types, seq) {
+  const at = id => { const i = (seq || []).indexOf(id); return i < 0 ? 1e9 : i; }, ti = k => { const i = types.indexOf(k); return i < 0 ? 99 : i; };
+  return ps.slice().sort((a, b) => at(a.id) - at(b.id) || ti(a.kind) - ti(b.kind) || (Number(b.value) || 0) - (Number(a.value) || 0) || (a.order || 0) - (b.order || 0));
+}

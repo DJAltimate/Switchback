@@ -4,6 +4,7 @@
 //   GET  /api/backups (admin)         list backups;  GET /api/backups/<name> (admin) download one;  POST /api/backups (admin) back up now
 //   cron (every 10 min)              registration timing: see regjobs.js
 //   cron (nightly)                    back up everything to R2, keep 30 days, and sweep every open registration's waitlist.
+import {digestTick} from './sponsorupdate.js';
 import {hasSA, getDoc, listDocs, patchDoc, collectionGroup} from './gfs.js';
 import {promotions, classUsage} from '../public/lib/waitlist.js';
 import {regState} from '../public/lib/regwindow.js';
@@ -88,6 +89,7 @@ export async function onBackups({request, env}) {
 // the request limit of one run.
 export async function scheduled(event, env, ctx) {
   ctx.waitUntil((async () => {
+    if (event.cron === '0 4 * * *') { if (hasSA(env)) { try { await digestTick(env); } catch (e) {} } return; }
     if (event.cron === '0 14 * * *') { if (hasSA(env)) { try { await sponsorTick(env); } catch (e) {} } return; }
     if (event.cron === '*/10 * * * *') { if (hasSA(env)) { try { await regTick(env); } catch (e) {} } return; }
     if (event.cron === env.CRON_SWEEP || /^30 /.test(event.cron || '')) {

@@ -438,3 +438,22 @@ On **Manage → Prizes**, the **Common prizes** card lets you enter a prize once
 - E-gift codes are still entered on each class's prize, since every winner needs their own code.
 
 **After deploying:** publish the updated `firestore.rules` (new: commonPrizes).
+
+## Prize order
+
+**Manage → Prizes → Prize order** lists the prize types (Trophy, Product, Gift card…). Use the arrows to put them in the order you want; prizes in each class place show in that order, then by value (highest first). **Make this the competition default** saves it for every new event; changing it on an event affects only that event (**Use the competition default** goes back). The ↑↓ arrows on a prize inside a class card give that class its own order; **Clear custom order** puts classes back on the default.
+
+## Sponsor checklist
+
+My sponsor work now shows a checklist with four color-coded statuses: **In progress** (amber, at the top), **Not started** (red), **Complete, but not delivered** (blue), and **Delivered** (green, folded away).
+- Buttons on each prize move it along: Start → Mark complete → Mark delivered…, with Undo to step back.
+- **Mark delivered** asks how: handed off to the contest organizer, dropped off at contest headquarters (who has it or where), or shipped (courier and tracking number; the number links to the UPS, USPS, FedEx or DHL tracking page). A note and a photo can go with it.
+- **Note** on any prize sends the organizers a note.
+- Tick prizes (or a whole group) and change them all at once.
+- **Group by** Event, Award type or Class.
+- Tracking numbers, notes and photos are visible only to the organizers and that sponsor.
+- Organizers see the same colors, delivery details and notes on Manage → Prizes → Make and deliver.
+
+**Organizer alerts:** each sponsor update sends the event's moderators one phone alert (only moderators who turned on phone alerts for that event; if you had alerts on before this update, open the event once so your alerts get linked to your email). At about 10 PM Central, the moderators get **one email** for the day listing every sponsor update with tracking links. No updates, no email.
+
+**After deploying:** publish the updated `firestore.rules` (new: prizeDelivery, the In progress status, the email on alert sign-ups).

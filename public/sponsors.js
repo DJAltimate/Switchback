@@ -12,11 +12,30 @@ const esc = s => G.esc(s);
 const ord = n => ['', '1st', '2nd', '3rd'][n] || n + 'th';
 const money = v => Number(v) > 0 ? '$' + (Math.round(Number(v) * 100) / 100).toLocaleString('en-US') : '$0';
 export const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : (u && /^[\w-]+(\.[\w-]+)+/.test(u) ? 'https://' + u : '');
-export const MAKE = [['todo', 'To do'], ['made', 'Made'], ['delivered', 'Delivered to organizer']];
+export const MAKE = [['todo', 'Not started'], ['progress', 'In progress'], ['made', 'Complete'], ['delivered', 'Delivered']];
+// How a finished prize reached the organizer. Details that could be private (tracking, photo, notes) live in
+// contests/{cid}/prizeDelivery/{pid}, readable only by the organizers and that prize's sponsor.
+export const HOW = [['handoff', 'Handed off to the contest organizer'], ['hq', 'Dropped off at contest headquarters'], ['shipped', 'Shipped']];
+export const howName = h => (HOW.find(x => x[0] === h) || [, ''])[1];
+export const COURIERS = [['ups', 'UPS'], ['usps', 'USPS'], ['fedex', 'FedEx'], ['dhl', 'DHL'], ['other', 'Other']];
+export function trackUrl(courier, n) {
+  const t = encodeURIComponent(String(n || '').replace(/\s+/g, '')); if (!t) return '';
+  return {ups: `https://www.ups.com/track?tracknum=${t}`, usps: `https://tools.usps.com/go/TrackConfirmAction?tLabels=${t}`, fedex: `https://www.fedex.com/fedextrack/?trknbr=${t}`, dhl: `https://www.dhl.com/us-en/home/tracking/tracking-express.html?submit=1&tracking-id=${t}`}[courier] || '';
+}
+export function deliveryHTML(d, how, escf) {
+  const e = escf || esc; if (!how && !d) return '';
+  const c = (COURIERS.find(x => x[0] === d?.courier) || [, d?.courierName || ''])[1], u = trackUrl(d?.courier, d?.tracking);
+  return `<div class="sub spdeliv">${e(howName(how || d?.how))}${how === 'shipped' || d?.how === 'shipped' ? `${c ? ' via ' + e(c) : ''}${d?.tracking ? ` \u00b7 ${u ? `<a href="${e(u)}" target="_blank" rel="noopener">${e(d.tracking)}</a>` : e(d.tracking)}` : ''}` : ''}${d?.who ? ` \u00b7 ${e(d.who)}` : ''}${d?.note ? `<div>Note: ${e(d.note)}</div>` : ''}${d?.photo ? `<img class="pzthumb" src="${e(d.photo)}" alt="Delivery photo">` : ''}</div>`;
+}
 export const makeName = s => (MAKE.find(x => x[0] === s) || MAKE[0])[1];
 
 export function initSponsors(deps) {
   G = deps;
+  document.addEventListener('change', e => { const t = e.target.closest('[data-spc]'); if (!t) return;
+    if (t.dataset.spc === 'sel') t.checked ? SEL.add(t.dataset.k) : SEL.delete(t.dataset.k);
+    if (t.dataset.spc === 'selgrp') t.dataset.keys.split(',').forEach(k => t.checked ? SEL.add(k) : SEL.delete(k));
+    if (t.dataset.spc === 'selgrp') document.querySelectorAll('[data-spc=sel]').forEach(x => { x.checked = SEL.has(x.dataset.k); });
+    const b = document.getElementById('spbulk'); if (b) { b.hidden = !SEL.size; b.innerHTML = bulkHTML(); } });
   document.addEventListener('click', e => { const t = e.target.closest('[data-sp]'); if (t) click(t).catch(x => G.toast('Could not save: ' + (x?.message || x))); });
 }
 
@@ -116,7 +135,7 @@ export function sponsorWork(app, unsubs) {
     const links = mySponsorLinks();
     if (!G.user()) { app.innerHTML = '<h1>My sponsor work</h1><div class="card"><p>Sign in with the email the organizer added.</p><a class="btn pri" href="#/signin">Sign in</a></div>'; return; }
     if (!links.length) { app.innerHTML = `<h1>My sponsor work</h1><div class="card"><p>${esc(G.user().email)} doesn't have Sponsor access yet. Ask the organizer to add this email to your sponsor profile.</p></div>`; return; }
-    app.innerHTML = '<h1>My sponsor work</h1><p class="sub">The prizes you’re providing, by event. Mark each one made, then delivered once the organizer has it.</p>' + links.map(l => linkHTML(l)).join('');
+    app.innerHTML = '<h1>My sponsor work</h1><p class="sub">The prizes you’re providing. Start each one, mark it complete, then mark it delivered once the organizer has it or it’s shipped. Tick several to change them all at once.</p>' + links.map(l => linkHTML(l)).join('');
     links.forEach(l => load(l));
   };
   WK.draw = draw;
@@ -131,6 +150,7 @@ async function load(l) {
     let ps = []; try { ps = (await G.db().list(`contests/${e.id}/prizes`)).filter(p => p.sponsorId === l.sid); } catch (x) {}
     if (!ps.length) continue;
     for (const p of ps.filter(p => p.kind === 'egift')) { try { p._code = await G.db().get(`contests/${e.id}/prizeCodes/${p.id}`); } catch (x) { p._code = null; } }
+    await Promise.all(ps.filter(p => p.make?.needed).map(async p => { try { p._del = await G.db().get(`contests/${e.id}/prizeDelivery/${p.id}`); } catch (x) { p._del = null; } }));
     // Class entries, from the public per-class counts (registrations themselves are private); runs as a fallback.
     let drivers = 0; try { const u = (await G.db().get(`contests/${e.id}/live/classes`))?.use || {}; drivers = Object.values(u).reduce((t, x) => t + (Number(x.used) || 0), 0); } catch (x) {}
     if (!drivers) try { drivers = new Set((await G.db().list(`contests/${e.id}/runs`)).map(r => r.uid).filter(Boolean)).size; } catch (x) {}
@@ -138,6 +158,48 @@ async function load(l) {
   }
   if (!WK) return; WK.data[key] = out; WK.draw();
 }
+// ---------- the checklist ----------
+const STATUS_ORDER = ['progress', 'todo', 'made', 'delivered'];
+const SEC = {progress: ['In progress', ''], todo: ['Not started', ''], made: ['Complete, but not delivered', 'Mark these as delivered once they have been handed off to the contest organizer, or shipped.'], delivered: ['Delivered', '']};
+const st = p => STATUS_ORDER.includes(p.make?.status) ? p.make.status : 'todo';
+const groupBy = () => { try { return localStorage.getItem('spgroup') || 'event'; } catch (e) { return 'event'; } };
+const SEL = new Set();
+const KIND = {trophy: 'Trophy', product: 'Product', giftcard: 'Gift card', egift: 'E-gift card', swag: 'Swag', other: 'Other'};
+const where = (e, p) => p.award?.type === 'place' ? `${(e.classes || []).find(k => k.id === p.award.classId)?.name || 'Class'}, ${ord(p.award.place)}` : p.award?.type === 'bis' ? `Best in Show ${p.award.scale}` : p.award?.type === 'raffle' ? 'Raffle' : (p.award?.title || 'Special award');
+function itemHTML(r, p, today) {
+  const m = p.make || {}, s = st(p), due = m.by ? Math.round((Date.parse(m.by) - Date.parse(today)) / 864e5) : null, id = r.e.id + '|' + p.id;
+  const next = {todo: `<button class="btn sm" data-sp="set" data-v="progress" data-k="${esc(id)}">Start</button><button class="btn sm pri" data-sp="set" data-v="made" data-k="${esc(id)}">Mark complete</button>`,
+    progress: `<button class="btn sm pri" data-sp="set" data-v="made" data-k="${esc(id)}">Mark complete</button>`,
+    made: `<button class="btn sm pri" data-sp="deliver" data-k="${esc(id)}">Mark delivered\u2026</button>`, delivered: ''}[s];
+  const back = {progress: 'todo', made: 'progress', delivered: 'made'}[s];
+  return `<div class="spitem st-${s}"><label class="spsel"><input type="checkbox" data-spc="sel" data-k="${esc(id)}" ${SEL.has(id) ? 'checked' : ''} aria-label="Select ${esc(p.title)}"></label>
+    ${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}
+    <div class="grow"><b>${esc(p.title)}</b> <span class="pill st-${s}">${esc(makeName(s))}</span>
+      <div class="sub">${esc(where(r.e, p))}${groupBy() !== 'event' ? ' \u00b7 ' + esc(r.e.name) : ''} \u00b7 ${esc(KIND[p.kind] || 'Prize')}${Number(p.value) ? ' \u00b7 ' + money(p.value) : ''}${m.by && s !== 'delivered' ? ` \u00b7 due ${esc(m.by)}${['todo', 'progress'].includes(s) && due != null ? (due < 0 ? ' <b class="bad">(overdue)</b>' : due <= 7 ? ` (${due} day${due === 1 ? '' : 's'} left)` : '') : ''}` : ''}</div>
+      ${p.kind === 'egift' ? `<div class="sub">E-gift code: ${p._code?.code ? '<span class="pill">entered</span>' : '<span class="pill bad">needed</span>'} <button class="btn sm" data-sp="code" data-c="${esc(r.e.id)}" data-id="${esc(p.id)}">${p._code?.code ? 'Change' : 'Enter code'}</button></div>` : ''}
+      ${s === 'delivered' ? deliveryHTML(p._del, m.how) : p._del?.note ? `<div class="sub">Note: ${esc(p._del.note)}</div>` : ''}${p.about ? `<div class="sub">${esc(p.about)}</div>` : ''}</div>
+    <div class="spacts">${next}<button class="btn sm" data-sp="note" data-k="${esc(id)}">Note</button>${back ? `<button class="btn sm" data-sp="set" data-v="${back}" data-k="${esc(id)}" title="Move back to ${esc(makeName(back))}">Undo</button>` : ''}</div></div>`;
+}
+function checklist(rows, today) {
+  const items = rows.flatMap(r => r.ps.filter(p => p.make?.needed).map(p => ({r, p})));
+  if (!items.length) return '';
+  const g = groupBy(), groups = list => {
+    if (g === 'event') return rows.map(r => [`${r.e.name} \u00b7 ${fmtDays(r.e) || ''}`, list.filter(x => x.r === r)]).filter(x => x[1].length);
+    const key = x => g === 'type' ? (KIND[x.p.kind] || 'Other') : x.p.award?.type === 'place' ? ((x.r.e.classes || []).find(k => k.id === x.p.award.classId)?.name || 'Class') : 'Special awards';
+    const m = new Map(); list.forEach(x => { const k = key(x); m.set(k, [...(m.get(k) || []), x]); });
+    return [...m.entries()].sort((a, b) => a[0] === 'Special awards' ? 1 : b[0] === 'Special awards' ? -1 : a[0].localeCompare(b[0], undefined, {numeric: true}));
+  };
+  const sortIn = list => list.sort((a, b) => (a.p.make?.by || '9999').localeCompare(b.p.make?.by || '9999') || String(a.p.title).localeCompare(String(b.p.title), undefined, {numeric: true}));
+  const count = s => items.filter(x => st(x.p) === s).length;
+  return `<div class="row wrap spbar"><span class="sub">Group by</span>${[['event', 'Event'], ['type', 'Award type'], ['class', 'Class']].map(([v, l]) => `<button class="btn sm ${g === v ? 'pri' : ''}" data-sp="group" data-v="${v}">${l}</button>`).join('')}
+      <span class="grow"></span>${STATUS_ORDER.map(s => `<span class="pill st-${s}">${count(s)} ${esc(makeName(s).toLowerCase())}</span>`).join(' ')}</div>
+    <div id="spbulk" class="spbulk" ${SEL.size ? '' : 'hidden'}>${bulkHTML()}</div>
+    ${STATUS_ORDER.map(s => { const list = sortIn(items.filter(x => st(x.p) === s)); if (!list.length) return '';
+      const body = groups(list).map(([h, xs]) => `<div class="spgrp"><div class="spgh"><label><input type="checkbox" data-spc="selgrp" data-keys="${esc(xs.map(x => x.r.e.id + '|' + x.p.id).join(','))}"> ${esc(h)}</label> <span class="sub">${xs.length}</span></div>${xs.map(x => itemHTML(x.r, x.p, today)).join('')}</div>`).join('');
+      const head = `<h3 class="spsec st-${s}">${esc(SEC[s][0])} <span class="sub">${list.length}</span></h3>${SEC[s][1] ? `<p class="sub">${esc(SEC[s][1])}</p>` : ''}`;
+      return s === 'delivered' ? `<details class="spsecd"><summary>${head}</summary>${body}</details>` : head + body; }).join('')}`;
+}
+const bulkHTML = () => `<b>${SEL.size} selected</b> ${['progress', 'made'].map(v => `<button class="btn sm" data-sp="bulk" data-v="${v}">${esc(makeName(v))}</button>`).join('')}<button class="btn sm pri" data-sp="bulkdeliver">Delivered\u2026</button><button class="btn sm" data-sp="bulk" data-v="todo">Not started</button><button class="btn sm" data-sp="selclear">Clear</button>`;
 function linkHTML(l) {
   const key = l.compId + '|' + l.sid, rows = WK.data[key];
   const today = new Date().toISOString().slice(0, 10);
@@ -145,18 +207,60 @@ function linkHTML(l) {
   const up = rows.filter(r => (eventDays(r.e).end || '9999') >= today).sort((a, b) => (eventStart(a.e) || '').localeCompare(eventStart(b.e) || ''));
   const past = rows.filter(r => !up.includes(r)).sort((a, b) => (eventStart(b.e) || '').localeCompare(eventStart(a.e) || ''));
   const all = rows.flatMap(r => r.ps), value = all.reduce((t, p) => t + (Number(p.value) || 0), 0), reach = rows.reduce((t, r) => t + r.drivers, 0);
-  const label = (e, p) => p.award?.type === 'place' ? `${esc((e.classes || []).find(k => k.id === p.award.classId)?.name || 'Class')}, ${ord(p.award.place)}` : esc(p.award?.title || 'Special award');
-  const card = (r, live) => `<div class="card"><h3 style="margin:0">${esc(r.e.name)}</h3><div class="sub">${esc(fmtDays(r.e) || '')}${r.drivers ? ` · ${r.drivers} driver${r.drivers === 1 ? '' : 's'}` : ''}</div>
-    ${r.ps.map(p => { const m = p.make || {}, due = m.by ? Math.round((Date.parse(m.by) - Date.parse(today)) / 864e5) : null;
-      return `<div class="pzchip">${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}<div class="grow"><b>${esc(p.title)}</b> <span class="sub">${label(r.e, p)}${Number(p.value) ? ' · ' + money(p.value) : ''}</span>
-      ${m.needed ? `<div class="sub">${m.by ? `Made by ${esc(m.by)}${live && due != null && (m.status || 'todo') === 'todo' ? (due < 0 ? ' <b>(overdue)</b>' : due <= 7 ? ` (${due} day${due === 1 ? '' : 's'} left)` : '') : ''} · ` : ''}<span class="pill ${(m.status || 'todo') === 'todo' ? 'w' : ''}">${esc(makeName(m.status))}</span></div>` : '<div class="sub">Nothing to make: credited as your prize.</div>'}
-      ${p.kind === 'egift' ? `<div class="sub">E-gift code: ${p._code?.code ? `<span class="pill">entered</span>${p._code.noExpiry ? ' \u00b7 no expiry' : p._code.expires ? ' \u00b7 use by ' + esc(p._code.expires) : ''}` : '<span class="pill bad">needed</span>'} <button class="btn sm" data-sp="code" data-c="${esc(r.e.id)}" data-id="${esc(p.id)}">${p._code?.code ? 'Edit code' : 'Enter code'}</button></div>` : ''}
-      ${!live && p.winner?.display ? `<div class="sub">Won by ${esc(G.dn(p.winner))}</div>` : ''}${p.about ? `<div class="sub">${esc(p.about)}</div>` : ''}</div>
-      ${live && m.needed ? `<div class="row" style="flex-direction:column;gap:6px">${(m.status || 'todo') === 'todo' ? `<button class="btn sm pri" data-sp="made" data-c="${esc(r.e.id)}" data-id="${esc(p.id)}">Mark made</button>` : ''}${m.status !== 'delivered' ? `<button class="btn sm" data-sp="delivered" data-c="${esc(r.e.id)}" data-id="${esc(p.id)}">Mark delivered</button>` : `<button class="btn sm" data-sp="undo" data-c="${esc(r.e.id)}" data-id="${esc(p.id)}">Undo</button>`}</div>` : ''}</div>`; }).join('')}</div>`;
+  const other = up.flatMap(r => r.ps.filter(p => !p.make?.needed).map(p => ({r, p})));
+  const pastCard = r => `<div class="card"><h3 style="margin:0">${esc(r.e.name)}</h3><div class="sub">${esc(fmtDays(r.e) || '')}${r.drivers ? ` · ${r.drivers} driver${r.drivers === 1 ? '' : 's'}` : ''}</div>
+    ${r.ps.map(p => `<div class="pzchip">${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}<div class="grow"><b>${esc(p.title)}</b> <span class="sub">${esc(where(r.e, p))}${Number(p.value) ? ' · ' + money(p.value) : ''}</span>${p.winner?.display ? `<div class="sub">Won by ${esc(G.dn(p.winner))}</div>` : ''}</div></div>`).join('')}</div>`;
   return `<h2>${esc(l.sponsorName)} · ${esc(l.compName)}</h2>
     <div class="grid3 spstats"><div><b>${all.length}</b><span>prize${all.length === 1 ? '' : 's'} provided</span></div><div><b>${money(value)}</b><span>total value</span></div><div><b>${reach}</b><span>class entries reached</span></div></div>
-    ${up.length ? '<h3>Coming up</h3>' + up.map(r => card(r, true)).join('') : '<p class="muted">No upcoming prizes.</p>'}
-    ${past.length ? '<h3>Past events</h3>' + past.map(r => card(r, false)).join('') : ''}`;
+    ${up.length ? `<div class="card"><h3 style="margin-top:0">Your checklist</h3>${checklist(up, today) || '<p class="muted">Nothing to make for upcoming events.</p>'}</div>` : '<p class="muted">No upcoming prizes.</p>'}
+    ${other.length ? `<details class="card"><summary><b>Other prizes you're providing</b> <span class="sub">${other.length}, nothing to make</span></summary>${other.map(x => `<div class="pzchip"><div class="grow"><b>${esc(x.p.title)}</b> <span class="sub">${esc(x.r.e.name)} \u00b7 ${esc(where(x.r.e, x.p))}</span>${x.p.kind === 'egift' ? ` <button class="btn sm" data-sp="code" data-c="${esc(x.r.e.id)}" data-id="${esc(x.p.id)}">${x.p._code?.code ? 'Change code' : 'Enter code'}</button>` : ''}</div></div>`).join('')}</details>` : ''}
+    ${past.length ? '<h3>Past events</h3>' + past.map(pastCard).join('') : ''}`;
+}
+// Find a loaded prize by "cid|pid".
+function findItem(k) {
+  const [cid, pid] = String(k).split('|');
+  for (const [key, rows] of Object.entries(WK?.data || {})) for (const r of rows) if (r.e.id === cid) { const p = r.ps.find(x => x.id === pid); if (p) return {cid, pid, p, r, key}; }
+  return null;
+}
+// Change status for one or many prizes: shown at once, then saved, then the organizers get one phone alert.
+async function setStatus(keys, status, delivery) {
+  const db = G.db(), who = G.user()?.email || '', at = Date.now(), done = [];
+  const found = keys.map(findItem).filter(Boolean);
+  found.forEach(x => { x.p.make = {...(x.p.make || {}), status, at, who, how: status === 'delivered' ? delivery?.how || '' : null}; if (delivery) x.p._del = {...(x.p._del || {}), ...delivery}; });
+  WK.draw();
+  for (const x of found) {
+    await db.set(`contests/${x.cid}/prizes/${x.pid}`, {make: x.p.make});
+    if (delivery) await db.set(`contests/${x.cid}/prizeDelivery/${x.pid}`, {...delivery, at, by: who}, false);
+    done.push({cid: x.cid, pid: x.pid});
+  }
+  if (!G.demo?.() && done.length) G.idToken().then(t => fetch('/api/sponsor-update', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({idToken: t, items: done.slice(0, 40)})})).catch(() => {});
+  G.toast(found.length > 1 ? `${found.length} prizes: ${makeName(status)}.` : status === 'delivered' ? 'Marked delivered. Thank you!' : `Marked ${makeName(status).toLowerCase()}.`);
+}
+let DV = null;
+function deliverDialog(keys) {
+  DV = {keys, photo: ''};
+  const first = findItem(keys[0])?.p._del || {};
+  const ov = document.createElement('div'); ov.className = 'modal'; ov.id = 'dvm';
+  ov.innerHTML = `<div class="modalbox" style="max-width:500px"><h3 style="margin-top:0">Mark ${keys.length === 1 ? esc(findItem(keys[0])?.p.title || 'prize') : keys.length + ' prizes'} delivered</h3>
+    <div class="dvhow">${HOW.map(([v, l]) => `<label class="sswho"><input type="radio" name="dv_how" value="${v}" ${first.how === v ? 'checked' : ''}> ${esc(l)}</label>`).join('')}</div>
+    <div id="dv_ship" hidden><div class="row wrap"><label class="f2">Courier<select id="dv_courier">${COURIERS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label><label class="f2">Tracking number<input id="dv_track" autocomplete="off" spellcheck="false" maxlength="60"></label></div></div>
+    <div id="dv_whob" hidden><label class="f" id="dv_wl">Left with, or where</label><input id="dv_who" maxlength="120"></div>
+    <label class="f">Note to the organizer <span class="muted">(optional)</span></label><textarea id="dv_note" rows="2" maxlength="500"></textarea>
+    <label class="f">Photo <span class="muted">(optional: the drop-off or the shipping label)</span></label><div class="row"><img id="dv_img" class="pzthumb big" alt="" hidden><label class="btn sm">Take or choose photo<input type="file" accept="image/*" capture="environment" id="dv_file" hidden></label></div>
+    <div id="dv_err" class="sub bad"></div><div class="row" style="margin-top:12px"><button class="btn pri" data-sp="dvsave">Mark delivered</button><button class="btn" data-sp="dvx">Cancel</button></div></div>`;
+  document.body.appendChild(ov);
+  const sync = () => { const h = ov.querySelector('input[name=dv_how]:checked')?.value; $('#dv_ship').hidden = h !== 'shipped'; $('#dv_whob').hidden = !h || h === 'shipped'; $('#dv_wl').textContent = h === 'hq' ? 'Left with, or where' : 'Handed to'; };
+  ov.addEventListener('change', e => { if (e.target.name === 'dv_how') sync(); });
+  $('#dv_courier').value = first.courier || 'ups'; $('#dv_track').value = first.tracking || ''; $('#dv_who').value = first.who || ''; $('#dv_note').value = first.note || ''; sync();
+  $('#dv_file').addEventListener('change', async ev => { const f = ev.target.files?.[0]; if (!f) return; try { DV.photo = await shrinkPhoto(f); $('#dv_img').src = DV.photo; $('#dv_img').hidden = false; } catch (x) { $('#dv_err').textContent = x.message; } });
+}
+async function noteDialog(k) {
+  const x = findItem(k); if (!x) return;
+  const v = await ask({title: 'Note to the organizer', message: x.p.title, value: x.p._del?.note || '', placeholder: 'e.g. Trophies are at the shop, pick up anytime after 3 PM', ok: 'Save note'});
+  if (v === null) return;
+  x.p._del = {...(x.p._del || {}), note: String(v).trim().slice(0, 500)}; WK.draw();
+  await G.db().set(`contests/${x.cid}/prizeDelivery/${x.pid}`, {note: x.p._del.note, at: Date.now(), by: G.user()?.email || ''});
+  G.toast('Note saved for the organizer.');
 }
 
 let CD = null;
@@ -195,6 +299,21 @@ async function click(t) {
     return;
   }
   if (a === 'codex') { $('#cdm')?.remove(); return; }
+  if (a === 'group') { try { localStorage.setItem('spgroup', t.dataset.v); } catch (e) {} WK?.draw(); return; }
+  if (a === 'set') { if (t.dataset.v === 'delivered') return deliverDialog([t.dataset.k]); return setStatus([t.dataset.k], t.dataset.v); }
+  if (a === 'deliver') return deliverDialog([t.dataset.k]);
+  if (a === 'note') return noteDialog(t.dataset.k);
+  if (a === 'bulk') { const ks = [...SEL]; SEL.clear(); return setStatus(ks, t.dataset.v); }
+  if (a === 'bulkdeliver') return deliverDialog([...SEL]);
+  if (a === 'selclear') { SEL.clear(); WK?.draw(); return; }
+  if (a === 'dvx') { $('#dvm')?.remove(); return; }
+  if (a === 'dvsave') {
+    const how = document.querySelector('input[name=dv_how]:checked')?.value; if (!how) { $('#dv_err').textContent = 'Choose how it was delivered.'; return; }
+    const d = {how, note: $('#dv_note').value.trim().slice(0, 500), photo: DV.photo || findItem(DV.keys[0])?.p._del?.photo || ''};
+    if (how === 'shipped') { d.courier = $('#dv_courier').value; d.tracking = $('#dv_track').value.trim().slice(0, 60); if (!d.tracking) { $('#dv_err').textContent = 'Enter the tracking number so the organizer can follow the package.'; return; } d.who = ''; }
+    else { d.who = $('#dv_who').value.trim().slice(0, 120); d.courier = ''; d.tracking = ''; if (how === 'hq' && !d.who) { $('#dv_err').textContent = 'Say who has it or where it was left.'; return; } }
+    const ks = DV.keys; $('#dvm')?.remove(); ks.forEach(k => SEL.delete(k)); return setStatus(ks, 'delivered', d);
+  }
   if (a === 'made' || a === 'delivered' || a === 'undo') {
     const cid = t.dataset.c, path = `contests/${cid}/prizes/${t.dataset.id}`, p = await db.get(path); if (!p) return;
     const status = a === 'undo' ? 'made' : a;

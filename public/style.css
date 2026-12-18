@@ -417,3 +417,24 @@ label.f2{display:flex;flex-direction:column;gap:4px;font-weight:600;flex:1;min-w
 .cpbox{display:inline-flex;align-items:center;gap:2px;cursor:pointer}
 .cpbox input{width:22px;height:22px}
 .cpx{color:var(--acc);font-weight:700}
+
+/* ---------- Sponsor checklist status colors ---------- */
+.pill.st-todo{background:#f6dcd6;color:#8a2a17;border-color:#e7b2a6}
+.pill.st-progress{background:#fbe8c4;color:#7a4b00;border-color:#efc77a}
+.pill.st-made{background:#d9e6f7;color:#1f4f86;border-color:#a9c3e6}
+.pill.st-delivered{background:#d8efdc;color:#1f6b33;border-color:#a7d6b1}
+.spitem{display:flex;gap:10px;align-items:flex-start;padding:10px 10px 10px 12px;margin:6px 0;border:1px solid var(--line);border-left:5px solid var(--line);border-radius:10px;background:var(--card)}
+.spitem.st-todo{border-left-color:#c8553d}.spitem.st-progress{border-left-color:#e0a030}.spitem.st-made{border-left-color:#3b78c3}.spitem.st-delivered{border-left-color:#3a9a55;opacity:.85}
+.spitem .spsel input{width:22px;height:22px;margin-top:4px}
+.spacts{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.spsec{margin:18px 0 2px;padding-left:10px;border-left:5px solid var(--line)}
+.spsec.st-todo{border-left-color:#c8553d}.spsec.st-progress{border-left-color:#e0a030}.spsec.st-made{border-left-color:#3b78c3}.spsec.st-delivered{border-left-color:#3a9a55}
+.spsecd>summary{list-style:none;cursor:pointer}.spsecd>summary h3{display:inline-block}
+.spgrp{margin:6px 0 10px}.spgh{font-weight:600;margin:8px 0 2px}
+.spbar{align-items:center;gap:6px;margin-bottom:6px}
+.spbulk{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 10px;background:var(--card);border:2px solid var(--acc);border-radius:10px;margin:8px 0}
+.spdeliv a{font-weight:600}.spdeliv img{margin-top:4px}
+.potypes{margin:6px 0 10px;padding-left:22px}.potypes li{display:flex;gap:6px;align-items:center;margin:3px 0}
+.pzmove{display:inline-flex;gap:2px;margin-right:4px}
+.dvhow{display:grid;gap:6px;margin:8px 0}
+@media (max-width:560px){.spitem{flex-wrap:wrap}.spacts{flex-direction:row;flex-wrap:wrap;width:100%}}
