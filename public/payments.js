@@ -14,58 +14,76 @@ const HINT = {paypal: 'PayPal.me link or email', zelle: 'Phone number or email',
 export const methodsOf = c => PAY.map(x => x[0]).filter(m => c?.fees?.[m]);
 const money = n => '$' + (Math.round(Number(n) * 100) / 100).toLocaleString('en-US');
 const INFO = new Map();
+// Payment codes are fetched once and kept; a read that doesn't answer in 4 s (an iPhone can leave the connection
+// stalled after the screen locks) gives up rather than leaving the screen waiting.
 async function infoOf(uid) {
   if (!uid) return null;
-  if (!INFO.has(uid)) { let d = null; try { d = await G.db().get('payinfo/' + uid); } catch (e) {} INFO.set(uid, d || {}); }
-  return INFO.get(uid);
+  if (INFO.has(uid)) return INFO.get(uid);
+  let d = null;
+  try { d = await Promise.race([G.db().get('payinfo/' + uid), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 4000))]); } catch (e) { if (e.message === 'slow') return undefined; }
+  INFO.set(uid, d || {}); return INFO.get(uid);
 }
+const collector = () => G.ST().c?.payTo?.uid || G.user()?.uid;
 export function initPay(deps) {
   G = deps;
-  document.addEventListener('click', e => { const t = e.target.closest('[data-py]'); if (t) click(t).catch(x => G.toast('Could not save: ' + (x?.message || x))); });
+  document.addEventListener('click', e => { const t = e.target.closest('[data-py]'); if (t && !t.matches('select,input')) click(t).catch(x => G.toast('Could not save: ' + (x?.message || x))); });
+  // Split: typing the first amount fills in the rest; choices are remembered if the list redraws.
+  document.addEventListener('input', e => { const t = e.target.closest('[data-pya],[data-pys]'); if (!t) return; const id = t.dataset.id, sel = SEL[id] = SEL[id] || {split: true};
+    if (t.dataset.pys) sel['m' + t.dataset.pys] = t.value;
+    if (t.dataset.pya) { sel['a' + t.dataset.pya] = t.value;
+      if (t.dataset.pya === '1') { const en = G.ST().entries?.find(x => x.id === id), other = document.querySelector(`[data-pya="2"][data-id="${CSS.escape(id)}"]`);
+        if (en && other) { other.value = sel.a2 = Math.max(0, Math.round((owedOf(en) - (Number(t.value) || 0)) * 100) / 100); } } } });
 }
 
 // ---------- check-in ----------
+// Tap how they paid (the button stays lit), then "Mark paid". Split shows two rows with amounts. Nothing is saved
+// until Mark paid. Non-cash methods have a Show code button that opens the organizer's code at once.
+const SEL = {};   // entry id -> {method, split}
 export function payCheckinHTML(e, bal) {
-  const c = G.ST().c, ms = methodsOf(c); if (!e.present) return '';
+  if (!e.present) return '';
+  infoOf(collector());   // fetch the codes ahead, so Show code opens instantly
+  return `<div class="paywrap" id="pay-${esc(e.id)}">${payInner(e, bal)}</div>`;
+}
+function payInner(e, bal) {
+  const c = G.ST().c, ms = methodsOf(c);
   const paid = (e.payments || []).filter(p => Number(p.amount) > 0), paidSlots = G.slotsFor(e).filter(s => !s.free && s.run.paid);
   const undo = `<button class="btn sm" data-py="clear" data-id="${esc(e.id)}">Undo payment</button>`;
-  // Paid with the method recorded; or paid before methods were tracked (the Paid boxes were ticked), which can be undone too.
   const done = paid.length ? `<div class="paydone"><b>Paid:</b> ${paid.map(p => `${money(p.amount)} ${esc(payName(p.method))}`).join(' + ')} ${undo}</div>`
     : paidSlots.length ? `<div class="paydone"><b>Paid</b> <span class="sub">(how wasn\u2019t recorded)</span> ${undo}</div>` : '';
   if (!ms.length) return bal ? `<div class="sub">To record how people pay (cash, Venmo\u2026), tick the payment methods in Setup \u2192 Check-in and entry fees.</div>` : done;
   if (!bal) return done;
-  return `${done}<div class="paybox"><b>Collect ${money(bal)}:</b> ${ms.map(m => `<button class="btn sm ${m === 'cash' ? '' : 'pri'}" data-py="pick" data-m="${m}" data-id="${esc(e.id)}">${esc(payName(m))}</button>`).join('')}${ms.length > 1 ? `<button class="btn sm" data-py="split" data-id="${esc(e.id)}">Split between two</button>` : ''}</div>`;
+  const sel = SEL[e.id] || {}, id = esc(e.id);
+  const btn = (m, l, on, act) => `<button class="btn sm paym ${on ? 'on' : ''}" aria-pressed="${on}" data-py="${act}" data-m="${m}" data-id="${id}">${on ? '\u2713 ' : ''}${esc(l)}</button>`;
+  let step = '';
+  if (sel.split) {
+    const row = i => `<div class="row wrap payrow"><select data-pys="${i}" data-id="${id}">${ms.map(x => `<option value="${x}" ${x === (sel['m' + i] || ms[i - 1] || ms[0]) ? 'selected' : ''}>${esc(payName(x))}</option>`).join('')}</select>
+      <input type="number" min="0" step="0.01" inputmode="decimal" class="ppnum" data-pya="${i}" data-id="${id}" value="${sel['a' + i] ?? (i === 2 ? bal : '')}" placeholder="$">
+      <button class="btn sm" data-py="code" data-i="${i}" data-id="${id}">Show code</button></div>`;
+    step = `<div class="paystep">${row(1)}${row(2)}<div class="sub bad" id="payerr-${id}"></div><button class="btn pri" data-py="savesplit" data-id="${id}">Mark paid</button></div>`;
+  } else if (sel.method) {
+    step = `<div class="paystep"><button class="btn pri" data-py="save1" data-id="${id}">Mark paid ${money(bal)} by ${esc(payName(sel.method))}</button>${sel.method !== 'cash' ? ` <button class="btn" data-py="code" data-m="${sel.method}" data-id="${id}">Show ${esc(payName(sel.method))} code</button>` : ''}</div>`;
+  }
+  return `${done}<div class="paybox"><b>Collect ${money(bal)}.</b> How did they pay?</div><div class="paybox">${ms.map(m => btn(m, payName(m), !sel.split && sel.method === m, 'pick')).join('')}${ms.length > 1 ? btn('', 'Split between two', !!sel.split, 'split') : ''}</div>${step}`;
 }
 const owedOf = e => G.slotsFor(e).filter(s => !s.free && !s.run.paid).reduce((a, s) => a + s.fee, 0);
+function redraw(e) { const el = document.getElementById('pay-' + e.id); if (el) el.innerHTML = payInner(e, owedOf(e)); }
 async function record(e, list) {
   const by = G.user()?.email || '', at = Date.now();
+  delete SEL[e.id];
   await G.db().set(`contests/${G.ST().cid}/entries/${e.id}`, {payments: [...(e.payments || []), ...list.map(p => ({method: p.method, amount: Math.round(Number(p.amount) * 100) / 100, at, by}))]});
   for (const s of G.slotsFor(e).filter(s => !s.free && !s.run.paid)) await G.patchRun(e, s, {paid: true});
   G.toast(`${e.name}: paid ${list.map(p => `${money(p.amount)} ${payName(p.method)}`).join(' + ')}.`);
 }
-// The organizer's code for one method, big enough to scan from across the table.
+// The organizer's code for one method, big enough to scan from across the table. Opens at once; fills in when loaded.
 function codeHTML(info, m, amount) {
+  if (info === undefined) return `<p class="note">Couldn\u2019t load the code (slow connection). Close this and tap Show code again.</p>`;
   const x = info?.[m] || {};
   if (!x.qr && !x.handle) return `<p class="note">No ${esc(payName(m))} code saved yet. ${G.ST().c.payTo?.uid === G.user()?.uid || !G.ST().c.payTo ? 'Add it in <a href="#/me">My garage</a> \u2192 Payment codes.' : `Ask ${esc(G.ST().c.payTo.name || 'the organizer')} to add it in My garage.`}</p>`;
   return `<div class="paycode">${x.qr ? `<img src="${esc(x.qr)}" alt="${esc(payName(m))} code">` : ''}${x.handle ? `<div class="payhandle">${esc(x.handle)}</div>` : ''}<div class="sub">Pay ${money(amount)} by ${esc(payName(m))}${G.ST().c.payTo?.name ? ' to ' + esc(G.ST().c.payTo.name) : ''}</div></div>`;
 }
-let PD = null;
-async function pickDialog(e, m) {
-  const bal = owedOf(e);
-  if (m === 'cash') return record(e, [{method: 'cash', amount: bal}]);
-  const info = await infoOf(G.ST().c.payTo?.uid || G.user()?.uid);
-  PD = {e, list: [{method: m, amount: bal}]};
-  modal(`<h3 style="margin-top:0">${esc(e.name)}: ${money(bal)} by ${esc(payName(m))}</h3>${codeHTML(info, m, bal)}
-    <div class="row" style="margin-top:12px"><button class="btn pri" data-py="save">Mark paid ${money(bal)}</button><button class="btn" data-py="x">Cancel</button></div>`);
-}
-async function splitDialog(e) {
-  const bal = owedOf(e), ms = methodsOf(G.ST().c), info = await infoOf(G.ST().c.payTo?.uid || G.user()?.uid);
-  PD = {e, info, bal};
-  const row = (i, m) => `<div class="row wrap" style="align-items:end"><label class="f2">Method<select id="ps_m${i}">${ms.map(x => `<option value="${x}" ${x === m ? 'selected' : ''}>${esc(payName(x))}</option>`).join('')}</select></label><label class="f2">Amount<input type="number" id="ps_a${i}" min="0" step="0.01" inputmode="decimal"></label><button class="btn sm" data-py="show" data-i="${i}">Show code</button></div>`;
-  modal(`<h3 style="margin-top:0">${esc(e.name)}: split ${money(bal)}</h3>${row(1, ms[0])}${row(2, ms[1] || ms[0])}<div id="ps_code"></div><div id="ps_err" class="sub bad"></div>
-    <div class="row" style="margin-top:12px"><button class="btn pri" data-py="ssave">Mark paid</button><button class="btn" data-py="x">Cancel</button></div>`);
-  $('#ps_a1').value = ''; $('#ps_a2').value = bal;
-  $('#ps_a1').addEventListener('input', () => { const a = Number($('#ps_a1').value) || 0; $('#ps_a2').value = Math.max(0, Math.round((bal - a) * 100) / 100); });
+async function showCode(e, m, amount) {
+  modal(`<h3 style="margin-top:0">${esc(e.name)}: ${money(amount)} by ${esc(payName(m))}</h3><div id="pycode"><p class="muted">Loading the code\u2026</p></div><div class="row" style="margin-top:12px"><button class="btn pri" data-py="x">Done</button></div>`);
+  const info = await infoOf(collector()), el = document.getElementById('pycode'); if (el) el.innerHTML = codeHTML(info, m, amount);
 }
 function modal(html) { $('#pym')?.remove(); const ov = document.createElement('div'); ov.className = 'modal'; ov.id = 'pym'; ov.innerHTML = `<div class="modalbox" style="max-width:460px">${html}</div>`; document.body.appendChild(ov); }
 
@@ -93,14 +111,21 @@ async function saveCodes() {
 async function click(t) {
   const a = t.dataset.py, e = t.dataset.id && G.ST().entries?.find(x => x.id === t.dataset.id);
   if (a === 'x') { $('#pym')?.remove(); return; }
-  if (a === 'pick' && e) return pickDialog(e, t.dataset.m);
-  if (a === 'split' && e) return splitDialog(e);
-  if (a === 'save') { $('#pym')?.remove(); return record(PD.e, PD.list); }
-  if (a === 'show') { const m = $('#ps_m' + t.dataset.i).value, amt = Number($('#ps_a' + t.dataset.i).value) || 0; $('#ps_code').innerHTML = m === 'cash' ? '<p class="note">Cash: nothing to show.</p>' : codeHTML(PD.info, m, amt); return; }
-  if (a === 'ssave') {
-    const l = [1, 2].map(i => ({method: $('#ps_m' + i).value, amount: Number($('#ps_a' + i).value) || 0})).filter(x => x.amount > 0), sum = l.reduce((s, x) => s + x.amount, 0);
-    if (Math.abs(sum - PD.bal) > 0.009) { $('#ps_err').textContent = `The two amounts add up to ${money(sum)}, but ${money(PD.bal)} is owed.`; return; }
-    $('#pym')?.remove(); return record(PD.e, l);
+  if (a === 'pick' && e) { SEL[e.id] = {method: t.dataset.m}; return redraw(e); }
+  if (a === 'split' && e) { SEL[e.id] = SEL[e.id]?.split ? {} : {split: true}; return redraw(e); }
+  if (a === 'save1' && e) { const m = SEL[e.id]?.method; if (m) return record(e, [{method: m, amount: owedOf(e)}]); return; }
+  if (a === 'code' && e) {
+    if (t.dataset.m) return showCode(e, t.dataset.m, owedOf(e));
+    const i = t.dataset.i, m = document.querySelector(`[data-pys="${i}"][data-id="${CSS.escape(e.id)}"]`)?.value, amt = Number(document.querySelector(`[data-pya="${i}"][data-id="${CSS.escape(e.id)}"]`)?.value) || 0;
+    if (m === 'cash') return G.toast('Cash: nothing to show.');
+    return showCode(e, m, amt);
+  }
+  if (a === 'savesplit' && e) {
+    const bal = owedOf(e), q = (k, i) => document.querySelector(`[data-py${k}="${i}"][data-id="${CSS.escape(e.id)}"]`);
+    const l = [1, 2].map(i => ({method: q('s', i).value, amount: Number(q('a', i).value) || 0})).filter(x => x.amount > 0), sum = l.reduce((s, x) => s + x.amount, 0);
+    const err = document.getElementById('payerr-' + e.id);
+    if (Math.abs(sum - bal) > 0.009) { if (err) err.textContent = `The two amounts add up to ${money(sum)}, but ${money(bal)} is owed.`; return; }
+    return record(e, l);
   }
   if (a === 'clear' && e) {
     if (await ask({title: 'Undo payment?', message: `Are you sure you want to undo ${e.name}\u2019s payment? Their entries go back to unpaid.`, input: false, ok: 'Undo payment', cancel: 'Keep it', danger: true}) === null) return;

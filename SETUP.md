@@ -464,7 +464,7 @@ My sponsor work now shows a checklist with four color-coded statuses: **In progr
 
 - **Setup → Check-in and entry fees:** tick how the event takes money (Cash, PayPal, Zelle, Venmo, Cash App). **Use my payment codes** makes your codes the ones shown at the table.
 - **My garage → Payment codes** (organizers only): your PayPal, Zelle, Venmo and Cash App handle and/or a picture of your QR code. They follow you to every event you run. Anyone signed in can see them, the same as showing your code at the table.
-- **At check-in:** after you mark a driver present, the card shows **Collect $X** with a button per method. Cash records it at once. Other methods show your code big enough to scan, then **Mark paid**. **Split between two** takes two methods and amounts (they must add up to what's owed). Recording a payment ticks Paid on all their entries. **Undo payment** (after a confirmation) clears it and puts their entries back to unpaid. Drivers who were marked Paid before methods were tracked show "Paid (how wasn't recorded)" with the same Undo payment button. If no methods are ticked in Setup, the card says so.
+- **At check-in:** after you mark a driver present, the card shows **Collect $X. How did they pay?** Tap the method (it lights up), then **Mark paid**. For PayPal, Zelle, Venmo and Cash App, **Show code** opens your code big enough to scan. **Split between two** lights up and shows two rows (method and amount; typing the first amount fills in the rest), then **Mark paid**. Nothing is saved until Mark paid. Recording a payment ticks Paid on all their entries.
 - The Dashboard's Collected tile shows totals by method.
 
 ## No-show timer
