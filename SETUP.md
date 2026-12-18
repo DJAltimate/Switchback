@@ -459,3 +459,14 @@ My sponsor work now shows a checklist with four color-coded statuses: **In progr
 **Overdue and received (organizers).** On Make and deliver, prizes past their made-by date that aren't complete get a red **Overdue** badge and go to the top. For each sponsor with overdue prizes there's a **Nudge** button: one reminder email to that sponsor's Sponsor-access contacts listing what's overdue (replies come to you), at most once a day per sponsor per event. Delivered prizes have a **Received** checkbox: tick it when the prize is in your hands, so a shipped prize shows as arrived. The sponsor sees "Organizer received it ✓".
 
 **After deploying:** publish the updated `firestore.rules` (new: prizeDelivery, the In progress status, received, the email on alert sign-ups).
+
+## Entry fees at check-in
+
+- **Setup → Check-in and entry fees:** tick how the event takes money (Cash, PayPal, Zelle, Venmo, Cash App). **Use my payment codes** makes your codes the ones shown at the table.
+- **My garage → Payment codes** (organizers only): your PayPal, Zelle, Venmo and Cash App handle and/or a picture of your QR code. They follow you to every event you run. Anyone signed in can see them, the same as showing your code at the table.
+- **At check-in:** after you mark a driver present, the card shows **Collect $X** with a button per method. Cash records it at once. Other methods show your code big enough to scan, then **Mark paid**. **Split between two** takes two methods and amounts (they must add up to what's owed). Recording a payment ticks Paid on all their entries. **Change** clears it.
+- The Dashboard's Collected tile shows totals by method.
+
+## No-show timer
+
+**Setup → Check-in and entry fees → No-show timer:** turn it on and set the minutes. When a driver is called, run control counts down; once time is up it turns red, and **No-show (to back)** moves them to the back of the line with one tap. The driver's phone shows the same countdown.

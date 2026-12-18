@@ -438,3 +438,10 @@ label.f2{display:flex;flex-direction:column;gap:4px;font-weight:600;flex:1;min-w
 .pzmove{display:inline-flex;gap:2px;margin-right:4px}
 .dvhow{display:grid;gap:6px;margin:8px 0}
 @media (max-width:560px){.spitem{flex-wrap:wrap}.spacts{flex-direction:row;flex-wrap:wrap;width:100%}}
+
+/* ---------- Entry fees and no-show timer ---------- */
+.paybox,.paydone{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
+.paycode{text-align:center;margin:10px 0}.paycode img{max-width:min(320px,80vw);background:#fff;padding:8px;border-radius:10px}
+.payhandle{font-size:24px;font-weight:700;margin:6px 0;word-break:break-all}
+.paycard{padding:10px 12px}
+.nstimer{margin-top:6px;font-weight:700;color:var(--mut)}.nstimer.late{color:#b3261e}

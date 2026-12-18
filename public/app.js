@@ -20,6 +20,7 @@ import {initSponsors, sponsorsPage, sponsorWork, watchSponsors, onSponsors, spon
 import {initPrizes, prizesTab, prizeInfoHTML, prizeLine, applyPlan, setBisWinners, addPrize} from './prizes.js';
 import {initSS, ssRegInit, ssRegHTML, ssCheck, ssSnapshot, ssSaveFromForm, ssCheckinBit, ssSetupCard, voteTvHTML, votePage, bisWinnersHTML} from './showshine.js';
 import {initRaffle, perksDriverHTML} from './raffle.js';
+import {initPay, payCheckinHTML, byMethod, PAY} from './payments.js';
 import {initSounds, soundsPage, watchSets, onSets, visibleSets, setById} from './sounds.js';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -35,7 +36,7 @@ async function main() {
   // Every live feed notes when it last delivered data, so a bug report can show a stalled feed.
   { const w = db.watch.bind(db); db.watch = (p, cb) => w(p, v => { feedSeen(p); cb(v); }); }
   initBugs({db: () => db, user: () => user, esc, toast, state: diagState});
-  initProfile({db: () => db, user: () => user, esc, toast, contests: () => CONTESTS || [], rankClass, fmtTime, state: ST});
+  initProfile({db: () => db, user: () => user, esc, toast, contests: () => CONTESTS || [], rankClass, fmtTime, state: ST, isOrg: () => !!user?.admin || myComps().length > 0});
   document.addEventListener('click', e => { const t = e.target.closest?.('[data-a],[data-bug],button,a.tab'); if (t) blog('tap ' + (t.dataset.a || t.dataset.bug || '') + ' "' + (t.textContent || '').trim().slice(0, 30) + '"'); }, true);
   initOrgs({db: () => db, user: () => user, esc, toast, idToken: () => db.idToken(), sk: n => skLines(n), setApps: n => { const b = $('#appn'); if (b) { b.textContent = n || ''; b.hidden = !n; } },
     addUnsub: f => unsubs.push(f), theme: t => applyTheme(t), titleHtml: c => titleHtml(c), themes: () => THEMES, dateStr: c => dateStr(c).replace(/&amp;/g, '&'), contests: () => CONTESTS, onContests,
@@ -46,6 +47,8 @@ async function main() {
   initPrizes({db: () => db, esc, toast, ST: () => ST, dn, user: () => user, $tb: () => $('#tabbody'), audit: (...x) => audit(...x), redraw: () => draw(ST.tab), addUnsub: f => unsubs.push(f), demo: () => DEMO, idToken: () => db.idToken(), comp: id => compById(id), contests: () => CONTESTS || []});
   initSS({db: () => db, esc, toast, ST: () => ST, $tb: () => $('#tabbody'), user: () => user, qrSVG, shrink: f => shrinkPhoto(f), setBisWinners,
     onVoteOpen: () => sendPush([...new Set((ST.entries || []).filter(e => !e.withdrawn).map(e => e.id))].map(uid => ({uid, title: 'Best in Show voting is open', body: `Vote for your favorite truck in each scale at ${ST.c?.name || 'the event'}.`, tag: 'vote-' + ST.cid, tab: 'vote'})))});
+  initPay({db: () => db, esc, toast, ST: () => ST, user: () => user, slotsFor: e => slotsFor(e), patchRun: (e, s, p) => patchRun(e, s, p), shrink: (f, m, t) => shrinkPhoto(f, m, t),
+    setPayTo: () => { if (!D) return; D.payTo = {uid: user.uid, name: user.name || user.email}; ST.drawn = null; setup(); }});
   initRaffle({db: () => db, esc, toast, ST: () => ST, redraw: () => draw(ST.tab), addUnsub: f => unsubs.push(f), addPrize});
   initSponsors({db: () => db, demo: () => DEMO, idToken: () => db.idToken(), esc, toast, dn, user: () => user, sk: n => skLines(n), comp: id => compById(id), isStaffComp: id => !!user?.admin || isModOf(id), onComps, contests: () => CONTESTS || [], onContests});
   onMine(() => who());
@@ -386,7 +389,7 @@ function calButtons(entry) {
     <a class="btn sm" href="data:text/calendar;charset=utf-8,${encodeURIComponent(ics)}" download="${esc(fname)}.ics">Apple / Outlook (.ics)</a></div>`;
 }
 // The calendar changes for drivers when the dates, times, setup days or place change.
-const calKey = c => JSON.stringify([c.name, c.start, c.end, c.dayStart || '', c.dayEnd || '', c.tz || '', c.location || '', (c.dates || []).filter(d => /set\s*-?up/i.test(d.label || '')).map(d => d.date)]);
+const calKey = c => JSON.stringify([c.name, eventDays(c).start || '', eventDays(c).end || '', c.dayStart || '', c.dayEnd || '', tzOf(c), c.location || '', (c.dates || []).filter(d => /set\s*-?up/i.test(d.label || '')).map(d => d.date)]);
 async function calUpdate() {
   const n = (ST.entries || []).filter(e => !e.withdrawn).length; if (!n) return;
   const go = await ask({title: 'Update drivers\u2019 calendars?', message: `The date, time or place changed. Send the ${n} registered driver${n === 1 ? '' : 's'} an updated calendar invite by email? Each one counts toward the email plan\u2019s 100 a day.`, ok: 'Send updates', cancel: 'Not now'});
@@ -457,6 +460,7 @@ function ckList() {
     return `<div class="card ${e.present ? 'here' : ''}"><div class="row" data-a="tog" data-id="${e.id}" style="cursor:pointer"><div class="grow"><b>${esc(e.name)}</b><div class="sub">${e.withdrawn ? '<span class="pill w">withdrew</span> ' : ''}${ss.length} entr${ss.length === 1 ? 'y' : 'ies'}${e.free ? ' · ' + e.free + ' free' : ''}${e.present ? ' · here' : ''}</div></div><b style="color:var(--${bal ? 'warn' : 'ok'})">${bal ? 'Owes $' + bal : 'Paid'}</b></div>
     ${open ? `<div class="row" style="margin:10px 0"><button class="btn ${e.present ? 'ok' : 'herebtn'}" data-a="here" data-id="${e.id}">${e.present ? '✓ Present' : 'Mark present'}</button>
      ${ssCheckinBit(e)}<span class="step" style="margin-left:auto">Free <button data-a="fm" data-id="${e.id}">−</button><b>${e.free || 0}</b><button data-a="fp" data-id="${e.id}">+</button></span></div>
+     ${payCheckinHTML(e, bal)}
      <div>${e.freeAsk ? `<span class="pill">${esc(formOf(c).freeAskLabel || 'free entry question')}</span>` : ''}${e.setup ? '<span class="pill">setup help</span>' : ''}${e.judge !== 'no' ? '<span class="pill">judge</span>' : ''}${e.young ? `<span class="pill">${e.young} young driver${e.young > 1 ? 's' : ''}</span>` : ''}</div>
      ${ss.map(s => `<div class="ent"><div><b>${esc(s.k.name)}</b><div class="sub">${s.i === 0 && e.adult ? esc(e.name) : 'Driver ' + (s.i + 1)} ${s.free ? '<span class="fee free">FREE</span>' : `<button class="fee" data-a="rate" data-id="${e.id}" data-s="${s.id}">${s.young ? '17 &amp; under · $' + s.k.feeYoung : '18+ · $' + s.k.feeAdult}</button>`}</div></div>
        <div class="cks">${ck(e.id, s.id, 'paid', 'Paid', s.free || s.run.paid, s.free)}${ck(e.id, s.id, 'tech', 'Tech', s.run.tech)}</div></div>`).join('')}
@@ -514,7 +518,7 @@ function runControl() {
   + c.courses.map(co => { const o = q.courses[co.id];
     return `<div class="course"><h3>${esc(co.name)}</h3>
     <div class="sub">Now running</div>${o.running ? `<div class="now">${esc(o.running.display)}</div><div class="sub">${esc(cls(o.running.classId))}</div><button class="btn ok" data-a="st" data-r="${o.running.id}" data-v="done">End run (no score)</button> <button class="btn warn" data-a="st" data-r="${o.running.id}" data-v="back">Back to line</button>` : '<div class="muted">Nobody</div>'}
-    <div class="sub" style="margin-top:10px">Called to the line</div>${o.called ? `<div class="now">${esc(dn(o.called))}</div><div class="sub">${esc(cls(o.called.classId))}</div>${seatDoc(co.id).lead?.uid ? `<span class="note">${esc(leadFirst(co.id))} starts this run from the judge screen.</span>` : `<button class="btn pri" data-a="rcstart" data-r="${o.called.id}">Start run</button>`} <button class="btn warn" data-a="st" data-r="${o.called.id}" data-v="back">No-show (to back)</button>` : '<div class="muted">Nobody</div>'}
+    <div class="sub" style="margin-top:10px">Called to the line</div>${o.called ? `<div class="now">${esc(dn(o.called))}</div><div class="sub">${esc(cls(o.called.classId))}</div>${seatDoc(co.id).lead?.uid ? `<span class="note">${esc(leadFirst(co.id))} starts this run from the judge screen.</span>` : `<button class="btn pri" data-a="rcstart" data-r="${o.called.id}">Start run</button>`} <button class="btn warn" data-a="st" data-r="${o.called.id}" data-v="back">No-show (to back)</button>${noShowTimer(o.called)}` : '<div class="muted">Nobody</div>'}
     <div class="sub" style="margin-top:10px">On deck (${o.waitingCount} waiting)</div>
     ${o.onDeck.map((r, i) => `<div class="deck row"><div class="grow"><b>${esc(dn(r))}</b> <span class="sub">${esc(cls(r.classId))}</span></div>${i === 0 && !o.called && !o.running ? `<button class="btn pri sm" data-a="st" data-r="${r.id}" data-v="called">Call</button>` : ''}<button class="btn sm" data-a="st" data-r="${r.id}" data-v="back">To back</button></div>`).join('') || '<div class="muted">Nobody ready. Check people in and tick tech.</div>'}
     ${TWO() ? `<div class="sub" style="margin-top:10px">Scoring seats</div><div class="row"><span class="pill">Lead: ${esc(seatDoc(co.id).lead?.name || 'open')}</span><span class="pill">Second: ${esc(seatDoc(co.id).second?.name || 'open')}</span>${seatDoc(co.id).lead || seatDoc(co.id).second ? `<button class="btn sm" data-a="clearseat" data-c="${co.id}">Clear seats</button>` : ''}</div>` : ''}
@@ -523,6 +527,21 @@ function runControl() {
     <select data-a="addj" data-c="${co.id}"><option value="">+ add judge</option>${vols.filter(v => !(dutyMap()[co.id] || []).includes(v.uid)).map(v => `<option value="${v.uid}">${esc(v.name)} (${v.tag})</option>`).join('')}</select></div></div>`; }).join('')
     + '<p class="sub">Judges score on the Judge tab. "End run (no score)" skips scoring; you can add a score later under Scores.</p>';
 }
+// No-show timer: counts down from when a driver is called (Setup \u2192 Check-in \u2192 No-show timer).
+const noShowMs = () => ST.c?.noShow?.on ? Math.max(1, Number(ST.c.noShow.mins) || 3) * 60e3 : 0;
+function noShowTimer(r) {
+  const ms = noShowMs(); if (!ms || !r.calledAt) return '';
+  return `<div class="nstimer" data-until="${r.calledAt + ms}"></div>`;
+}
+function tickNoShow() {
+  document.querySelectorAll('.nstimer[data-until]').forEach(el => {
+    const left = Number(el.dataset.until) - now(), late = left <= 0, s = Math.ceil(Math.abs(left) / 1000);
+    const t = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    el.classList.toggle('late', late);
+    el.textContent = late ? `No-show: ${t} over the time to reach the line` : `${t} to reach the line`;
+  });
+}
+setInterval(tickNoShow, 1000);
 async function setState(rid, v) {
   const r = ST.runs.find(x => x.id === rid), p = `contests/${ST.cid}/runs/${rid}`;
   if (v === 'back') return db.set(p, {state: 'waiting', seq: Date.now(), skips: (r.skips || 0) + 1});
@@ -998,7 +1017,7 @@ async function ckScan() {
 function ckScanStop() { scanStream?.getTracks().forEach(t => t.stop()); scanStream = null; document.querySelector('.scanov')?.remove(); }
 function myCard() {
   const m = myRuns(); if (!m.length) return '';
-  return `<div class="card mine ${m.some(x => x.lvl >= 2) ? 'hot' : ''}"><h3>Your runs</h3>${m.map(x => `<div class="mrow lv${x.lvl}"><b>${esc(x.cls)}${x.driver ? ` <span class="sub">${x.driver}</span>` : ''}</b><span>${esc(x.text)}</span></div>`).join('')}
+  return `<div class="card mine ${m.some(x => x.lvl >= 2) ? 'hot' : ''}"><h3>Your runs</h3>${m.map(x => `<div class="mrow lv${x.lvl}"><b>${esc(x.cls)}${x.driver ? ` <span class="sub">${x.driver}</span>` : ''}</b><span>${esc(x.text)}${x.r.state === 'called' ? noShowTimer(x.r) : ''}</span></div>`).join('')}
   ${'Notification' in window || navigator.vibrate ? '<p class="sub">Keep this page open: your phone will beep when you\u2019re on deck.</p>' : ''}</div>`;
 }
 function myAlerts() {
@@ -1049,7 +1068,7 @@ function dash() {
   const ck = f => `#/c/${ST.cid}/checkin" data-a="ckgo" data-f="${f}`;
   $('#tabbody').innerHTML = `<div class="dgrid">
     ${tile(`${here.length}/${es.length}`, 'checked in', away ? `${away} not here yet` : 'everyone is here', ck('away'))}
-    ${tile('$' + coll, 'collected', `of $${owed} owed${freeN ? ` \u00b7 ${freeN} free ($${freeVal})` : ''}`, ck('owes'))}
+    ${tile('$' + coll, 'collected', `of $${owed} owed${freeN ? ` \u00b7 ${freeN} free ($${freeVal})` : ''}${byMethod(es) ? ' \u00b7 ' + byMethod(es) : ''}`, ck('owes'))}
     ${tile(owesN, owesN === 1 ? 'person owes money' : 'people owe money', owesN ? '$' + (owed - coll) + ' outstanding' : 'all paid up', ck('owes'))}
     ${tile(techN, 'here, need tech', techN ? 'tap to see who' : 'all teched', ck('tech'))}
     ${tile(`${done}/${liveRuns.length}`, 'runs done', liveRuns.length ? Math.round(100 * done / liveRuns.length) + '% complete' : '', `#/c/${ST.cid}/run`)}
@@ -1309,6 +1328,14 @@ function setup() {
   <div class="card"><h3>Sounds</h3><p class="sub">${compById(D.compId) ? `By default this event uses the ${esc(compById(D.compId).name)} sound pack for the countdown, timer and call sounds. Pick a saved set to give just this event different sounds.` : 'Pick a saved set of sounds for this event, or keep the built-in sounds.'}</p>
   <label class="f">Sounds for this event</label><select id="ssel" data-p="soundSet">${soundSetOptions()}</select><p class="sub">Changes apply right away on every device.</p>
   ${compById(D.compId) ? `<a class="btn sm" href="#/k/${D.compId}/sounds">Edit sound pack and sets</a>` : ''}</div>
+  <div class="card"><h3>Check-in and entry fees</h3>
+    <label class="f">How this event takes entry fees</label><div class="row wrap">${PAY.map(([m, l]) => `<label style="font-weight:400"><input type="checkbox" data-p="fees.${m}" ${D.fees?.[m] ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+    <p class="sub">At check-in, after a driver is marked present, you pick how they paid (or split it between two). For PayPal, Zelle, Venmo and Cash App, the payment code shows for them to scan.</p>
+    <div class="row wrap" style="align-items:center"><span>Payment codes shown: <b>${D.payTo?.name ? esc(D.payTo.name) + '\u2019s' : 'whoever is checking people in'}</b></span><button class="btn sm" data-py="payme">Use my payment codes</button><a class="btn sm" href="#/me">Edit my codes in My garage</a></div>
+    <h4>No-show timer</h4>
+    <label class="f" style="font-weight:400"><input type="checkbox" data-p="noShow.on" ${D.noShow?.on ? 'checked' : ''}> When a driver is called, count down the time they have to reach the line</label>
+    <label class="f2">Minutes to reach the line<input type="number" min="1" max="30" step="1" data-p="noShow.mins" data-n="1" value="${Number(D.noShow?.mins) || 3}"></label>
+    <p class="sub">When time runs out, run control shows it in red, and one tap on <b>No-show (to back)</b> moves them to the back of the line. The driver's phone shows how long they have.</p></div>
   ${ssSetupCard()}
   <div class="card"><h3>Courses</h3>${(D.courses || []).map((co, i) => `<div class="row"><input type="text" class="grow" data-p="courses.${i}.name" value="${esc(co.name)}"><button class="rm" data-a="delcourse" data-i="${i}">remove</button></div>
     <div class="row cgrow"><input type="url" class="grow" id="cg_${i}" placeholder="Crawlagon share link (optional)" value="${esc(co.crawlagon || '')}"><button class="btn sm" data-a="cgimport" data-i="${i}">${co.map ? 'Re-import' : 'Import'}</button></div>
@@ -1341,7 +1368,7 @@ function setup() {
   <button class="btn warn" data-a="delcontest">Delete event\u2026</button></div>`;
 }
 function get(o, p) { return p.split('.').reduce((a, k) => a?.[k], o) ?? ''; }
-function put(o, p, v) { const ks = p.split('.'); ks.slice(0, -1).reduce((a, k) => a[k], o)[ks.at(-1)] = v; }
+function put(o, p, v) { const ks = p.split('.'); ks.slice(0, -1).reduce((a, k) => (a[k] = a[k] ?? {}), o)[ks.at(-1)] = v; }
 
 // ---------- judging ----------
 // ---------- judges on duty ----------

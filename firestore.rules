@@ -57,6 +57,11 @@ service cloud.firestore {
     }
     // Competitions (series such as Mini Rock Rumble). Public to read; admins create them (usually by approving an application);
     // moderators edit their own, but can't change its status.
+    // An organizer's payment codes (PayPal, Zelle, Venmo, Cash App), shown at check-in for people to pay them.
+    match /payinfo/{uid} {
+      allow read: if signedIn();
+      allow write: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['paypal', 'zelle', 'venmo', 'cashapp']);
+    }
     match /competitions/{compId} {
       allow read: if true;
       allow create, delete: if isAdmin();
