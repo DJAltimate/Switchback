@@ -203,13 +203,20 @@ function specialCard(title, ps) {
 function makeBoard() {
   const list = P().filter(p => p.make?.needed).sort((a, b) => String(a.make.by || '9').localeCompare(String(b.make.by || '9')));
   const comp = C().compId; if (!list.length) return comp ? `<p class="sub"><a href="#/k/${esc(comp)}/sponsors">Manage sponsors and Sponsor access →</a></p>` : '';
-  const left = list.filter(p => p.make.status !== 'delivered').length;
   const where = p => p.award?.type === 'place' ? `${esc((C().classes || []).find(k => k.id === p.award.classId)?.name || '')}, ${ord(p.award.place)}` : esc(p.award?.title || '');
+  const today = new Date().toLocaleDateString('en-CA');
   const rank = {progress: 0, todo: 1, made: 2, delivered: 3}, stOf = p => p.make.status in rank ? p.make.status : 'todo';
+  const late = p => ['todo', 'progress'].includes(stOf(p)) && p.make.by && p.make.by < today;
+  const left = list.filter(p => stOf(p) !== 'delivered').length, waiting = list.filter(p => stOf(p) === 'delivered' && !p.make.received).length;
   const counts = Object.keys(rank).map(s => [s, list.filter(p => stOf(p) === s).length]).filter(x => x[1]);
-  list.sort((a, b) => rank[stOf(a)] - rank[stOf(b)]);
-  return `<details class="card" open><summary><b>Make and deliver</b> <span class="sub">${left ? `${left} of ${list.length} still to be delivered` : 'everything delivered'}</span></summary><p class="sub">Sponsors check these off on their own page. ${counts.map(([s, n]) => `<span class="pill st-${s}">${n} ${esc(makeName(s).toLowerCase())}</span>`).join(' ')} ${comp ? `<a href="#/k/${esc(comp)}/sponsors">Sponsors →</a>` : ''}</p>
-    ${list.map(p => `<div class="pzhand spitem st-${stOf(p)}"><span class="grow"><b>${esc(p.title)}</b> <span class="sub">${where(p)}${p.sponsor ? ' · ' + esc(p.sponsor) : ''}${p.make.by && stOf(p) !== 'delivered' ? ' · by ' + esc(p.make.by) : ''}</span>${stOf(p) === 'delivered' ? deliveryHTML(ST().deliv?.[p.id], p.make.how) : ST().deliv?.[p.id]?.note ? `<div class="sub">Note: ${esc(ST().deliv[p.id].note)}</div>` : ''}</span>
+  list.sort((a, b) => (late(b) - late(a)) || rank[stOf(a)] - rank[stOf(b)] || (!!a.make.received - !!b.make.received));
+  // Overdue prizes by sponsor, for the "Nudge" button (one reminder email a day per sponsor per event).
+  const lateBy = new Map(); list.filter(late).forEach(p => { if (p.sponsorId) lateBy.set(p.sponsorId, [...(lateBy.get(p.sponsorId) || []), p]); });
+  const nudged = sid => (C().nudges?.[sid] && new Date(C().nudges[sid]).toLocaleDateString('en-CA') === today);
+  return `<details class="card" open><summary><b>Make and deliver</b> <span class="sub">${left ? `${left} of ${list.length} still to be delivered` : 'everything delivered'}${lateBy.size ? ` \u00b7 <b class="bad">${list.filter(late).length} overdue</b>` : ''}${waiting ? ` \u00b7 ${waiting} to check off as received` : ''}</span></summary><p class="sub">Sponsors check these off on their own page. ${counts.map(([s, n]) => `<span class="pill st-${s}">${n} ${esc(makeName(s).toLowerCase())}</span>`).join(' ')} ${comp ? `<a href="#/k/${esc(comp)}/sponsors">Sponsors →</a>` : ''}</p>
+    ${[...lateBy.entries()].map(([sid, ps]) => `<div class="note row" style="align-items:center"><span class="grow"><b>${esc(ps[0].sponsor || 'A sponsor')}</b> has ${ps.length} overdue prize${ps.length === 1 ? '' : 's'}.</span>${nudged(sid) ? '<span class="pill">Nudged today</span>' : `<button class="btn sm pri" data-pz="nudge" data-s="${esc(sid)}">Nudge ${esc(ps[0].sponsor || 'sponsor')}</button>`}</div>`).join('')}
+    ${list.map(p => `<div class="pzhand spitem st-${stOf(p)}"><span class="grow"><b>${esc(p.title)}</b> ${late(p) ? '<span class="pill bad">Overdue</span> ' : ''}${p.make.received ? '<span class="pill st-delivered">Received \u2713</span> ' : ''}<span class="sub">${where(p)}${p.sponsor ? ' · ' + esc(p.sponsor) : ''}${p.make.by && stOf(p) !== 'delivered' ? ' · by ' + esc(p.make.by) : ''}</span>${stOf(p) === 'delivered' ? deliveryHTML(ST().deliv?.[p.id], p.make.how) : ST().deliv?.[p.id]?.note ? `<div class="sub">Note: ${esc(ST().deliv[p.id].note)}</div>` : ''}</span>
+      ${stOf(p) === 'delivered' ? `<label class="pzrcv"><input type="checkbox" data-pzc="received" data-id="${esc(p.id)}" ${p.make.received ? 'checked' : ''}> Received</label>` : ''}
       <select class="pzsel" data-pzc="make" data-id="${esc(p.id)}">${MAKE.map(([v, l]) => `<option value="${v}" ${stOf(p) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`).join('')}</details>`;
 }
 // ---------- editor ----------
@@ -327,6 +334,13 @@ async function click(t) {
   if (a === 'addbis') return editor({award: {type: 'bis', scale: t.dataset.s}, kind: 'trophy'});
   if (a === 'addsp') return editor({award: {type: 'special', title: t.dataset.t}, kind: 'trophy'});
   if (a === 'edit') { const p = P().find(x => x.id === t.dataset.id); if (p) editor(p); return; }
+  if (a === 'nudge') {
+    if (G.demo?.()) { await db.set('contests/' + cid, {nudges: {[t.dataset.s]: Date.now()}}); return G.toast('Demo: the sponsor would get one reminder email.'); }
+    t.disabled = true;
+    try { const r = await (await fetch('/api/sponsor-nudge', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid, sid: t.dataset.s, idToken: await G.idToken()})})).json();
+      G.toast(r.sent ? `Reminder sent to ${r.sent} sponsor contact${r.sent === 1 ? '' : 's'}.` : (r.error || 'Nothing sent.')); }
+    catch (x) { G.toast('Couldn\u2019t send the reminder: ' + x.message); t.disabled = false; }
+    return; }
   if (a === 'mup' || a === 'mdn') return movePrize(t.dataset.id, a === 'mup' ? -1 : 1);
   if (a === 'tup' || a === 'tdn') { const tt = types(), i = Number(t.dataset.i), j = i + (a === 'tup' ? -1 : 1); [tt[i], tt[j]] = [tt[j], tt[i]]; await db.set('contests/' + cid, {prizeOrder: {types: tt}}); return; }
   if (a === 'tdefault') { await db.set('competitions/' + C().compId, {prizeOrder: {types: types()}}); await db.set('contests/' + cid, {prizeOrder: null}); G.toast('Saved as the competition default. New events use it.'); return; }
@@ -418,6 +432,7 @@ async function change(t) {
     const tk = tickCopy(g), k = t.dataset.k, pl = Number(t.dataset.pl); tk[k] = t.checked ? [...new Set([...tk[k], pl])].sort() : tk[k].filter(x => x !== pl); return setTicks(g, tk); }
   if (a === 'showval') { await db.set('contests/' + cid, {prizeShowValue: t.checked}); return; }
   if (a === 'handoff') { const p = P().find(x => x.id === t.dataset.id), extra = await stockOnHandoff(p, t.value); await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {handoff: t.value, handoffAt: Date.now(), ...extra}); return; }
+  if (a === 'received') { const p = P().find(x => x.id === t.dataset.id); await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {make: {...(p?.make || {}), received: t.checked ? {at: Date.now(), by: G.user?.()?.email || ''} : null}}); return; }
   if (a === 'make') { const p = P().find(x => x.id === t.dataset.id); await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {make: {...(p?.make || {}), status: t.value, at: Date.now(), who: G.user?.()?.email || ''}}); return; }
   if (a === 'tracking') { await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {tracking: t.value.trim().slice(0, 80)}); return; }
 }

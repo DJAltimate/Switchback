@@ -171,10 +171,10 @@ function itemHTML(r, p, today) {
   const next = {todo: `<button class="btn sm" data-sp="set" data-v="progress" data-k="${esc(id)}">Start</button><button class="btn sm pri" data-sp="set" data-v="made" data-k="${esc(id)}">Mark complete</button>`,
     progress: `<button class="btn sm pri" data-sp="set" data-v="made" data-k="${esc(id)}">Mark complete</button>`,
     made: `<button class="btn sm pri" data-sp="deliver" data-k="${esc(id)}">Mark delivered\u2026</button>`, delivered: ''}[s];
-  const back = {progress: 'todo', made: 'progress', delivered: 'made'}[s];
+  const back = m.received ? null : {progress: 'todo', made: 'progress', delivered: 'made'}[s];
   return `<div class="spitem st-${s}"><label class="spsel"><input type="checkbox" data-spc="sel" data-k="${esc(id)}" ${SEL.has(id) ? 'checked' : ''} aria-label="Select ${esc(p.title)}"></label>
     ${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}
-    <div class="grow"><b>${esc(p.title)}</b> <span class="pill st-${s}">${esc(makeName(s))}</span>
+    <div class="grow"><b>${esc(p.title)}</b> <span class="pill st-${s}">${esc(makeName(s))}</span>${m.received ? ' <span class="pill st-delivered">Organizer received it \u2713</span>' : ''}
       <div class="sub">${esc(where(r.e, p))}${groupBy() !== 'event' ? ' \u00b7 ' + esc(r.e.name) : ''} \u00b7 ${esc(KIND[p.kind] || 'Prize')}${Number(p.value) ? ' \u00b7 ' + money(p.value) : ''}${m.by && s !== 'delivered' ? ` \u00b7 due ${esc(m.by)}${['todo', 'progress'].includes(s) && due != null ? (due < 0 ? ' <b class="bad">(overdue)</b>' : due <= 7 ? ` (${due} day${due === 1 ? '' : 's'} left)` : '') : ''}` : ''}</div>
       ${p.kind === 'egift' ? `<div class="sub">E-gift code: ${p._code?.code ? '<span class="pill">entered</span>' : '<span class="pill bad">needed</span>'} <button class="btn sm" data-sp="code" data-c="${esc(r.e.id)}" data-id="${esc(p.id)}">${p._code?.code ? 'Change' : 'Enter code'}</button></div>` : ''}
       ${s === 'delivered' ? deliveryHTML(p._del, m.how) : p._del?.note ? `<div class="sub">Note: ${esc(p._del.note)}</div>` : ''}${p.about ? `<div class="sub">${esc(p.about)}</div>` : ''}</div>

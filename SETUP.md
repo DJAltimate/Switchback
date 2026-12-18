@@ -456,4 +456,6 @@ My sponsor work now shows a checklist with four color-coded statuses: **In progr
 
 **Organizer alerts:** each sponsor update sends the event's moderators one phone alert (only moderators who turned on phone alerts for that event; if you had alerts on before this update, open the event once so your alerts get linked to your email). At about 10 PM Central, the moderators get **one email** for the day listing every sponsor update with tracking links. No updates, no email.
 
-**After deploying:** publish the updated `firestore.rules` (new: prizeDelivery, the In progress status, the email on alert sign-ups).
+**Overdue and received (organizers).** On Make and deliver, prizes past their made-by date that aren't complete get a red **Overdue** badge and go to the top. For each sponsor with overdue prizes there's a **Nudge** button: one reminder email to that sponsor's Sponsor-access contacts listing what's overdue (replies come to you), at most once a day per sponsor per event. Delivered prizes have a **Received** checkbox: tick it when the prize is in your hands, so a shipped prize shows as arrived. The sponsor sees "Organizer received it ✓".
+
+**After deploying:** publish the updated `firestore.rules` (new: prizeDelivery, the In progress status, received, the email on alert sign-ups).

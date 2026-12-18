@@ -293,7 +293,8 @@ service cloud.firestore {
           && request.resource.data.make.get('needed', false) == resource.data.make.get('needed', false)
           && request.resource.data.make.get('by', '') == resource.data.make.get('by', '')
           && request.resource.data.make.get('status', 'todo') in ['todo', 'progress', 'made', 'delivered']
-          && request.resource.data.make.get('how', '') in [null, '', 'handoff', 'hq', 'shipped'];
+          && request.resource.data.make.get('how', '') in [null, '', 'handoff', 'hq', 'shipped']
+          && request.resource.data.make.get('received', null) == resource.data.make.get('received', null);
         allow create, update: if isStaff(cid) && request.resource.data.get('photo', '').size() < 400000
           && request.resource.data.get('title', '') is string && request.resource.data.get('title', '').size() <= 120;
       }

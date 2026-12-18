@@ -90,3 +90,35 @@ export async function digestTick(env, now = Date.now()) {
   await patchDoc(env, 'sponsorDigest/' + day, {sent: true});
   return {sent};
 }
+
+// POST /api/sponsor-nudge {cid, sid, idToken}: an organizer reminds one sponsor about their overdue prizes at one event.
+// One email to that sponsor's Sponsor-access contacts, at most once a day per sponsor per event (contest nudges.{sid}).
+export function nudgeEmail(sponsorName, c, items, site) {
+  return `<div style="font-family:system-ui,sans-serif;max-width:600px"><h2>A friendly reminder from ${esc(c.name)}</h2>
+  <p>Hi ${esc(sponsorName)} team, the organizers are checking on ${items.length === 1 ? 'a prize that was' : 'prizes that were'} due:</p>
+  <ul>${items.map(p => `<li><b>${esc(p.title)}</b> (${esc(where(c, p))}), due ${esc(p.make.by)}, ${esc(STATUS[p.make.status || 'todo'])}</li>`).join('')}</ul>
+  <p><a href="${site}/#/sponsor" style="display:inline-block;background:#c4501b;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">Open My sponsor work</a></p>
+  <p style="color:#666;font-size:12px">Update each prize there (In progress, Complete, Delivered) and the organizers see it right away. Thank you for supporting the event!</p></div>`;
+}
+export async function onSponsorNudge({request, env}) {
+  let b; try { b = await request.json(); } catch (e) { return json({error: 'bad request'}, 400); }
+  const {cid, sid, idToken} = b || {};
+  if (!/^[\w-]{1,80}$/.test(cid || '') || !/^[\w-]{1,80}$/.test(sid || '') || !idToken) return json({error: 'bad request'}, 400);
+  if (!env.RESEND_API_KEY || !env.MAIL_FROM) return json({error: 'Email is not set up.'});
+  const u = await who(env, idToken); if (!u?.email) return json({error: 'not signed in'}, 401);
+  const c = await getDoc(env, 'contests/' + cid); if (!c?.compId) return json({error: 'event not found'}, 404);
+  const comp = await getDoc(env, 'competitions/' + c.compId), admin = await getDoc(env, 'admins/' + u.localId);
+  if (!admin && !(comp?.modEmails || []).map(x => String(x).toLowerCase()).includes(u.email.toLowerCase())) return json({error: 'organizers only'}, 403);
+  const now = Date.now(), today = localDate(now, TZ);
+  if (c.nudges?.[sid] && localDate(c.nudges[sid], TZ) === today) return json({sent: 0, error: 'This sponsor was already nudged today.'});
+  const items = (await listDocs(env, `contests/${cid}/prizes`)).filter(p => p.sponsorId === sid && p.make?.needed && ['todo', 'progress'].includes(p.make.status || 'todo') && p.make.by && p.make.by < today);
+  if (!items.length) return json({sent: 0, error: 'Nothing from this sponsor is overdue.'});
+  const to = (await listDocs(env, 'sponsorAccess')).filter(a => a.compId === c.compId && a.sid === sid).map(a => a.email).filter(Boolean).slice(0, 10);
+  if (!to.length) return json({sent: 0, error: 'This sponsor has no Sponsor access emails. Add one on the Sponsors page.'});
+  const sp = await getDoc(env, `competitions/${c.compId}/sponsors/${sid}`), site = new URL(request.url).origin;
+  const r = await fetch('https://api.resend.com/emails', {method: 'POST', headers: {authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json'},
+    body: JSON.stringify({from: env.MAIL_FROM, to, reply_to: u.email, subject: `Reminder: prizes for ${c.name}`, html: nudgeEmail(sp?.name || items[0].sponsor || '', c, items, site)})});
+  if (!r.ok) return json({sent: 0, error: 'Email service said ' + r.status}, 502);
+  await patchDoc(env, 'contests/' + cid, {nudges: {...(c.nudges || {}), [sid]: now}});
+  return json({sent: to.length});
+}

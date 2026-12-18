@@ -12,3 +12,6 @@ assert.deepEqual(prizeSort(ps, typeOrder({}, null), null).map(p => p.id), ['c', 
 assert.deepEqual(prizeSort(ps, typeOrder({prizeOrder: {types: ['product']}}, null), null).map(p => p.id), ['a', 'c', 'b']);
 assert.deepEqual(prizeSort(ps, typeOrder({}, {prizeOrder: {types: ['product', 'trophy']}}), ['b']).map(p => p.id), ['b', 'a', 'c']);
 console.log('sponsorupdate pure ok');
+{ const {nudgeEmail} = await import('../src/sponsorupdate.js');
+  const h = nudgeEmail('Acme', {name: 'Jan <Rumble>', classes: [{id: 'k', name: 'Pro'}]}, [{title: 'Trophy', award: {type: 'place', classId: 'k', place: 1}, make: {by: '2027-01-02', status: 'progress'}}], 'https://s');
+  if (!h.includes('Jan &lt;Rumble&gt;') || !h.includes('Pro 1st') || !h.includes('In progress')) throw new Error('nudge email'); console.log('nudge ok'); }
