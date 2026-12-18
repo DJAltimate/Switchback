@@ -87,6 +87,7 @@ export async function profileClick(a, t, app) {
   const user = G.user(); if (!user) return false;
   if (a === 'pfsave') {
     const num = $('#pf_num').value.trim().replace(/[^\w-]/g, '').slice(0, 4);
+    G.hello?.($('#pf_first').value);
     await saveProfile(user.uid, {first: $('#pf_first').value.trim().slice(0, 40), last: $('#pf_last').value.trim().slice(0, 40), carNumber: num, notifyReg: !!$('#pf_notify')?.checked});
     G.toast('Saved. It will be filled in next time you register.'); return true;
   }

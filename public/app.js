@@ -36,7 +36,7 @@ async function main() {
   // Every live feed notes when it last delivered data, so a bug report can show a stalled feed.
   { const w = db.watch.bind(db); db.watch = (p, cb) => w(p, v => { feedSeen(p); cb(v); }); }
   initBugs({db: () => db, user: () => user, esc, toast, state: diagState});
-  initProfile({db: () => db, user: () => user, esc, toast, contests: () => CONTESTS || [], rankClass, fmtTime, state: ST, isOrg: () => !!user?.admin || myComps().length > 0});
+  initProfile({db: () => db, user: () => user, hello: f => setHelloName(f), esc, toast, contests: () => CONTESTS || [], rankClass, fmtTime, state: ST, isOrg: () => !!user?.admin || myComps().length > 0});
   document.addEventListener('click', e => { const t = e.target.closest?.('[data-a],[data-bug],button,a.tab'); if (t) blog('tap ' + (t.dataset.a || t.dataset.bug || '') + ' "' + (t.textContent || '').trim().slice(0, 30) + '"'); }, true);
   initOrgs({db: () => db, user: () => user, esc, toast, idToken: () => db.idToken(), sk: n => skLines(n), setApps: n => { const b = $('#appn'); if (b) { b.textContent = n || ''; b.hidden = !n; } },
     addUnsub: f => unsubs.push(f), theme: t => applyTheme(t), titleHtml: c => titleHtml(c), themes: () => THEMES, dateStr: c => dateStr(c).replace(/&amp;/g, '&'), contests: () => CONTESTS, onContests,
@@ -60,10 +60,18 @@ async function main() {
   db.onAuth(u => { user = u; watchMine(u); ST.profile = undefined; ST.cars = undefined; if (u) syncClock(); bugSub?.(); bugSub = null; clearSubs(); who(); if (u?.admin) bugSub = watchBugCount(n => { const b = $('#bugn'); if (b) { b.textContent = n || ''; b.hidden = !n; } }); route(); });
   addEventListener('hashchange', route);
 }
+// "Hi, Alton" in the top bar, so it's plain you're signed in. First name from My garage, else the Google name, else the email.
+let HELLO = {uid: '', first: ''};
+function setHelloName(first) { if (user) { HELLO = {uid: user.uid, first: String(first || '').trim()}; who(); } }
+function helloName() {
+  if (!user) return '';
+  if (HELLO.uid !== user.uid) { HELLO = {uid: user.uid, first: ''}; loadProfile(user.uid).then(p => { if (HELLO.uid === user?.uid && p?.first) { HELLO.first = p.first; who(); } }); }
+  return HELLO.first || String(user.name || '').split(' ')[0] || String(user.email || '').split('@')[0];
+}
 function who() {
   const snd = '<a class="btn sm home" href="#/">\u2302 Home</a> <button class="btn sm" data-a="sndpanel">♪ Sound</button> ';
   const spb = user && mySponsorLinks().length ? '<a class="btn sm" href="#/sponsor">Sponsor</a> ' : '';
-  $('#who').innerHTML = snd + spb + (user ? `<span class="muted">${esc(user.email)}${user.admin ? ' · admin' : myComps().length ? ' · moderator' : ''}</span> ${user.admin ? '<a class="btn sm" href="#/admin">Admin <b id="appn" class="bugn" hidden></b></a> <a class="btn sm" href="#/bugs">Bugs <b id="bugn" class="bugn" hidden></b></a> ' : ''}<a class="btn sm" href="#/me">My garage</a> <button class="btn sm" data-a="out">Sign out</button>` : `<a class="btn sm" href="#/signin">Sign in</a>`);
+  $('#who').innerHTML = snd + spb + (user ? `<a class="hello" href="#/me" title="Signed in as ${esc(user.email)}">Hi, ${esc(helloName())}</a> <span class="muted">${esc(user.email)}${user.admin ? ' · admin' : myComps().length ? ' · moderator' : ''}</span> ${user.admin ? '<a class="btn sm" href="#/admin">Admin <b id="appn" class="bugn" hidden></b></a> <a class="btn sm" href="#/bugs">Bugs <b id="bugn" class="bugn" hidden></b></a> ' : ''}<a class="btn sm" href="#/me">My garage</a> <button class="btn sm" data-a="out">Sign out</button>` : `<a class="btn sm" href="#/signin">Sign in</a>`);
 }
 let lastHash = '';
 const THEMES = {'': 'Switchback (default)', rumble: 'Mini Rock Rumble'};
@@ -352,7 +360,8 @@ function radio(name, opts) {
 }
 async function submitReg(form) {
   const c = ST.c, msg = $('#rmsg'), r = reg;
-  const bad = t => { msg.innerHTML = `<div class="note">${esc(t)}</div>`; };
+  // The message sits under the form, below the fold on a phone, so bring it into view.
+  const bad = t => { msg.innerHTML = `<div class="note">${esc(t)}</div>`; msg.scrollIntoView({behavior: 'smooth', block: 'center'}); };
   if (!r.first || !r.last) return bad('Please enter your name.');
   const F = formOf(c), miss = missingAnswers(F, r.answers);
   if (!r.adult || (F.setup && !r.setup) || (F.judge && !r.judge)) return bad('Please answer every question.');
@@ -385,7 +394,7 @@ async function submitReg(form) {
     if (!DEMO) fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid})}).catch(() => {});
     const waitK = Object.keys(split.wait).map(k => (c.classes.find(x => x.id === k) || {}).name).filter(Boolean);
     msg.innerHTML = (ST.regMsg = {cid: ST.cid, html: `<div class="good"><h3>${Object.keys(split.fit).length ? 'You\u2019re in!' : 'You\u2019re on the waitlist'}</h3>${waitK.length ? `<p><b>Waitlist:</b> ${esc(waitK.join(', '))} ${waitK.length > 1 ? 'are' : 'is'} full. You\u2019re in line and will be moved in automatically, with an email, if a spot opens.</p>` : ''}${emailed ? 'A confirmation email with your class rules is on its way.' : DEMO ? '(Demo: an email would be sent here.)' : 'We could not send the confirmation email, but your entry is saved.'}${emailed ? ' It includes a calendar invite.' : ''}${calButtons({...entry, uid: user.uid})}</div>`}).html;
-    { const el = $('#rmsg'); if (el) el.innerHTML = ST.regMsg.html; }   // the form may have been redrawn while saving
+    { const el = $('#rmsg'); if (el) { el.innerHTML = ST.regMsg.html; el.scrollIntoView({behavior: 'smooth', block: 'center'}); } }   // the form may have been redrawn while saving
   } catch (e) { bad('Could not save: ' + e.message); }
 }
 
