@@ -4,6 +4,7 @@
 //  payinfo/{uid} = {paypal|zelle|venmo|cashapp: {handle, qr}}: an organizer's payment codes, kept in their My garage
 //    and readable by anyone signed in (they're what the organizer shows people to pay them).
 //  Entry: payments [{method, amount, at, by}]. Recording a payment also ticks Paid on all of that driver's entries.
+import {ask} from './lib/ask.js';
 let G = {};
 const $ = s => document.querySelector(s);
 const esc = s => G.esc(s);
@@ -25,9 +26,13 @@ export function initPay(deps) {
 
 // ---------- check-in ----------
 export function payCheckinHTML(e, bal) {
-  const c = G.ST().c, ms = methodsOf(c); if (!ms.length || !e.present) return '';
-  const paid = (e.payments || []).filter(p => Number(p.amount) > 0);
-  const done = paid.length ? `<div class="paydone"><b>Paid:</b> ${paid.map(p => `${money(p.amount)} ${esc(payName(p.method))}`).join(' + ')} <button class="btn sm" data-py="clear" data-id="${esc(e.id)}">Change</button></div>` : '';
+  const c = G.ST().c, ms = methodsOf(c); if (!e.present) return '';
+  const paid = (e.payments || []).filter(p => Number(p.amount) > 0), paidSlots = G.slotsFor(e).filter(s => !s.free && s.run.paid);
+  const undo = `<button class="btn sm" data-py="clear" data-id="${esc(e.id)}">Undo payment</button>`;
+  // Paid with the method recorded; or paid before methods were tracked (the Paid boxes were ticked), which can be undone too.
+  const done = paid.length ? `<div class="paydone"><b>Paid:</b> ${paid.map(p => `${money(p.amount)} ${esc(payName(p.method))}`).join(' + ')} ${undo}</div>`
+    : paidSlots.length ? `<div class="paydone"><b>Paid</b> <span class="sub">(how wasn\u2019t recorded)</span> ${undo}</div>` : '';
+  if (!ms.length) return bal ? `<div class="sub">To record how people pay (cash, Venmo\u2026), tick the payment methods in Setup \u2192 Check-in and entry fees.</div>` : done;
   if (!bal) return done;
   return `${done}<div class="paybox"><b>Collect ${money(bal)}:</b> ${ms.map(m => `<button class="btn sm ${m === 'cash' ? '' : 'pri'}" data-py="pick" data-m="${m}" data-id="${esc(e.id)}">${esc(payName(m))}</button>`).join('')}${ms.length > 1 ? `<button class="btn sm" data-py="split" data-id="${esc(e.id)}">Split between two</button>` : ''}</div>`;
 }
@@ -98,9 +103,10 @@ async function click(t) {
     $('#pym')?.remove(); return record(PD.e, l);
   }
   if (a === 'clear' && e) {
-    if (!confirm(`Clear ${e.name}'s recorded payment? Their entries go back to unpaid.`)) return;
+    if (await ask({title: 'Undo payment?', message: `Are you sure you want to undo ${e.name}\u2019s payment? Their entries go back to unpaid.`, input: false, ok: 'Undo payment', cancel: 'Keep it', danger: true}) === null) return;
     await G.db().set(`contests/${G.ST().cid}/entries/${e.id}`, {payments: null});
     for (const s of G.slotsFor(e).filter(s => !s.free && s.run.paid)) await G.patchRun(e, s, {paid: false});
+    G.toast(`${e.name}\u2019s payment was undone.`);
     return;
   }
   if (a === 'codesave') return saveCodes();
