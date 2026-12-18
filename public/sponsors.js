@@ -198,8 +198,12 @@ async function click(t) {
   if (a === 'made' || a === 'delivered' || a === 'undo') {
     const cid = t.dataset.c, path = `contests/${cid}/prizes/${t.dataset.id}`, p = await db.get(path); if (!p) return;
     const status = a === 'undo' ? 'made' : a;
-    await db.set(path, {make: {...(p.make || {}), status, at: Date.now(), who: G.user()?.email || ''}});
+    const make = {...(p.make || {}), status, at: Date.now(), who: G.user()?.email || ''};
+    // Show the change at once; the full reload after it reads every event and takes a moment.
+    const l = mySponsorLinks().find(x => x.sid === p.sponsorId), key = l && l.compId + '|' + l.sid;
+    const row = key && WK?.data[key]?.flatMap(r => r.ps).find(x => x.id === t.dataset.id); if (row) { row.make = make; WK.draw(); }
+    await db.set(path, {make});
     G.toast(status === 'delivered' ? 'Marked delivered. Thank you!' : 'Marked made.');
-    const l = mySponsorLinks().find(x => x.sid === p.sponsorId); if (l) { WK.loading.delete(l.compId + '|' + l.sid); load(l); }
+    if (l) { WK.loading.delete(key); load(l); }
   }
 }
