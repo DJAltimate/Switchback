@@ -37,9 +37,18 @@ async function firebase() {
       });
     },
     signInGoogle: () => A.signInWithPopup(auth, new A.GoogleAuthProvider()),
+    // Our own email (better delivery than Firebase's) when the server can send it; otherwise Firebase sends it.
     async emailLink(email) {
       localStorage.setItem('rcc_email', email);
-      await A.sendSignInLinkToEmail(auth, email, {url: location.origin + location.pathname, handleCodeInApp: true});
+      const url = location.origin + location.pathname;
+      try {
+        const r = await fetch('/api/signin-link', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({email, continueUrl: url})});
+        const j = await r.json().catch(() => ({}));
+        if (j.sent) return 'ours';
+        if (j.error) throw new Error(j.error);
+      } catch (e) { if (!/fetch|network|load/i.test(e.message)) throw e; }
+      await A.sendSignInLinkToEmail(auth, email, {url, handleCodeInApp: true});
+      return 'firebase';
     },
     signOut: () => A.signOut(auth),
     idToken: () => auth.currentUser.getIdToken(),

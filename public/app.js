@@ -142,11 +142,20 @@ async function newContest(base = {}) {
 }
 
 // ---------- sign in ----------
-function signInPage(msg = '') {
+function signInPage(msg = '', o = {}) {
+  const from = o.how === 'ours' ? 'our minirockrumble.com address' : 'noreply@\u2026firebaseapp.com';
   app.innerHTML = `<h1>Sign in</h1><div class="card"><p>Sign in so we can verify your email and keep one registration per person.</p>
   <button class="btn pri big" data-a="google">Continue with Google</button>
-  <h2>Or get an email link</h2><div class="row"><input type="email" id="em" class="grow" placeholder="you@example.com"><button class="btn" data-a="elink">Send link</button></div>
+  <h2>Or get an email link</h2><div class="row"><input type="email" id="em" class="grow" placeholder="you@example.com" value="${esc(o.sent || '')}"><button class="btn" data-a="elink" ${o.sent ? 'disabled' : ''}>${o.sent ? 'Sent' : 'Send link'}</button></div>
+  ${o.sent ? `<div class="note good"><b>Link sent to ${esc(o.sent)}.</b> It usually arrives within a minute, but can take up to five.
+    <ul style="margin:6px 0 0 18px;padding:0"><li>Not there? Check <b>Spam</b> or <b>Junk</b> (and Promotions in Gmail). It comes from <b>${esc(from)}</b>.</li>
+    <li>Open the link in this same browser. If it asks, type your email again.</li><li>In a hurry? <b>Continue with Google</b> signs you in right away.</li></ul>
+    <p class="sub" id="resend" style="margin-bottom:0">You can send another link in <span id="rsn">60</span> s.</p></div>` : ''}
   <div id="sm" class="note" ${msg ? '' : 'hidden'}>${esc(msg)}</div></div>`;
+  if (o.sent) { let n = 60; const tick = setInterval(() => { n--; const el = $('#rsn'), b = document.querySelector('[data-a=elink]');
+    if (!el || !b) return clearInterval(tick);
+    if (n > 0) { el.textContent = n; return; }
+    clearInterval(tick); b.disabled = false; b.textContent = 'Send again'; $('#resend').textContent = 'Still nothing? Send another link, or check the address is right.'; }, 1000); }
 }
 
 // ---------- contest page ----------
@@ -2092,7 +2101,14 @@ document.addEventListener('click', async e => {
   if (location.hash.startsWith('#/me') && await profileClick(a, t, app)) return;
   if (a === 'out') { await db.signOut(); location.hash = '#/'; }
   else if (a === 'google') { try { await db.signInGoogle(); location.hash = lastHash || '#/'; } catch (x) { signInPage('Sign-in failed: ' + x.message); } }
-  else if (a === 'elink') { const v = $('#em').value.trim(); if (!v) return; try { await db.emailLink(v); signInPage('Check your email for a sign-in link.'); } catch (x) { signInPage(x.message); } }
+  else if (a === 'elink') {
+    const v = $('#em').value.trim(); if (!v) return;
+    t.disabled = true; t.textContent = 'Sending\u2026';
+    try {
+      const how = await db.emailLink(v);
+      signInPage('', {sent: v, how});
+    } catch (x) { signInPage(/too-many|quota/i.test(x.code || x.message) ? 'Too many sign-in emails were sent. Wait a few minutes, or use Continue with Google.' : x.message); }
+  }
   else if (a === 'newc') newContest();
   else if (a === 'fs') { try { await document.documentElement.requestFullscreen(); } catch (x) {} }
   else if (a === 'bigscreen') { e.preventDefault(); document.body.classList.toggle('big-screen'); }

@@ -470,3 +470,13 @@ My sponsor work now shows a checklist with four color-coded statuses: **In progr
 ## No-show timer
 
 **Setup → Check-in and entry fees → No-show timer:** turn it on and set the minutes. When a driver is called, run control counts down; once time is up it turns red, and **No-show (to back)** moves them to the back of the line with one tap. The driver's phone shows the same countdown.
+
+## Email sign-in links from our own address
+
+Firebase's own sign-in emails come from noreply@…firebaseapp.com and often land in Junk or arrive late (especially iCloud). Switchback now sends the sign-in link itself, from MAIL_FROM through Resend, and falls back to Firebase's email if it can't.
+
+**One-time setup:** Google Cloud console → IAM & Admin → IAM → find the Switchback service account (the one in GOOGLE_SA_KEY) → Edit → **Add another role** → **Firebase Authentication Admin** → Save. Until that's done, sign-in emails keep coming from Firebase as before.
+
+- One link per address per minute, 8 an hour from one connection.
+- Each link counts toward Resend's 100 emails a day. If that's used up, Firebase sends the link instead.
+- After sending, the sign-in page says where to look (Spam/Junk, Promotions), who it comes from, and lets you send again after 60 seconds.
