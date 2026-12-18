@@ -159,7 +159,7 @@ async function click(t) {
     const bal = owedOf(e), q = (k, i) => document.querySelector(`[data-py${k}="${i}"][data-id="${CSS.escape(e.id)}"]`);
     const l = [1, 2].map(i => ({method: q('s', i).value, amount: Number(q('a', i).value) || 0})).filter(x => x.amount > 0), sum = l.reduce((s, x) => s + x.amount, 0);
     const err = document.getElementById('payerr-' + e.id);
-    if (Math.abs(sum - bal) > 0.009) { if (err) err.textContent = `The two amounts add up to ${money(sum)}, but ${money(bal)} is owed.`; return; }
+    if (Math.abs(sum - bal) > 0.009) { if (err) err.innerHTML = `The two amounts add up to ${money(sum)}, but ${money(bal)} is owed.<br>Check their free entries, or adjust \u201cAdd/Remove Classes\u201d if their total number of entries has changed.`; return; }
     return record(e, l);
   }
   if (a === 'clear' && e) {
