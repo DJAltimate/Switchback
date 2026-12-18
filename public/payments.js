@@ -64,7 +64,7 @@ function payInner(e, bal) {
   } else if (sel.method) {
     step = `<div class="paystep"><button class="btn pri" data-py="save1" data-id="${id}">Mark paid ${money(bal)} by ${esc(payName(sel.method))}</button>${sel.method !== 'cash' ? ` <button class="btn" data-py="code" data-m="${sel.method}" data-id="${id}">Show ${esc(payName(sel.method))} code</button>` : ''}</div>`;
   }
-  return `${done}<div class="paybox"><b>Collect ${money(bal)}.</b> How did they pay?</div><div class="paybox">${ms.map(m => btn(m, payName(m), !sel.split && sel.method === m, 'pick')).join('')}${ms.length > 1 ? btn('', 'Split between two', !!sel.split, 'split') : ''}</div>${step}${donHTML(e, ms)}`;
+  return `${done}<div class="paybox"><b>Collect ${money(bal)}.</b> Payment method?</div><div class="paybox">${ms.map(m => btn(m, payName(m), !sel.split && sel.method === m, 'pick')).join('')}${ms.length > 1 ? btn('', 'Split between two', !!sel.split, 'split') : ''}</div>${step}${donHTML(e, ms)}`;
 }
 // Donations: extra money on top of entry fees, kept apart from them (entry.donations).
 const DON = {};   // entry id -> {open, method, amount}
