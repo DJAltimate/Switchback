@@ -28,7 +28,8 @@ export function initPay(deps) {
   G = deps;
   document.addEventListener('click', e => { const t = e.target.closest('[data-py]'); if (t && !t.matches('select,input')) click(t).catch(x => G.toast('Could not save: ' + (x?.message || x))); });
   // Split: typing the first amount fills in the rest; choices are remembered if the list redraws.
-  document.addEventListener('input', e => { const t = e.target.closest('[data-pya],[data-pys]'); if (!t) return; const id = t.dataset.id, sel = SEL[id] = SEL[id] || {split: true};
+  document.addEventListener('input', e => { const dn = e.target.closest('[data-pyd]'); if (dn) { DON[dn.dataset.pyd] = {...(DON[dn.dataset.pyd] || {open: true}), amount: dn.value}; return; }
+    const t = e.target.closest('[data-pya],[data-pys]'); if (!t) return; const id = t.dataset.id, sel = SEL[id] = SEL[id] || {split: true};
     if (t.dataset.pys) sel['m' + t.dataset.pys] = t.value;
     if (t.dataset.pya) { sel['a' + t.dataset.pya] = t.value;
       if (t.dataset.pya === '1') { const en = G.ST().entries?.find(x => x.id === id), other = document.querySelector(`[data-pya="2"][data-id="${CSS.escape(id)}"]`);
@@ -39,10 +40,10 @@ export function initPay(deps) {
 // Tap how they paid (the button stays lit), then "Mark paid". Split shows two rows with amounts. Nothing is saved
 // until Mark paid. Non-cash methods have a Show code button that opens the organizer's code at once.
 const SEL = {};   // entry id -> {method, split}
-export function payCheckinHTML(e, bal) {
+export function payCheckinHTML(e) {
   if (!e.present) return '';
   infoOf(collector());   // fetch the codes ahead, so Show code opens instantly
-  return `<div class="paywrap" id="pay-${esc(e.id)}">${payInner(e, bal)}</div>`;
+  return `<div class="paywrap" id="pay-${esc(e.id)}">${payInner(e, owedOf(e))}</div>`;
 }
 function payInner(e, bal) {
   const c = G.ST().c, ms = methodsOf(c);
@@ -51,7 +52,7 @@ function payInner(e, bal) {
   const done = paid.length ? `<div class="paydone"><b>Paid:</b> ${paid.map(p => `${money(p.amount)} ${esc(payName(p.method))}`).join(' + ')} ${undo}</div>`
     : paidSlots.length ? `<div class="paydone"><b>Paid</b> <span class="sub">(how wasn\u2019t recorded)</span> ${undo}</div>` : '';
   if (!ms.length) return bal ? `<div class="sub">To record how people pay (cash, Venmo\u2026), tick the payment methods in Setup \u2192 Check-in and entry fees.</div>` : done;
-  if (!bal) return done;
+  if (!bal) return done + donHTML(e, ms);
   const sel = SEL[e.id] || {}, id = esc(e.id);
   const btn = (m, l, on, act) => `<button class="btn sm paym ${on ? 'on' : ''}" aria-pressed="${on}" data-py="${act}" data-m="${m}" data-id="${id}">${on ? '\u2713 ' : ''}${esc(l)}</button>`;
   let step = '';
@@ -63,12 +64,30 @@ function payInner(e, bal) {
   } else if (sel.method) {
     step = `<div class="paystep"><button class="btn pri" data-py="save1" data-id="${id}">Mark paid ${money(bal)} by ${esc(payName(sel.method))}</button>${sel.method !== 'cash' ? ` <button class="btn" data-py="code" data-m="${sel.method}" data-id="${id}">Show ${esc(payName(sel.method))} code</button>` : ''}</div>`;
   }
-  return `${done}<div class="paybox"><b>Collect ${money(bal)}.</b> How did they pay?</div><div class="paybox">${ms.map(m => btn(m, payName(m), !sel.split && sel.method === m, 'pick')).join('')}${ms.length > 1 ? btn('', 'Split between two', !!sel.split, 'split') : ''}</div>${step}`;
+  return `${done}<div class="paybox"><b>Collect ${money(bal)}.</b> How did they pay?</div><div class="paybox">${ms.map(m => btn(m, payName(m), !sel.split && sel.method === m, 'pick')).join('')}${ms.length > 1 ? btn('', 'Split between two', !!sel.split, 'split') : ''}</div>${step}${donHTML(e, ms)}`;
 }
-const owedOf = e => G.slotsFor(e).filter(s => !s.free && !s.run.paid).reduce((a, s) => a + s.fee, 0);
+// Donations: extra money on top of entry fees, kept apart from them (entry.donations).
+const DON = {};   // entry id -> {open, method, amount}
+function donHTML(e, ms) {
+  const id = esc(e.id), d = DON[e.id] || {}, list = e.donations || [];
+  const shown = list.length ? `<div class="paydone"><b>Donation${list.length > 1 ? 's' : ''}:</b> ${list.map((x, i) => `${money(x.amount)} ${esc(payName(x.method))} <button class="btn sm" data-py="donrm" data-i="${i}" data-id="${id}" aria-label="Remove this donation">\u2715</button>`).join(' ')}</div>` : '';
+  if (!d.open) return shown + `<div class="paybox"><button class="btn sm" data-py="donopen" data-id="${id}">+ Donation</button></div>`;
+  return shown + `<div class="paystep"><b>Donation</b><div class="row wrap payrow"><input type="number" min="0" step="0.01" inputmode="decimal" class="ppnum" data-pyd="${id}" value="${esc(d.amount || '')}" placeholder="$ amount">
+    ${ms.map(m => `<button class="btn sm paym ${d.method === m ? 'on' : ''}" aria-pressed="${d.method === m}" data-py="donm" data-m="${m}" data-id="${id}">${d.method === m ? '\u2713 ' : ''}${esc(payName(m))}</button>`).join('')}</div>
+    <div class="row"><button class="btn pri" data-py="donsave" data-id="${id}">Add donation</button>${d.method && d.method !== 'cash' ? `<button class="btn" data-py="code" data-m="${d.method}" data-don="1" data-id="${id}">Show ${esc(payName(d.method))} code</button>` : ''}<button class="btn" data-py="donx" data-id="${id}">Cancel</button></div><div class="sub bad" id="donerr-${id}"></div></div>`;
+}
+// What's still owed. Once payments are recorded, it's the entry fees minus what was paid, so a driver can't be
+// charged twice (even if a Paid box was unticked by hand). Before that, it's the fees of entries not marked Paid.
+const r2 = n => Math.round(n * 100) / 100;
+const feesOf = e => G.slotsFor(e).filter(s => !s.free).reduce((a, s) => a + s.fee, 0);
+const paidOf = e => (e.payments || []).reduce((a, p) => a + (Number(p.amount) || 0), 0);
+export const owedOf = e => (e.payments || []).length ? Math.max(0, r2(feesOf(e) - paidOf(e))) : G.slotsFor(e).filter(s => !s.free && !s.run.paid).reduce((a, s) => a + s.fee, 0);
+const donOf = e => (e.donations || []).reduce((a, d) => a + (Number(d.amount) || 0), 0);
 function redraw(e) { const el = document.getElementById('pay-' + e.id); if (el) el.innerHTML = payInner(e, owedOf(e)); }
 async function record(e, list) {
-  const by = G.user()?.email || '', at = Date.now();
+  const by = G.user()?.email || '', at = Date.now(), owed = owedOf(e), sum = list.reduce((a, p) => a + (Number(p.amount) || 0), 0);
+  if (owed <= 0) { G.toast(`${e.name} is already paid in full. For extra money, use Donation.`); delete SEL[e.id]; return redraw(e); }
+  if (sum > owed + 0.009) { G.toast(`That's more than the ${money(owed)} owed. For extra money, use Donation.`); return; }
   delete SEL[e.id];
   await G.db().set(`contests/${G.ST().cid}/entries/${e.id}`, {payments: [...(e.payments || []), ...list.map(p => ({method: p.method, amount: Math.round(Number(p.amount) * 100) / 100, at, by}))]});
   for (const s of G.slotsFor(e).filter(s => !s.free && !s.run.paid)) await G.patchRun(e, s, {paid: true});
@@ -111,11 +130,27 @@ async function saveCodes() {
 async function click(t) {
   const a = t.dataset.py, e = t.dataset.id && G.ST().entries?.find(x => x.id === t.dataset.id);
   if (a === 'x') { $('#pym')?.remove(); return; }
+  if (a === 'donopen' && e) { DON[e.id] = {open: true}; return redraw(e); }
+  if (a === 'donx' && e) { delete DON[e.id]; return redraw(e); }
+  if (a === 'donm' && e) { DON[e.id] = {...(DON[e.id] || {open: true}), method: t.dataset.m}; return redraw(e); }
+  if (a === 'donsave' && e) {
+    const d = DON[e.id] || {}, amt = r2(Number(d.amount) || 0), err = document.getElementById('donerr-' + e.id);
+    if (!(amt > 0)) { if (err) err.textContent = 'Enter the donation amount.'; return; }
+    if (!d.method) { if (err) err.textContent = 'Tap how they gave it.'; return; }
+    delete DON[e.id];
+    await G.db().set(`contests/${G.ST().cid}/entries/${e.id}`, {donations: [...(e.donations || []), {amount: amt, method: d.method, at: Date.now(), by: G.user()?.email || ''}]});
+    G.toast(`Thank you! ${money(amt)} donation from ${e.name} recorded.`); return;
+  }
+  if (a === 'donrm' && e) {
+    const x = (e.donations || [])[Number(t.dataset.i)]; if (!x) return;
+    if (await ask({title: 'Remove donation?', message: `Remove ${e.name}\u2019s ${money(x.amount)} ${payName(x.method)} donation?`, input: false, ok: 'Remove', cancel: 'Keep it', danger: true}) === null) return;
+    await G.db().set(`contests/${G.ST().cid}/entries/${e.id}`, {donations: (e.donations || []).filter((_, i) => i !== Number(t.dataset.i))}); return;
+  }
   if (a === 'pick' && e) { SEL[e.id] = {method: t.dataset.m}; return redraw(e); }
   if (a === 'split' && e) { SEL[e.id] = SEL[e.id]?.split ? {} : {split: true}; return redraw(e); }
   if (a === 'save1' && e) { const m = SEL[e.id]?.method; if (m) return record(e, [{method: m, amount: owedOf(e)}]); return; }
   if (a === 'code' && e) {
-    if (t.dataset.m) return showCode(e, t.dataset.m, owedOf(e));
+    if (t.dataset.m) return showCode(e, t.dataset.m, t.dataset.don ? (Number(DON[e.id]?.amount) || 0) : owedOf(e));
     const i = t.dataset.i, m = document.querySelector(`[data-pys="${i}"][data-id="${CSS.escape(e.id)}"]`)?.value, amt = Number(document.querySelector(`[data-pya="${i}"][data-id="${CSS.escape(e.id)}"]`)?.value) || 0;
     if (m === 'cash') return G.toast('Cash: nothing to show.');
     return showCode(e, m, amt);
@@ -141,5 +176,6 @@ async function click(t) {
 // Totals by method, for the dashboard.
 export function byMethod(entries) {
   const t = {}; (entries || []).forEach(e => (e.payments || []).forEach(p => { t[p.method] = (t[p.method] || 0) + (Number(p.amount) || 0); }));
-  return PAY.filter(([m]) => t[m]).map(([m, l]) => `${l} ${money(t[m])}`).join(' \u00b7 ');
+  const don = (entries || []).reduce((a, e) => a + donOf(e), 0);
+  return [...PAY.filter(([m]) => t[m]).map(([m, l]) => `${l} ${money(t[m])}`), don ? `donations ${money(don)}` : ''].filter(Boolean).join(' \u00b7 ');
 }

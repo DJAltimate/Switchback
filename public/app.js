@@ -20,7 +20,7 @@ import {initSponsors, sponsorsPage, sponsorWork, watchSponsors, onSponsors, spon
 import {initPrizes, prizesTab, prizeInfoHTML, prizeLine, applyPlan, setBisWinners, addPrize} from './prizes.js';
 import {initSS, ssRegInit, ssRegHTML, ssCheck, ssSnapshot, ssSaveFromForm, ssCheckinBit, ssSetupCard, voteTvHTML, votePage, bisWinnersHTML} from './showshine.js';
 import {initRaffle, perksDriverHTML} from './raffle.js';
-import {initPay, payCheckinHTML, byMethod, PAY} from './payments.js';
+import {initPay, payCheckinHTML, byMethod, PAY, methodsOf} from './payments.js';
 import {initSounds, soundsPage, watchSets, onSets, visibleSets, setById} from './sounds.js';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -440,7 +440,7 @@ async function patchRun(e, s, patch) { const base = s.run.uid ? s.run : baseRun(
 function checkin() {
   const c = ST.c;
   let owed = 0, coll = 0;
-  ST.entries.forEach(e => slotsFor(e).forEach(s => { if (!s.free) { owed += s.fee; if (s.run.paid) coll += s.fee; } }));
+  ST.entries.forEach(e => { let o = 0, c = 0; slotsFor(e).forEach(s => { if (!s.free) { o += s.fee; if (s.run.paid) c += s.fee; } }); owed += o; coll += collectedOf(e, o, c); });
   const here = ST.entries.filter(e => e.present).length, f = ST.ckf || 'all';
   // The search box and filters are drawn once, so live updates never steal the cursor while typing.
   if (!$('#ckhead')) $('#tabbody').innerHTML = `<div id="ckhead"><div class="row" id="ckstats"></div>
@@ -478,10 +478,10 @@ function ckList() {
     return `<div class="card ${e.present ? 'here' : ''}"><div class="row" data-a="tog" data-id="${e.id}" style="cursor:pointer"><div class="grow"><b>${esc(e.name)}</b><div class="sub">${e.withdrawn ? '<span class="pill w">withdrew</span> ' : ''}${ss.length} entr${ss.length === 1 ? 'y' : 'ies'}${e.free ? ' · ' + e.free + ' free' : ''}${e.present ? ' · here' : ''}</div></div><b style="color:var(--${bal ? 'warn' : 'ok'})">${bal ? 'Owes $' + bal : 'Paid'}</b></div>
     ${open ? `<div class="row" style="margin:10px 0"><button class="btn ${e.present ? 'ok' : 'herebtn'}" data-a="here" data-id="${e.id}">${e.present ? '✓ Present' : 'Mark present'}</button>
      ${ssCheckinBit(e)}<span class="step" style="margin-left:auto">Free <button data-a="fm" data-id="${e.id}">−</button><b>${e.free || 0}</b><button data-a="fp" data-id="${e.id}">+</button></span></div>
-     ${payCheckinHTML(e, bal)}
+     ${payCheckinHTML(e)}
      <div>${e.freeAsk ? `<span class="pill">${esc(formOf(c).freeAskLabel || 'free entry question')}</span>` : ''}${e.setup ? '<span class="pill">setup help</span>' : ''}${e.judge !== 'no' ? '<span class="pill">judge</span>' : ''}${e.young ? `<span class="pill">${e.young} young driver${e.young > 1 ? 's' : ''}</span>` : ''}</div>
      ${ss.map(s => `<div class="ent"><div><b>${esc(s.k.name)}</b><div class="sub">${s.i === 0 && e.adult ? esc(e.name) : 'Driver ' + (s.i + 1)} ${s.free ? '<span class="fee free">FREE</span>' : `<button class="fee" data-a="rate" data-id="${e.id}" data-s="${s.id}">${s.young ? '17 &amp; under · $' + s.k.feeYoung : '18+ · $' + s.k.feeAdult}</button>`}</div></div>
-       <div class="cks">${ck(e.id, s.id, 'paid', 'Paid', s.free || s.run.paid, s.free)}${ck(e.id, s.id, 'tech', 'Tech', s.run.tech)}</div></div>`).join('')}
+       <div class="cks">${ck(e.id, s.id, 'paid', 'Paid', s.free || s.run.paid, s.free || methodsOf(ST.c).length > 0)}${ck(e.id, s.id, 'tech', 'Tech', s.run.tech)}</div></div>`).join('')}
      ${(t => t ? `<details class="ans"><summary>Form answers</summary>${t}</details>` : '')(answersText(formOf(c), e.answers || (e.heard ? {heard: e.heard, prev: e.prev ? 'Yes' : 'No'} : {}), esc))}<details class="drv" data-id="${e.id}" ${ST.drvOpen?.[e.id] ? 'open' : ''}><summary>Add / remove drivers</summary>${(c.classes || []).map(k => `<div class="row" style="justify-content:space-between;padding:4px 0"><span>${esc(k.name)}</span><span class="step"><button data-a="dm" data-id="${e.id}" data-k="${k.id}">−</button><b>${e.counts?.[k.id] || 0}</b><button data-a="dp" data-id="${e.id}" data-k="${k.id}">+</button></span></div>`).join('')}<div class="sub">Added drivers default to the $5 rate.</div></details>
      <button class="rm" data-a="delentry" data-id="${e.id}">Delete this registration</button>` : ''}</div>`; }).join('') || `<p class="muted">${ST.entries.length ? 'Nobody matches.' : 'No registrations yet.'}</p>`);
 }
@@ -545,6 +545,8 @@ function runControl() {
     <select data-a="addj" data-c="${co.id}"><option value="">+ add judge</option>${vols.filter(v => !(dutyMap()[co.id] || []).includes(v.uid)).map(v => `<option value="${v.uid}">${esc(v.name)} (${v.tag})</option>`).join('')}</select></div></div>`; }).join('')
     + '<p class="sub">Judges score on the Judge tab. "End run (no score)" skips scoring; you can add a score later under Scores.</p>';
 }
+// Entry fees collected from one driver: recorded payments when there are any (never more than their fees), else the Paid boxes.
+const collectedOf = (e, fees, ticked) => (e.payments || []).length ? Math.min(fees, (e.payments || []).reduce((a, p) => a + (Number(p.amount) || 0), 0)) : ticked;
 // No-show timer: counts down from when a driver is called (Setup \u2192 Check-in \u2192 No-show timer).
 const noShowMs = () => ST.c?.noShow?.on ? Math.max(1, Number(ST.c.noShow.mins) || 3) * 60e3 : 0;
 function noShowTimer(r) {
@@ -1077,7 +1079,7 @@ function numbersHTML(runs) {
 function dash() {
   const c = ST.c, {q, runs} = queueNow(), es = ST.entries;
   let owed = 0, coll = 0, freeN = 0, freeVal = 0, slots = 0;
-  es.forEach(e => slotsFor(e).forEach(s => { slots++; if (s.free) { freeN++; freeVal += s.fee; } else { owed += s.fee; if (s.run.paid) coll += s.fee; } }));
+  es.forEach(e => { let o = 0, c = 0; slotsFor(e).forEach(s => { slots++; if (s.free) { freeN++; freeVal += s.fee; } else { o += s.fee; if (s.run.paid) c += s.fee; } }); owed += o; coll += collectedOf(e, o, c); });
   const here = es.filter(e => e.present), owesN = es.filter(e => slotsFor(e).some(s => !s.free && !s.run.paid)).length;
   const techN = here.filter(e => slotsFor(e).some(s => !s.run.tech)).length, away = es.length - here.length;
   const done = runs.filter(r => r.state === 'done').length, liveRuns = runs.filter(r => r.present !== false);
