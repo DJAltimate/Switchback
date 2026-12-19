@@ -230,7 +230,7 @@ function draw(tab) {
   if (tab === 'judge' && J.counting) return;
   if (ST.c && TEAM()) publishSoon();
   setTimeout(installNudge, 1500);
-  if ((tab === 'run' || tab === 'schedule') && (ST.dragging || document.activeElement?.matches?.('select[data-a=sjudge]'))) return;
+  if ((tab === 'run' || tab === 'schedule') && ST.dragging) return;   // a judge chip being dragged (a focused judge picker is left alone by paint)
   if (tab === 'judge' && J.signing && ST.drawn === 'judge') return;   // never wipe a signature in progress
   if (tab === 'judge' && ST.drawn === 'judge' && J.runId && !J.finishing) { const r = curRun(); if (r && r.state === 'running') return; }
   // Do not redraw a form the person is typing in.
@@ -1388,7 +1388,7 @@ function tv() {
 // ---------- media ----------
 function media() {
   const url = ST.c.playlistUrl || '', m = /[?&]list=([\w-]+)/.exec(url);
-  $('#tabbody').innerHTML = m ? `<iframe class="yt" src="https://www.youtube.com/embed/videoseries?list=${m[1]}" allowfullscreen loading="lazy"></iframe><p><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Open playlist on YouTube</a></p>` : '<p class="muted">No videos posted yet.</p>';
+  paint($('#tabbody'), m ? `<iframe class="yt" src="https://www.youtube.com/embed/videoseries?list=${m[1]}" allowfullscreen loading="lazy"></iframe><p><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Open playlist on YouTube</a></p>` : '<p class="muted">No videos posted yet.</p>');
 }
 
 // ---------- setup / builder (admin) ----------
