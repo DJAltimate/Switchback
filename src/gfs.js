@@ -16,6 +16,15 @@ export async function gToken(env) {
   const j = await r.json(); if (!r.ok) throw new Error('Google sign-in for the service account failed: ' + (j.error_description || j.error || r.status));
   tok = {v: j.access_token, exp: Date.now() + j.expires_in * 1000}; return tok.v;
 }
+// A Firebase custom sign-in token for one user, signed with the service account's own key.
+export async function customToken(env, uid, claims) {
+  const sa = JSON.parse(env.GOOGLE_SA_KEY), now = Math.floor(Date.now() / 1000);
+  const unsigned = b64u(JSON.stringify({alg: 'RS256', typ: 'JWT'})) + '.' + b64u(JSON.stringify({iss: sa.client_email, sub: sa.client_email,
+    aud: 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit', iat: now, exp: now + 3600, uid, ...(claims ? {claims} : {})}));
+  const der = Uint8Array.from(atob(sa.private_key.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '')), c => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey('pkcs8', der, {name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256'}, false, ['sign']);
+  return unsigned + '.' + b64u(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, enc.encode(unsigned)));
+}
 export const base = env => `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
 export function toFS(v) {
   if (v === null || v === undefined) return {nullValue: null};

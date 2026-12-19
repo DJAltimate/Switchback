@@ -162,6 +162,8 @@ function signInPage(msg = '', o = {}) {
     <ul style="margin:6px 0 0 18px;padding:0"><li>Not there? Check <b>Spam</b> or <b>Junk</b> (and Promotions in Gmail). It comes from <b>${esc(from)}</b>.</li>
     <li>Open the link in this same browser. If it asks, type your email again.</li><li>In a hurry? <b>Continue with Google</b> signs you in right away.</li></ul>
     <p class="sub" id="resend" style="margin-bottom:0">You can send another link in <span id="rsn">60</span> s.</p></div>` : ''}
+  ${o.sent && o.how === 'ours' ? `<div class="card codebox"><b>Using the app from your home screen?</b><p class="sub">Tapping the link opens Safari, not the app. Type the 6-digit code from the email here instead.</p>
+    <div class="row"><input id="scode" class="grow" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123 456" aria-label="6-digit code"><button class="btn pri" data-a="scode">Sign in</button></div><div id="scerr" class="sub bad"></div></div>` : ''}
   <div id="sm" class="note" ${msg ? '' : 'hidden'}>${esc(msg)}</div></div>`;
   if (o.sent) { let n = 60; const tick = setInterval(() => { n--; const el = $('#rsn'), b = document.querySelector('[data-a=elink]');
     if (!el || !b) return clearInterval(tick);
@@ -1805,7 +1807,8 @@ function moveBtn(from, to) {
   const a = D.scoreButtons; if (to < 0 || to >= a.length || from === to) return;
   a.splice(to, 0, a.splice(from, 1)[0]); setup(); document.querySelector(`[data-grip="${to}"]`)?.focus();
 }
-document.addEventListener('keydown', e => { const g = e.target.closest?.('[data-grip]'); if (!g || !D) return;
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.id === 'scode') { e.preventDefault(); document.querySelector('[data-a=scode]')?.click(); return; } const g = e.target.closest?.('[data-grip]'); if (!g || !D) return;
   const i = Number(g.dataset.grip); if (e.key === 'ArrowUp') { e.preventDefault(); moveBtn(i, i - 1); } else if (e.key === 'ArrowDown') { e.preventDefault(); moveBtn(i, i + 1); } });
 document.addEventListener('pointerdown', e => {
   const g = e.target.closest?.('[data-grip]'); if (!g || !D) return;
@@ -2229,6 +2232,12 @@ document.addEventListener('click', async e => {
   if (location.hash.startsWith('#/me') && await profileClick(a, t, app)) return;
   if (a === 'out') { await db.signOut(); location.hash = '#/'; }
   else if (a === 'google') { try { await db.signInGoogle(); location.hash = lastHash || '#/'; } catch (x) { signInPage('Sign-in failed: ' + x.message); } }
+  else if (a === 'scode') {
+    const email = ($('#em')?.value || '').trim(), code = ($('#scode')?.value || '').replace(/\D/g, '');
+    if (code.length !== 6) { $('#scerr').textContent = 'Enter the 6-digit code from the email.'; return; }
+    t.disabled = true; t.textContent = 'Checking\u2026';
+    try { await db.signInWithCode(email, code); } catch (x) { t.disabled = false; t.textContent = 'Sign in'; $('#scerr').textContent = x.message; }
+  }
   else if (a === 'elink') {
     const v = $('#em').value.trim(); if (!v) return;
     t.disabled = true; t.textContent = 'Sending\u2026';

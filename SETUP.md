@@ -505,3 +505,9 @@ Firebase's own sign-in emails come from noreply@…firebaseapp.com and often lan
 - Show and Shine uses the chosen truck's number.
 
 **After deploying:** publish the updated `firestore.rules` (the number field on garage trucks).
+
+## Sign-in codes for the home-screen app
+
+On iPhone, an app added to the home screen keeps its own sign-in, and email links always open in Safari. So the sign-in email now also carries a **6-digit code** (when it's sent from our address). After "Send link", the sign-in page shows **"Using the app from your home screen?"** with a box for the code. The code signs into the same account as the link or Google (matched by email), works once, for 10 minutes, with 5 tries. Only a hash of the code is stored.
+
+Needs: the service account with **Firebase Authentication Admin** (same as the emails from our address). If the email comes from Firebase instead, there's no code; use Continue with Google in the home-screen app.

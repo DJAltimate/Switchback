@@ -50,6 +50,13 @@ async function firebase() {
       await A.sendSignInLinkToEmail(auth, email, {url, handleCodeInApp: true});
       return 'firebase';
     },
+    // The 6-digit code from the sign-in email (for the home-screen app, where email links open in Safari instead).
+    async signInWithCode(email, code) {
+      const r = await fetch('/api/signin-code', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({email, code})});
+      const j = await r.json().catch(() => ({}));
+      if (!j.token) throw new Error(j.error || 'That code didn\u2019t work. Try again.');
+      await A.signInWithCustomToken(auth, j.token);
+    },
     signOut: () => A.signOut(auth),
     idToken: () => auth.currentUser.getIdToken(),
     watch(p, cb) {
@@ -113,7 +120,8 @@ function demo() {
     demo: true, _seeded: !!data.__seeded,
     onAuth(cb) { authCb = cb; cb(user); },
     async signInGoogle() { const admin = confirm('DEMO sign-in.\nOK = sign in as ADMIN\nCancel = sign in as a regular contestant'); user = {uid: admin ? 'demo-admin' : 'demo-user', email: admin ? 'admin@example.com' : 'racer@example.com', verified: true, name: admin ? 'Demo Admin' : 'Demo Racer', admin}; authCb(user); },
-    async emailLink() { alert('Demo mode: no email is sent. Use the Google button to sign in.'); },
+    async emailLink() { alert('Demo mode: no email is sent. Use the Google button to sign in.'); return 'ours'; },
+    async signInWithCode() { throw new Error('Demo mode: codes aren\u2019t sent. Use the Google button to sign in.'); },
     async signOut() { user = null; authCb(null); },
     async idToken() { return 'demo'; },
     pending: () => 0, async clockOffset() { return {o: 0, rtt: 0}; },

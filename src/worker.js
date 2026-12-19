@@ -3,7 +3,7 @@ import {onBugPost} from './bug.js';
 import {onApplyPost, onDecisionPost} from './orgmail.js';
 import {onPerkEmail} from './perkemail.js';
 import {onCalendar} from './calendar.js';
-import {onSigninLink} from './signinlink.js';
+import {onSigninLink, onSigninCode} from './signinlink.js';
 import {onSponsorUpdate, onSponsorNudge} from './sponsorupdate.js';
 import {onPushPost, onPushKey, onPushTest} from './push.js';
 import {onRegSync, onBackups, scheduled} from './jobs.js';
@@ -31,6 +31,7 @@ export default {
     if (url.pathname === '/api/perk-email' && request.method === 'POST') return onPerkEmail({request, env});
     if (url.pathname === '/api/calendar' && request.method === 'POST') return onCalendar({request, env});
     if (url.pathname === '/api/signin-link' && request.method === 'POST') return onSigninLink({request, env});
+    if (url.pathname === '/api/signin-code' && request.method === 'POST') return onSigninCode({request, env});
     if (url.pathname === '/api/sponsor-update' && request.method === 'POST') return onSponsorUpdate({request, env});
     if (url.pathname === '/api/sponsor-nudge' && request.method === 'POST') return onSponsorNudge({request, env});
     if (url.pathname === '/api/qr.png' && request.method === 'GET') return onQR({request, env});
