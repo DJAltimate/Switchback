@@ -16,7 +16,7 @@ import {qrSVG} from './lib/qr.js';
 import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile, shrinkPhoto, carNum} from './profile.js';
 import {SLOTS, slotOf, mapsToNotes, parseWav, fromB64} from './lib/sounds.js';
 import {ask} from './lib/ask.js';
-import {totals, slotWho, kidName, slotLabel, nick, carKey, slotCar, regChange} from './lib/youth.js';
+import {totals, slotWho, kidName, slotLabel, nick, carKey, slotCar, regChange, upAlert, soonAlert} from './lib/youth.js';
 import {calEvents, icsText, googleLinks} from './lib/ics.js';
 import {TZS, DEFAULT_TZ, tzOf, eventDays, eventStart, regState, regFields, regLine, fmtWhen, fmtDays, closeShown} from './lib/regwindow.js';
 import {initSponsors, sponsorsPage, sponsorWork, watchSponsors, onSponsors, sponsorStrip, watchMine, onMine, mySponsorLinks} from './sponsors.js';
@@ -883,10 +883,10 @@ function alertsFor(prev, next, sent) {
   const msgs = [], t = now(), course = id => (ST.c.courses || []).find(x => x.id === id)?.name || 'the course';
   next.forEach((r, i) => {
     if (!r.uid) return;
-    if (r.state === 'called') { if ((ST.runs || []).find(x => x.id === r.id)?.upSent) sent[r.id + ':up'] = sent[r.id + ':up'] || t; if (!sent[r.id + ':up']) { sent[r.id + ':up'] = t; msgs.push({uid: r.uid, title: 'You’re up!', body: `${r.display}: go to ${course(r.courseId)} now.`, tag: 'run-' + r.id}); } return; }
+    if (r.state === 'called') { if ((ST.runs || []).find(x => x.id === r.id)?.upSent) sent[r.id + ':up'] = sent[r.id + ':up'] || t; if (!sent[r.id + ':up']) { sent[r.id + ':up'] = t; msgs.push({uid: r.uid, ...upAlert(r, course(r.courseId)), tag: 'run-' + r.id}); } return; }
     if (r.state !== 'waiting') return;
     const ahead = next.slice(0, i).filter(x => x.courseId === r.courseId).length;
-    if (r.present && ahead <= 2 && !sent[r.id + ':soon']) { sent[r.id + ':soon'] = t; msgs.push({uid: r.uid, title: ahead ? `${ahead} run${ahead > 1 ? 's' : ''} ahead of you` : 'You’re next', body: `${r.display} on ${course(r.courseId)}. Head to the start area.`, tag: 'run-' + r.id}); return; }
+    if (r.present && ahead <= 2 && !sent[r.id + ':soon']) { sent[r.id + ':soon'] = t; msgs.push({uid: r.uid, ...soonAlert(r, ahead, course(r.courseId)), tag: 'run-' + r.id}); return; }
     if (prev.length && orderChanged(prev, next, r.id) && t - (sent[r.uid + ':moved'] || 0) > 120e3) {
       sent[r.uid + ':moved'] = t;
       msgs.push({uid: r.uid, title: 'Your run order changed', body: `${r.display}: now #${ahead + 1} on ${course(r.courseId)}, about ${fmtClock(r.start)}.`, tag: 'order-' + r.uid});
@@ -978,7 +978,7 @@ function schedHTML(rows, staff) {
     ${staff ? (r.state === 'waiting' ? `<span class="smv"><button class="btn sm" data-a="smove" data-r="${r.id}" data-d="-1" aria-label="Move up">▲</button><button class="btn sm" data-a="smove" data-r="${r.id}" data-d="1" aria-label="Move down">▼</button></span>` : '<span></span>') : ''}
   </div>`).join('');
   const filters = `<div class="row schedf"><span class="sub">Course</span><button class="chip ${fc ? '' : 'on'}" data-a="schedc" data-v="">All</button>${(c.courses || []).map(co => `<button class="chip ${fc === co.id ? 'on' : ''}" data-a="schedc" data-v="${co.id}">${esc(co.name)}</button>`).join('')}
-    ${!staff && user && rows.some(r => r.uid === user.uid) ? `<button class="chip ${ST.schedMine ? 'on' : ''}" data-a="schedmine">Only my runs</button>` : ''}</div>`;
+    ${!staff && user && rows.some(r => r.uid === user.uid) ? `<span class="sub" style="margin-left:8px">Show</span><button class="chip ${ST.schedMine ? '' : 'on'}" data-a="schedmine" data-v="" aria-pressed="${ST.schedMine ? 'false' : 'true'}">Everyone</button><button class="chip ${ST.schedMine ? 'on' : ''}" data-a="schedmine" data-v="1" aria-pressed="${ST.schedMine ? 'true' : 'false'}">My runs</button>` : ''}</div>`;
   const empty = ST.runs.length && ST.runs.every(r => r.state === 'done' || r.state === 'noshow') ? `All runs are finished. <a href="#/c/${ST.cid}/results">See the results</a>.` : 'No runs on the schedule yet. Runs appear once the driver is checked in, teched and paid.';
   return filters + `<div class="sched ${staff ? 'staff' : ''} slots${slots}">${body || `<div class="muted" style="padding:12px">${empty}</div>`}</div>`;
 }
@@ -2592,7 +2592,7 @@ document.addEventListener('click', async e => {
 
   else if (a === 'rcview') { ST.rcView = t.dataset.v; try { localStorage.setItem('sb_rcview', t.dataset.v); } catch (e) {} draw('run'); }
   else if (a === 'schedc') { ST.schedCourse = t.dataset.v; draw(ST.tab); }
-  else if (a === 'schedmine') { ST.schedMine = !ST.schedMine; draw(ST.tab); }
+  else if (a === 'schedmine') { ST.schedMine = !!t.dataset.v; draw(ST.tab); }
   else if (a === 'smove') nudgeRun(t.dataset.r, Number(t.dataset.d));
   else if (a === 'jrm') { if (STAFF()) await removeJudge(t.dataset.u); }
   else if (a === 'joff' || a === 'jon') await db.set(`contests/${ST.cid}/judges/${t.dataset.u}`, {off: a === 'joff'});
