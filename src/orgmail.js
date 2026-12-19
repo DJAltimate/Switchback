@@ -21,14 +21,20 @@ async function send(env, to, subject, html, replyTo) {
   return r.ok;
 }
 export function applicationEmail(a, site) {
+  if (a.kind === 'coorg') return `<div style="font-family:system-ui,sans-serif;max-width:600px"><h2>Co-organizer request: ${esc(a.compName)}</h2>
+  <p><b>${esc(a.name)}</b> (${esc(a.email)}) asks to add <b>${esc(a.inviteEmail)}</b>${a.inviteName ? ` (${esc(a.inviteName)})` : ''} as an organizer.</p>${a.about ? `<p style="white-space:pre-wrap">${esc(a.about)}</p>` : ''}
+  <p><a href="${site}/#/admin">Review it in Switchback</a></p></div>`;
   return `<div style="font-family:system-ui,sans-serif;max-width:600px"><h2>New competition application: ${esc(a.compName)}</h2>
   <p><b>${esc(a.name)}</b> (${esc(a.email)})<br>${esc(a.where)}${a.website ? `<br>${esc(a.website)}` : ''}</p>
   <p>Rules: ${esc(a.rules)} &middot; ${esc(a.often)}</p><p style="white-space:pre-wrap">${esc(a.about)}</p>
   <p><a href="${site}/#/admin">Review it in Switchback</a></p></div>`;
 }
 export function decisionEmail(a, site) {
+  if (a.kind === 'coorg') return a.status === 'approved'
+    ? `<div style="font-family:system-ui,sans-serif;max-width:600px"><h2>${esc(a.inviteEmail)} is now a co-organizer</h2><p>Hi ${esc(String(a.name || '').split(' ')[0])}, ${esc(a.inviteEmail)} can now run ${esc(a.compName)} with you once they sign in with that email.</p><p><a href="${site}/#/k/${encodeURIComponent(a.compId || '')}">Open ${esc(a.compName)}</a></p></div>`
+    : `<div style="font-family:system-ui,sans-serif;max-width:600px"><h2>About your co-organizer request</h2><p>Hi ${esc(String(a.name || '').split(' ')[0])}, ${esc(a.inviteEmail)} wasn't added as a co-organizer of ${esc(a.compName)}.</p>${a.reason ? `<p style="white-space:pre-wrap">${esc(a.reason)}</p>` : ''}</div>`;
   return a.status === 'approved'
-    ? `<div style="font-family:system-ui,sans-serif;max-width:600px"><h2>${esc(a.compName)} is approved</h2><p>Hi ${esc(String(a.name).split(' ')[0])}, your competition is set up on Switchback and you're its moderator.</p>
+    ? `<div style="font-family:system-ui,sans-serif;max-width:600px"><h2>${esc(a.compName)} is approved</h2><p>Hi ${esc(String(a.name).split(' ')[0])}, your competition is set up on Switchback and you're its organizer.</p>
       <p>Sign in with this email address, open your competition and press <b>New event</b> to set up your first event: dates, classes, scoring and registration.</p>
       <p><a href="${site}/#/k/${encodeURIComponent(a.compId || '')}">Open ${esc(a.compName)}</a></p></div>`
     : `<div style="font-family:system-ui,sans-serif;max-width:600px"><h2>About your application for ${esc(a.compName)}</h2><p>Hi ${esc(String(a.name).split(' ')[0])}, thanks for applying. We aren't able to set up this competition right now.</p>
@@ -40,7 +46,7 @@ export async function onApplyPost({request, env}) {
     const u = await who(env, idToken); if (!u) return json({error: 'not signed in'}, 401);
     const a = await read(env, 'applications/' + appId, idToken); if (!a || a.uid !== u.localId) return json({error: 'not found'}, 404);
     const to = env.ADMIN_EMAIL || env.BUG_EMAIL; if (!to || !env.RESEND_API_KEY || !env.MAIL_FROM) return json({sent: false, reason: 'email not configured'});
-    const ok = await send(env, to, `[Switchback] Application: ${a.compName}`, applicationEmail(a, new URL(request.url).origin), a.email);
+    const ok = await send(env, to, a.kind === 'coorg' ? `[Switchback] Co-organizer request: ${a.compName}` : `[Switchback] Application: ${a.compName}`, applicationEmail(a, new URL(request.url).origin), a.email);
     return json({sent: ok});
   } catch (e) { return json({error: 'server error'}, 500); }
 }
@@ -51,7 +57,7 @@ export async function onDecisionPost({request, env}) {
     const isAdmin = await read(env, 'admins/' + u.localId, idToken); if (!isAdmin) return json({error: 'admins only'}, 403);
     const a = await read(env, 'applications/' + appId, idToken); if (!a || !['approved', 'declined'].includes(a.status)) return json({error: 'not decided'}, 400);
     if (!env.RESEND_API_KEY || !env.MAIL_FROM) return json({sent: false, reason: 'email not configured'});
-    const ok = await send(env, a.email, a.status === 'approved' ? `${a.compName} is approved on Switchback` : `Your Switchback application for ${a.compName}`, decisionEmail(a, new URL(request.url).origin), env.ADMIN_EMAIL || env.BUG_EMAIL);
+    const ok = await send(env, a.email, a.kind === 'coorg' ? `Co-organizer request for ${a.compName}: ${a.status}` : a.status === 'approved' ? `${a.compName} is approved on Switchback` : `Your Switchback application for ${a.compName}`, decisionEmail(a, new URL(request.url).origin), env.ADMIN_EMAIL || env.BUG_EMAIL);
     return json({sent: ok});
   } catch (e) { return json({error: 'server error'}, 500); }
 }

@@ -92,6 +92,7 @@ async function record(e, list) {
   await G.db().set(`contests/${G.ST().cid}/entries/${e.id}`, {payments: [...(e.payments || []), ...list.map(p => ({method: p.method, amount: Math.round(Number(p.amount) * 100) / 100, at, by}))]});
   for (const s of G.slotsFor(e).filter(s => !s.free && !s.run.paid)) await G.patchRun(e, s, {paid: true});
   G.toast(`${e.name}: paid ${list.map(p => `${money(p.amount)} ${payName(p.method)}`).join(' + ')}.`);
+  G.log?.('pay', `${e.name} paid ${list.map(p => `${money(p.amount)} ${payName(p.method)}`).join(' + ')}`);
 }
 // The organizer's code for one method, big enough to scan from across the table. Opens at once; fills in when loaded.
 function codeHTML(info, m, amount) {
@@ -166,7 +167,7 @@ async function click(t) {
     if (await ask({title: 'Undo payment?', message: `Are you sure you want to undo ${e.name}\u2019s payment? Their entries go back to unpaid.`, input: false, ok: 'Undo payment', cancel: 'Keep it', danger: true}) === null) return;
     await G.db().set(`contests/${G.ST().cid}/entries/${e.id}`, {payments: null});
     for (const s of G.slotsFor(e).filter(s => !s.free && s.run.paid)) await G.patchRun(e, s, {paid: false});
-    G.toast(`${e.name}\u2019s payment was undone.`);
+    G.toast(`${e.name}\u2019s payment was undone.`); G.log?.('undopay', `Undid ${e.name}\u2019s payment`);
     return;
   }
   if (a === 'codesave') return saveCodes();

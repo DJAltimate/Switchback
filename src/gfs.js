@@ -51,6 +51,13 @@ export async function patchDoc(env, path, data, {updateTime, remove = []} = {}) 
   const pre = updateTime ? '&currentDocument.updateTime=' + encodeURIComponent(updateTime) : '';
   return call(env, `${base(env)}/${path}?${mask}${pre}`, {method: 'PATCH', body: JSON.stringify({fields: toFS(data).mapValue.fields})});
 }
+// A competition's organizers' emails, from their team records (members/{email}__{compId}, role 'organizer').
+export async function organizerEmails(env, compId, max = 20) {
+  if (!compId) return [];
+  const q = {structuredQuery: {from: [{collectionId: 'members'}], where: {fieldFilter: {field: {fieldPath: 'compId'}, op: 'EQUAL', value: {stringValue: compId}}}, limit: 100}};
+  const rows = await call(env, `${base(env)}:runQuery`, {method: 'POST', body: JSON.stringify(q)});
+  return (rows || []).filter(r => r.document).map(r => fromFirestore(r.document)).filter(m => m.role === 'organizer' && m.email).map(m => String(m.email).toLowerCase()).slice(0, max);
+}
 // Every document of one collection name anywhere in the database (one request per 500).
 export async function collectionGroup(env, id, budget) {
   const out = []; let after = null;

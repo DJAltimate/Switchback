@@ -2,7 +2,7 @@
 // For each prize that still needs making, its sponsor's Sponsor-access emails get one reminder email per event at
 // 14, 7 and 1 days before the made-by date (each sent once: make.reminded[14|7|1]). On the 1-day mark the event's
 // moderators also get the list of everything not yet made. Prizes marked made or delivered get no reminders.
-import {listDocs, getDoc, patchDoc} from './gfs.js';
+import {listDocs, getDoc, patchDoc, organizerEmails} from './gfs.js';
 import {tzOf, fmtDays} from '../public/lib/regwindow.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const MARKS = [14, 7, 1];
@@ -43,8 +43,7 @@ export async function sponsorTick(env, now = Date.now()) {
     }
     // Day before: the organizer gets everything still not made for this event, whoever it's from.
     if (hits.some(p => p.days === 1)) {
-      comps[c.compId] = comps[c.compId] || await getDoc(env, `competitions/${c.compId}`).catch(() => null);
-      const mods = (comps[c.compId]?.modEmails || []).slice(0, 5), open = due.filter(p => p.days <= 1);
+      const mods = (await organizerEmails(env, c.compId).catch(() => [])).slice(0, 5), open = due.filter(p => p.days <= 1);
       if (mods.length && open.length) { msgs.push({from: env.MAIL_FROM, to: mods, subject: `Prizes not made yet: ${c.name}`, html: `<div style="font-family:system-ui,sans-serif"><p>These prizes for <b>${esc(c.name)}</b> are due by tomorrow and aren't marked made yet:</p><ul>${open.map(p => `<li><b>${esc(p.title)}</b> — ${esc(p.where)}${p.sponsor ? ` (from ${esc(p.sponsor)})` : ''}, made by ${esc(p.make.by)}</li>`).join('')}</ul><p><a href="${site}/#/c/${c.id}/prizes">Open Prizes</a></p></div>`}); out.organizer++; }
     }
     if (msgs.length && mailOn) {
