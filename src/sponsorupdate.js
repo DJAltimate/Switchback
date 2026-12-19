@@ -5,7 +5,7 @@
 //  digestTick (cron "0 4 * * *", about 10 PM Central): one email per competition to its moderators listing everything
 //   sponsors changed that day, with courier and tracking for shipped prizes. Nothing changed, no email.
 // sponsorDigest/{yyyy-mm-dd} = {entries: [...], sent}: written only by the server (no client rules match it).
-import {getDoc, listDocs, patchDoc} from './gfs.js';
+import {getDoc, listDocs, patchDoc, organizerEmails} from './gfs.js';
 import {sendOne} from './push.js';
 import {localDate} from './sponsorjobs.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -48,7 +48,7 @@ export async function onSponsorUpdate({request, env}) {
   let alerts = 0; const entries = [];
   for (const [cid, list] of Object.entries(byCid)) {
     const c = await getDoc(env, 'contests/' + cid); if (!c) continue;
-    const comp = c.compId ? await getDoc(env, 'competitions/' + c.compId) : null, mods = (comp?.modEmails || []).map(x => String(x).toLowerCase());
+    const mods = c.compId ? await organizerEmails(env, c.compId).catch(() => []) : [];
     list.forEach(x => entries.push({cid, compId: c.compId || '', event: c.name || '', title: x.title, where: where(c, x.p), sponsor: x.sponsor, status: x.status, how: x.how, courier: x.courier, tracking: x.tracking, who: x.who, note: x.note, by: email, at: now}));
     if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY || !mods.length) continue;
     const subs = (await listDocs(env, `contests/${cid}/push`)).filter(d => mods.includes(String(d.email || '').toLowerCase()));
@@ -82,9 +82,9 @@ export async function digestTick(env, now = Date.now()) {
   d.entries.forEach(x => { if (x.compId) (byComp[x.compId] = byComp[x.compId] || []).push(x); });
   let sent = 0;
   for (const [compId, list] of Object.entries(byComp)) {
-    const comp = await getDoc(env, 'competitions/' + compId), to = (comp?.modEmails || []).slice(0, 20); if (!to.length) continue;
+    const comp = await getDoc(env, 'competitions/' + compId), to = await organizerEmails(env, compId).catch(() => []); if (!to.length) continue;
     const r = await fetch('https://api.resend.com/emails', {method: 'POST', headers: {authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json'},
-      body: JSON.stringify({from: env.MAIL_FROM, to, subject: `Sponsor updates today: ${comp.name || 'your competition'}`, html: digestEmail(comp.name || '', list, site)})});
+      body: JSON.stringify({from: env.MAIL_FROM, to, subject: `Sponsor updates today: ${comp?.name || 'your competition'}`, html: digestEmail(comp?.name || '', list, site)})});
     if (r.ok) sent++;
   }
   await patchDoc(env, 'sponsorDigest/' + day, {sent: true});
@@ -107,8 +107,8 @@ export async function onSponsorNudge({request, env}) {
   if (!env.RESEND_API_KEY || !env.MAIL_FROM) return json({error: 'Email is not set up.'});
   const u = await who(env, idToken); if (!u?.email) return json({error: 'not signed in'}, 401);
   const c = await getDoc(env, 'contests/' + cid); if (!c?.compId) return json({error: 'event not found'}, 404);
-  const comp = await getDoc(env, 'competitions/' + c.compId), admin = await getDoc(env, 'admins/' + u.localId);
-  if (!admin && !(comp?.modEmails || []).map(x => String(x).toLowerCase()).includes(u.email.toLowerCase())) return json({error: 'organizers only'}, 403);
+  const admin = await getDoc(env, 'admins/' + u.localId);
+  if (!admin && !(await organizerEmails(env, c.compId).catch(() => [])).includes(u.email.toLowerCase())) return json({error: 'organizers only'}, 403);
   const now = Date.now(), today = localDate(now, TZ);
   if (c.nudges?.[sid] && localDate(c.nudges[sid], TZ) === today) return json({sent: 0, error: 'This sponsor was already nudged today.'});
   const items = (await listDocs(env, `contests/${cid}/prizes`)).filter(p => p.sponsorId === sid && p.make?.needed && ['todo', 'progress'].includes(p.make.status || 'todo') && p.make.by && p.make.by < today);

@@ -8,6 +8,8 @@ globalThis.fetch = async (url, o = {}) => {
   url = String(url);
   if (url.includes('oauth2')) return new Response(JSON.stringify({access_token: 'AT', expires_in: 3600}));
   if (url.includes('resend.com')) { mails.push(...JSON.parse(o.body)); return new Response('{}'); }
+  if (url.endsWith(':runQuery')) { const cid = JSON.parse(o.body).structuredQuery.where.fieldFilter.value.stringValue;
+    return new Response(JSON.stringify(Object.keys(db).filter(k => k.startsWith('members/') && db[k].compId === cid).map(k => ({document: doc(k, db[k])})))); }
   const path = decodeURIComponent(/documents\/([^?]+)/.exec(url)[1]);
   if (o.method === 'PATCH') { const f = JSON.parse(o.body).fields; db[path] = {...db[path], ...Object.fromEntries(Object.entries(f).map(([k, v]) => [k, val(v)]))}; return new Response(JSON.stringify(doc(path, db[path]))); }
   if (db[path]) return new Response(JSON.stringify(doc(path, db[path])));
@@ -18,7 +20,8 @@ const rsa = await S.generateKey({name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048,
 const pem = '-----BEGIN PRIVATE KEY-----\n' + btoa(String.fromCharCode(...new Uint8Array(await S.exportKey('pkcs8', rsa.privateKey)))) + '\n-----END PRIVATE KEY-----';
 const env = {GOOGLE_SA_KEY: JSON.stringify({client_email: 'sa@p', private_key: pem}), FIREBASE_PROJECT_ID: 'p', RESEND_API_KEY: 'k', MAIL_FROM: 'x@y', SITE_URL: 'https://site'};
 db['contests/e1'] = {name: 'Jan event', compId: 'mrr', start: '2027-01-09', end: '2027-01-09', tz: 'America/Chicago', classes: [{id: 'k1', name: 'Pro'}]};
-db['competitions/mrr'] = {name: 'MRR', modEmails: ['mod@x']};
+db['competitions/mrr'] = {name: 'MRR'};
+db['members/mod@x__mrr'] = {email: 'mod@x', compId: 'mrr', role: 'organizer'};
 db['competitions/mrr/sponsors/s1'] = {name: 'Print Co'};
 db['sponsorAccess/maker@x__mrr'] = {email: 'maker@x', compId: 'mrr', sid: 's1'};
 db['contests/e1/prizes/p1'] = {title: 'Trophy', award: {type: 'place', classId: 'k1', place: 1}, sponsorId: 's1', sponsor: 'Print Co', make: {needed: true, by: '2027-01-08', status: 'todo'}};

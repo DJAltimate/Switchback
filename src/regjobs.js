@@ -5,7 +5,7 @@
 // A cron run may only make a limited number of outside requests, so the announcement is sent in parts and its
 // progress kept in contests/{id}/private/announce; the next run carries on. When everyone has been told, the
 // event gets regAnnounced = regFrom (moving the opening time later announces again).
-import {getDoc, listDocs, patchDoc} from './gfs.js';
+import {getDoc, listDocs, patchDoc, organizerEmails} from './gfs.js';
 import {sendOne} from './push.js';
 import {regState, eventStart, fmtDays, fmtWhen, closeShown} from '../public/lib/regwindow.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -76,7 +76,7 @@ async function announce(env, c, cs, site, now, use, budget) {
   use(1); await patchDoc(env, progPath, {from: prog.from, emailed: prog.emailed, pushed: prog.pushed, done: prog.done, at: now});
   if (prog.done) {
     use(1); await patchDoc(env, `contests/${c.id}`, {regAnnounced: c.regFrom});
-    const to = (comps?.modEmails || []).slice(0, 5);
+    const to = use(1) ? (await organizerEmails(env, c.compId).catch(() => [])).slice(0, 5) : [];
     if (to.length && mailOn && use(1)) await fetch('https://api.resend.com/emails', {method: 'POST', headers: {authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json'},
       body: JSON.stringify({from: env.MAIL_FROM, to, subject: `Registration opened: ${c.name}`, html: `<div style="font-family:system-ui,sans-serif"><p>Registration for <b>${esc(c.name)}</b> opened, and ${prog.emailed.length} past driver${prog.emailed.length === 1 ? ' was' : 's were'} told by email${pushOn ? ` (phone alerts went to those with alerts on)` : ''}.</p></div>`})}).catch(() => {});
   }

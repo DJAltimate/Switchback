@@ -16,6 +16,8 @@ globalThis.fetch = async (url, o = {}) => {
   if (url.includes('api.resend.com/emails/batch')) { const m = JSON.parse(o.body); mails.push(...m); return new Response('{}'); }
   if (url.includes('api.resend.com/emails')) { mails.push({summary: true, ...JSON.parse(o.body)}); return new Response('{}'); }
   if (url.startsWith('https://push.example/')) { pushes.push(url); return new Response('', {status: 201}); }
+  if (url.endsWith(':runQuery')) { const cid = JSON.parse(o.body).structuredQuery.where.fieldFilter.value.stringValue;
+    return new Response(JSON.stringify(Object.keys(db).filter(k => k.startsWith('members/') && db[k].compId === cid).map(k => ({document: doc(k, db[k])})))); }
   const m = url.match(/documents\/([^?]+)/); if (!m) return new Response('', {status: 404});
   const path = decodeURIComponent(m[1]);
   if (o.method === 'PATCH') { patches.push(path); db[path] = {...(db[path] || {}), ...fromFields(JSON.parse(o.body).fields)}; return new Response(JSON.stringify(doc(path, db[path]))); }
@@ -32,7 +34,9 @@ const env = {GOOGLE_SA_KEY: JSON.stringify({client_email: 'sa@p.iam', private_ke
 const ua = await S.generateKey({name: 'ECDH', namedCurve: 'P-256'}, true, ['deriveBits']);
 const p256 = b64u.enc(new Uint8Array(await S.exportKey('raw', ua.publicKey)));
 const mkSub = n => ({endpoint: 'https://push.example/' + n, keys: {p256dh: p256, auth: b64u.enc(new Uint8Array(16).fill(1))}});
-put('competitions/mrr', {name: 'Mini Rock Rumble', modEmails: ['mod@example.com']});
+put('competitions/mrr', {name: 'Mini Rock Rumble'});
+put('members/mod@example.com__mrr', {email: 'mod@example.com', compId: 'mrr', role: 'organizer'});
+put('members/helper@example.com__mrr', {email: 'helper@example.com', compId: 'mrr', role: 'moderator'});
 put('contests/oct', {name: 'October', compId: 'mrr', start: '2026-10-03', published: true, regMode: 'auto', regFrom: 1, regUntil: 2, regAnnounced: 1});
 put('contests/sep', {name: 'September', compId: 'mrr', dates: [{date: '2026-09-05', label: 'Contest day'}], regOpen: true, published: true});
 const dec = {name: 'December', compId: 'mrr', start: '2026-12-05', end: '2026-12-06', tz: 'America/Chicago', published: true, regMode: 'auto', regOpenAt: {date: '2026-11-01', time: '19:00'}, location: 'Hobby shop'};

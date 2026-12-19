@@ -101,6 +101,7 @@ function bisSection() {
     return `<div class="card"><h3 style="margin:0">Best in Show ${esc(s)}</h3>${w ? `<div class="pzwin"><span class="pill">Winner</span> <b>${esc(G.dn(w))}</b></div>${notifyRow(ps, `data-b="${esc(s)}"`)}${ps.map(p => `<div class="pzhand"><span class="sub">${esc(p.title)}:</span> ${handoffSel(p)}</div>${shipTo(p)}`).join('')}` : ''}
       ${ps.map(prizeChip).join('')}<button class="btn sm" data-pz="addbis" data-s="${esc(s)}">+ Prize</button></div>`; }).join('')}`;
 }
+const ORG_ONLY = ['edit', 'del', 'addcommon', 'newspecial', 'addsp', 'cpedit', 'relink', 'notify', 'notifytest', 'nudge', 'tuse', 'tup', 'tdn', 'tdefault', 'mup', 'mdn', 'seqclear', 'ctall', 'ctnone', 'ctcol', 'ctrow', 'nophoto', 'save'];
 export function prizesTab() {
   staffWatches(); plusWatches(); staffRaffleWatch();
   const c = C(), cls = c.classes || [];
@@ -109,6 +110,13 @@ export function prizesTab() {
   const body = cls.map(k => classCard(k)).join('') || '<div class="card"><p class="muted">Add classes in Setup first.</p></div>';
   const sp = [...specials()].map(([t, ps]) => specialCard(t, ps)).join('');
   setTimeout(ensureCommons, 0);
+  // Moderators with the prizes or voting job get the contest-day parts only: winners, handing prizes over, the raffle
+  // and Best in Show. Planning prizes, costs, stock, templates and sponsors stays with organizers.
+  if (G.full && !G.full()) {
+    G.$tb().innerHTML = `<div class="card"><h3>Prizes</h3><p class="sub">Record winners and hand prizes over. Prize planning is done by the organizers.</p></div>` + (G.can('prizes') ? raffleCard() + body : '') + (G.can('vote') ? bisSection() : '') + (G.can('prizes') && sp ? `<h2 style="margin-top:22px">Special awards</h2>${sp}` : '');
+    G.$tb().querySelectorAll('[data-pz]').forEach(el => { if (ORG_ONLY.includes(el.dataset.pz)) el.hidden = true; });
+    return;
+  }
   G.$tb().innerHTML = head + commonsCard() + orderCard() + makeBoard() + templatesCard() + inventoryCard() + numbersCard() + raffleCard() + perksCard() + body + bisSection() + `<h2 style="margin-top:22px">Special awards</h2><p class="sub">Awards not tied to a class place, such as hard luck or a judge's pick. You choose the winner.</p>${sp}<button class="btn" data-pz="newspecial">+ Special award</button>`;
 }
 // ---------- common prizes ----------
@@ -431,7 +439,7 @@ async function change(t) {
     if (a === 'newcls') { await db.set(`contests/${cid}/commonPrizes/${g.id}`, {newClasses: t.checked}); return; }
     const tk = tickCopy(g), k = t.dataset.k, pl = Number(t.dataset.pl); tk[k] = t.checked ? [...new Set([...tk[k], pl])].sort() : tk[k].filter(x => x !== pl); return setTicks(g, tk); }
   if (a === 'showval') { await db.set('contests/' + cid, {prizeShowValue: t.checked}); return; }
-  if (a === 'handoff') { const p = P().find(x => x.id === t.dataset.id), extra = await stockOnHandoff(p, t.value); await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {handoff: t.value, handoffAt: Date.now(), ...extra}); return; }
+  if (a === 'handoff') { const p = P().find(x => x.id === t.dataset.id), extra = G.full && !G.full() ? {} : await stockOnHandoff(p, t.value); await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {handoff: t.value, handoffAt: Date.now(), ...extra}); return; }
   if (a === 'received') { const p = P().find(x => x.id === t.dataset.id); await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {make: {...(p?.make || {}), received: t.checked ? {at: Date.now(), by: G.user?.()?.email || ''} : null}}); return; }
   if (a === 'make') { const p = P().find(x => x.id === t.dataset.id); await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {make: {...(p?.make || {}), status: t.value, at: Date.now(), who: G.user?.()?.email || ''}}); return; }
   if (a === 'tracking') { await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {tracking: t.value.trim().slice(0, 80)}); return; }
