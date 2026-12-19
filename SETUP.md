@@ -481,3 +481,18 @@ Firebase's own sign-in emails come from noreply@…firebaseapp.com and often lan
 - One link per address per minute, 8 an hour from one connection.
 - Each link counts toward Resend's 100 emails a day. If that's used up, Firebase sends the link instead.
 - After sending, the sign-in page says where to look (Spam/Junk, Promotions), who it comes from, and lets you send again after 60 seconds.
+
+## Registration: entries per class and youth drivers
+
+**Form builder (Setup → Registration form → Class picker):**
+- **Entries per driver in each class:** "Once" gives a checkbox per class; "Up to N" gives each driver a dropdown of how many entries (trucks) they enter.
+- **Parents can bring youth drivers (12 and under)** and **Most youth drivers per registration** (up to 6, default 5).
+
+**On the form:**
+- "No, 17 or younger" shows the note that drivers 12 and under can't register themselves, and a required "I certify that I am 13 years of age or older" checkbox. Those drivers pay the youth fee and can't add youth drivers.
+- "Yes, 18 or older" makes "Check here if you are a parent bringing youth drivers (12 and under)" available (off by default). Ticked: "How many youth drivers are you bringing?" (asked once), an optional consent to show first names or nicknames (first name or nickname only), and then each class has a row for You and for each youth driver. A parent doesn't have to enter any class themselves.
+- The total updates as you go: the registrant's entries at their rate, youth drivers' at the youth rate.
+
+**Afterwards:** check-in, the schedule, score cards and results show the nickname (with the parent's short name), or "Youth Driver 1, 2…" without consent. Staff can fill in or fix nicknames at check-in only when the parent consented. Registrations made before this change keep working: their extra entries show as Youth Driver 1, 2….
+
+**After deploying:** publish the updated `firestore.rules`.

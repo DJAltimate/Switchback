@@ -452,3 +452,15 @@ label.f2{display:flex;flex-direction:column;gap:4px;font-weight:600;flex:1;min-w
 #who .hello:hover{text-decoration:underline}
 .paym.on{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
 .paystep{display:flex;flex-direction:column;gap:6px;margin:6px 0 10px;align-items:flex-start}.payrow{align-items:center;gap:6px}.payrow select{min-width:110px}
+
+/* ---------- Registration: classes per driver, youth drivers ---------- */
+.regcls{border-top:1px solid var(--line);padding:10px 0}
+.regclsh{margin-bottom:4px}
+.regrow{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:8px;align-items:center;margin:4px 0}
+.regrow .ck{display:flex;align-items:center;gap:8px;margin:0;font-weight:400}
+.regrow .ck input{width:22px;height:22px}
+.regtot{margin:12px 0;padding-top:10px;border-top:2px solid var(--line);font-size:17px}
+.kidbox{margin:6px 0 4px 28px;padding:10px 12px;border-left:3px solid var(--line)}
+.kidnick{align-items:center;gap:8px;margin:4px 0}.kidnick span{min-width:110px}
+.minornote{background:var(--wbg);border-color:var(--warn)}
+label.f.off{opacity:.5}

@@ -8,7 +8,7 @@ const withOptions = t => ['select', 'radio', 'checkboxes'].includes(t);
 
 // The Mini Rock Rumble form, used for events that have no form of their own yet.
 export const DEFAULT_FORM = {
-  askYoung: true, maxYoung: 5, classIntro: '',
+  askYoung: true, maxYoung: 5, perClass: 1, classIntro: '',
   judge: true, judgeLabel: 'Would you be a fair, impartial judge? (Volunteers can earn a free entry)',
   setup: true, setupLabel: 'Can you help with setup the day or evening before? (Volunteers can earn a free entry)',
   freeAsk: false, freeAskLabel: '',
@@ -17,7 +17,7 @@ export const DEFAULT_FORM = {
     {id: 'prev', type: 'radio', label: 'Have you attended a previous event?', options: ['Yes', 'No'], required: true},
   ],
 };
-export const MINIMAL_FORM = {askYoung: false, maxYoung: 0, classIntro: '', judge: false, judgeLabel: DEFAULT_FORM.judgeLabel, setup: false, setupLabel: DEFAULT_FORM.setupLabel, freeAsk: false, freeAskLabel: '', fields: []};
+export const MINIMAL_FORM = {askYoung: false, maxYoung: 0, perClass: 1, classIntro: '', judge: false, judgeLabel: DEFAULT_FORM.judgeLabel, setup: false, setupLabel: DEFAULT_FORM.setupLabel, freeAsk: false, freeAskLabel: '', fields: []};
 export const BUILT_IN_FORMS = [{id: 'b:mrr', name: 'Mini Rock Rumble (standard)', regForm: DEFAULT_FORM}, {id: 'b:min', name: 'Minimal (name, age and classes only)', regForm: MINIMAL_FORM}];
 export const formOf = c => ({...DEFAULT_FORM, ...(c?.regForm || {}), fields: (c?.regForm?.fields ?? DEFAULT_FORM.fields)});
 export const newFieldId = () => 'q' + Math.random().toString(36).slice(2, 7);
@@ -66,10 +66,11 @@ export function builderHTML(form, esc, templates) {
     <optgroup label="Built in">${BUILT_IN_FORMS.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join('')}</optgroup>
     ${templates.length ? `<optgroup label="Saved forms">${templates.map(f => `<option value="s:${f.id}">${esc(f.name)}</option>`).join('')}</optgroup>` : ''}</select><button class="btn sm" data-fb="load">Load</button></div>
     <button class="btn sm" data-fb="save">Save this form as a template</button></div>
-  <p class="sub">Always on the form: first and last name, email, the 13-or-older (or parent or guardian) confirmation, the 18+ question that sets the fee, the class picker and the rules confirmation.</p>
+  <p class="sub">Always on the form: first and last name, email, the 13-or-older certification (for drivers 17 and under), the 18+ question that sets the fee, the class picker and the rules confirmation.</p>
   <h4>Class picker</h4>
-  <label class="f"><input type="checkbox" data-p="${p('askYoung')}" ${form.askYoung ? 'checked' : ''}> Ask how many drivers 13 and under they’re bringing (lets them enter extra drivers per class; no child details are collected)</label>
-  ${form.askYoung ? `<label class="f">Most young drivers per registration</label><input type="number" min="1" max="6" data-p="${p('maxYoung')}" value="${Number(form.maxYoung) || 5}">` : ''}
+  <label class="f">Entries per driver in each class</label><select data-p="${p('perClass')}" data-n="1">${[1, 2, 3, 4, 5, 6].map(n => `<option value="${n}" ${(Number(form.perClass) || 1) === n ? 'selected' : ''}>${n === 1 ? 'Once (a checkbox per class)' : `Up to ${n} entries (trucks) per class`}</option>`).join('')}</select>
+  <label class="f"><input type="checkbox" data-p="${p('askYoung')}" ${form.askYoung ? 'checked' : ''}> Parents can bring youth drivers (12 and under) and enter them in classes. Only a number and, with the parent’s consent, a first name or nickname are collected.</label>
+  ${form.askYoung ? `<label class="f">Most youth drivers per registration</label><input type="number" min="1" max="6" data-p="${p('maxYoung')}" value="${Number(form.maxYoung) || 5}">` : ''}
   <label class="f">Note above the classes <span class="muted">(optional)</span></label><input type="text" data-p="${p('classIntro')}" maxlength="300" value="${esc(form.classIntro || '')}">
   <h4>Volunteers and free entries</h4>
   <label class="f"><input type="checkbox" data-p="${p('judge')}" ${form.judge ? 'checked' : ''}> Ask if they’ll judge</label>

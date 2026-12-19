@@ -3,6 +3,7 @@
 // Variables and secrets (Cloudflare Worker > Settings > Variables and Secrets): FIREBASE_API_KEY, FIREBASE_PROJECT_ID, RESEND_API_KEY, MAIL_FROM
 import {fmtDays} from '../public/lib/regwindow.js';
 import {icsText, calEvents, b64} from '../public/lib/ics.js';
+import {kidName} from '../public/lib/youth.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function fromFS(v) {
   if (v == null) return null;
@@ -19,6 +20,14 @@ function fromFS(v) {
 }
 const doc = d => fromFS({mapValue: {fields: d.fields || {}}});
 export const fromFirestore = doc;
+// "You, Turbo x2" for one class; older entries just say how many entries.
+function whoIn(e, kid) {
+  const n = e.counts?.[kid] || 0;
+  if (!e.self) return `${n} entr${n > 1 ? 'ies' : 'y'}`;
+  const parts = [], m = Number(e.self[kid]) || 0; if (m) parts.push(m > 1 ? `you \u00d7${m}` : 'you');
+  (e.kidCounts?.[kid] || []).forEach((x, j) => { if (Number(x)) parts.push(Number(x) > 1 ? `${kidName(e, j)} \u00d7${x}` : kidName(e, j)); });
+  return parts.join(', ') || `${n} entr${n > 1 ? 'ies' : 'y'}`;
+}
 export function buildEmail(contest, entry, site = '', cid = '') {
   const ck = site && cid ? `${site}/#/c/${cid}/ck/${entry.uid || ''}` : '';
   const picked = (contest.classes || []).filter(k => entry.counts?.[k.id]);
@@ -29,7 +38,7 @@ export function buildEmail(contest, entry, site = '', cid = '') {
   <p>Hi ${esc(String(entry.name).split(' ')[0])}, thanks for signing up.</p>
   <p><b>When:</b><br>${dates || 'To be announced'}</p><p><b>Where:</b> ${esc(contest.location)}</p>
   ${ck ? `<div style="text-align:center;margin:16px 0"><img src="${site}/api/qr.png?d=${encodeURIComponent(ck)}" width="200" height="200" alt="Your check-in code"><div style="color:#666;font-size:13px">Show this code at the check-in table. It's also on the event page when you're signed in.</div></div>` : ''}
-  <h3>Your classes</h3><ul>${picked.map(k => `<li><b>${esc(k.name)}</b> (${entry.counts[k.id]} driver${entry.counts[k.id] > 1 ? 's' : ''})</li>`).join('')}</ul>
+  <h3>Your classes</h3><ul>${picked.map(k => `<li><b>${esc(k.name)}</b> (${esc(whoIn(entry, k.id))})</li>`).join('')}</ul>
   <p>Entry fees are collected at check-in: ${picked.map(k => `${esc(k.name)} $${k.feeAdult} (18+) / $${k.feeYoung} (17 and under)`).join('; ')}.</p>
   ${entry.setup ? '<p><b>Setup volunteer:</b> thank you for offering to help with setup. We will contact you with details.</p>' : ''}
   ${entry.judge && entry.judge !== 'no' ? '<p><b>Judge volunteer:</b> thank you for offering to judge. Training is provided on contest day.</p>' : ''}

@@ -34,7 +34,9 @@ service cloud.firestore {
         && d.counts is map && d.young is int && d.young >= 0 && d.young <= 6
         && d.adult is bool && d.ack == true
         && d.judge in ['confident', 'learn', 'no']
-        && (!('answers' in d) || (d.answers is map && d.answers.size() <= 40));
+        && (!('answers' in d) || (d.answers is map && d.answers.size() <= 40))
+        && (!('kidNames' in d) || (d.kidNames is list && d.kidNames.size() <= 6))
+        && (!('kidCounts' in d) || d.kidCounts is map) && (!('self' in d) || d.self is map);
     }
 
     function validBug(d) {
@@ -191,6 +193,7 @@ service cloud.firestore {
                   || (request.resource.data.counts == resource.data.counts
                       && request.resource.data.get('wait', null) == resource.data.get('wait', null)
                       && request.resource.data.young == resource.data.young && request.resource.data.adult == resource.data.adult
+                      && request.resource.data.get('self', null) == resource.data.get('self', null) && request.resource.data.get('kidCounts', null) == resource.data.get('kidCounts', null)
                       && resource.data.get('withdrawn', false) == false && request.resource.data.get('withdrawn', false) == false)))
           || (signedIn() && request.auth.uid == uid && resource.data.present == false
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['counts', 'wait', 'withdrawn', 'ts'])
