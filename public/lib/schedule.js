@@ -129,6 +129,17 @@ export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle =
   };
 }
 
+// Judge seats that are empty on a course that still has runs to judge (waiting, at the line or running).
+// seats: {courseId: [leadUid, secondUid]}; slots: 1 or 2. Gives [{courseId, seat: 'lead'|'second'}].
+export function openSeats({courses, seats = {}, slots = 1, runs = []}) {
+  const out = [];
+  courses.forEach(c => {
+    if (!runs.some(r => r.courseId === c.id && (r.state === 'waiting' || r.state === 'called' || r.state === 'running'))) return;
+    for (let s = 0; s < slots; s++) if (!(seats[c.id] || [])[s]) out.push({courseId: c.id, seat: s ? 'second' : 'lead'});
+  });
+  return out;
+}
+
 // Did someone's place in line change for a reason other than runs ahead of them finishing?
 // (Someone was moved in front of them, they were moved, or they changed course.)
 export function orderChanged(prev, next, runId) {

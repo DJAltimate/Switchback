@@ -9,7 +9,7 @@ import {formOf, fieldsHTML, readAnswer, missingAnswers, cleanAnswers, answersTex
 import {cardSig, compareCards, canFinalize} from './lib/twojudge.js';
 import {BUILD} from './build.js';
 import {paint, afterPaint} from './lib/paint.js';
-import {planSchedule, cycleTimes, orderChanged, sameFamily} from './lib/schedule.js';
+import {planSchedule, cycleTimes, orderChanged, sameFamily, openSeats} from './lib/schedule.js';
 import {eventStats} from './lib/stats.js';
 import {classUsage, splitRequest, placeInLine} from './lib/waitlist.js';
 import {qrSVG} from './lib/qr.js';
@@ -868,19 +868,29 @@ let swapSeen = new Set();
 function swapBanner() {
   const el = $('#swp'); if (!el) return;
   const rows = ST.sched?.rows, iJudge = !!ST.judgeDoc || (ST.seats || []).some(s => s.lead?.uid === user?.uid || s.second?.uid === user?.uid);
-  if (!user || !ST.c || !rows || !iJudge) { el.hidden = true; el.innerHTML = ''; return; }
+  if (!user || !ST.c || !iJudge) { el.hidden = true; el.innerHTML = ''; return; }
   const items = [];
   (ST.c.courses || []).forEach(co => {
+    if (!rows) return;
     if (rows.some(r => r.courseId === co.id && r.state === 'running')) return;   // never swap mid-run
     const r = rows.find(x => x.courseId === co.id && x.state === 'called') || rows.find(x => x.courseId === co.id && x.state === 'waiting' && x.present);
     if (!r) return; const sd = seatDoc(co.id);
     (r.judges || []).forEach((u, s) => {
       const k = s ? 'second' : 'lead', label = TWO() ? (s ? 'second seat' : 'lead seat') : 'judge seat';
-      if (u === user.uid && sd[k]?.uid !== user.uid) items.push({key: r.id + k, take: true, html: `You’re scheduled to judge <b>${esc(r.display)}</b> on ${esc(co.name)} (${label}). <button class="btn pri sm" data-a="swtake" data-cid="${ST.cid}" data-c="${co.id}" data-k="${k}">Take the ${label}</button>`});
+      if (u === user.uid && sd[k]?.uid !== user.uid) items.push({key: r.id + k, take: true, c: co.id, k, html: `You’re scheduled to judge <b>${esc(r.display)}</b> on ${esc(co.name)} (${label}). <button class="btn pri sm" data-a="swtake" data-cid="${ST.cid}" data-c="${co.id}" data-k="${k}">Take the ${label}</button>`});
       else if (u && u !== user.uid && sd[k]?.uid === user.uid) items.push({key: r.id + k + 'o', html: `<b>${esc(judgeLabel(u))}</b> is scheduled to judge <b>${esc(r.display)}</b> in your ${label}. Hand it over when they get there.`});
       else if (!u && sd[k]?.uid === user.uid && !myBreak()) items.push({key: r.id + k + 'n', html: `You can’t judge <b>${esc(r.display)}</b> (your own run, family, or you’re driving then) and no other judge is free for your ${label}. Ask an organizer to find one before this run starts.`});
     });
   });
+  // An empty seat: every standby judge (on duty, not seated, no break) is asked, whatever the schedule says.
+  if (ST.judgeDoc && !ST.judgeDoc.off && !dutyCourse(user.uid) && !myBreak()) {
+    openSeats({courses: ST.c.courses || [], seats: seatsNow(), slots: TWO() ? 2 : 1, runs: ST.runs || []}).forEach(({courseId, seat}) => {
+      if (items.some(i => i.take && i.c === courseId && i.k === seat)) return;   // already asked by name above
+      const co = ST.c.courses.find(x => x.id === courseId), label = TWO() ? seat + ' seat' : 'judge seat';
+      items.push({key: 'open' + courseId + seat, take: true, c: courseId, k: seat, html: `The <b>${label}</b> on ${esc(co.name)} is empty. <button class="btn pri sm" data-a="swtake" data-cid="${ST.cid}" data-c="${courseId}" data-k="${seat}" data-open="1">Take the ${label}</button>`});
+    });
+  }
+  [...swapSeen].forEach(k => { if (k.startsWith('open') && !items.some(i => i.key === k)) swapSeen.delete(k); });   // ding again if it empties again later
   if (!items.length) { el.hidden = true; el.innerHTML = ''; return; }
   if (items.some(i => i.take && !swapSeen.has(i.key))) { dingDong(); try { navigator.vibrate?.([300, 120, 300]); } catch (e) {} }
   items.forEach(i => swapSeen.add(i.key));
@@ -2460,7 +2470,7 @@ document.addEventListener('click', async e => {
   else if (a === 'smove') nudgeRun(t.dataset.r, Number(t.dataset.d));
   else if (a === 'joff' || a === 'jon') await db.set(`contests/${ST.cid}/judges/${t.dataset.u}`, {off: a === 'joff'});
   else if (a === 'duty') { await db.set(`contests/${ST.cid}/judges/${user.uid}`, {off: t.dataset.v === 'off'}); toast(t.dataset.v === 'off' ? 'You\u2019re off duty. The schedule won\u2019t give you runs until you\u2019re back.' : 'You\u2019re back on duty.'); }
-  else if (a === 'swtake') { if (t.dataset.cid !== ST.cid) { location.hash = `#/c/${t.dataset.cid}/judge`; return; } await takeSeat(t.dataset.c, t.dataset.k, true); jPick = t.dataset.c; ST.drawn = null; swapBanner(); if (ST.tab === 'judge') judge(); else location.hash = `#/c/${ST.cid}/judge`; }
+  else if (a === 'swtake') { if (t.dataset.cid !== ST.cid) { location.hash = `#/c/${t.dataset.cid}/judge`; return; } if (t.dataset.open && seatDoc(t.dataset.c)[t.dataset.k]?.uid) { swapBanner(); return toast('Someone just took that seat.'); } await takeSeat(t.dataset.c, t.dataset.k, !t.dataset.open); jPick = t.dataset.c; ST.drawn = null; swapBanner(); if (ST.tab === 'judge') judge(); else location.hash = `#/c/${ST.cid}/judge`; }
   else if (a === 'pushon') pushOn();
   else if (a === 'pushoff') pushOff();
   else if (a === 'pushtest') pushTest();
