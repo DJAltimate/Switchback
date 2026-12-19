@@ -1,0 +1,99 @@
+# Runs the tests on every push and pull request.
+# On a push to main, after the tests pass, publishes firestore.rules to Firebase
+# (the same thing as Firebase console > Firestore > Rules > Publish).
+# Setup (one time): see SETUP.md "Automatic rules publishing".
+name: Tests and Firestore rules
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never run two rules publishes at once; a newer push waits for the older one.
+concurrency:
+  group: rules-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FIREBASE_TOOLS: firebase-tools@16
+  FIREBASE_PROJECT: switchback-f1c93
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Unit tests (test/*.test.mjs)
+        run: |
+          fail=0
+          for f in test/*.test.mjs; do
+            echo "::group::$f"
+            if node "$f"; then echo "passed"; else echo "::error file=$f::$f failed"; fail=1; fi
+            echo "::endgroup::"
+          done
+          exit $fail
+
+      - name: Look for rules tests
+        id: rules
+        run: |
+          if ls test/rules/*.test.mjs >/dev/null 2>&1; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No test/rules/*.test.mjs yet; skipping the emulator tests."
+          fi
+
+      - uses: actions/setup-java@v6
+        if: steps.rules.outputs.present == 'true'
+        with:
+          distribution: temurin
+          java-version: 25   # firebase-tools 16 needs Java 25+
+
+      # The rules tests keep their own package.json in test/rules (not at the repo root,
+      # so Cloudflare's Worker builds don't start running npm install).
+      - name: Install rules-test dependencies
+        if: steps.rules.outputs.present == 'true' && hashFiles('test/rules/package-lock.json') != ''
+        run: npm ci --prefix test/rules
+
+      - name: Firestore rules tests (emulator)
+        if: steps.rules.outputs.present == 'true'
+        run: npx --prefix test/rules firebase emulators:exec --only firestore --project demo-switchback "node --test 'test/rules/*.test.mjs'"
+
+  deploy-rules:
+    needs: test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    env:
+      SA_KEY: ${{ secrets.FIREBASE_RULES_SA_KEY }}
+    steps:
+      - name: Check for the deploy key
+        id: key
+        run: |
+          if [ -z "$SA_KEY" ]; then
+            echo "::warning::FIREBASE_RULES_SA_KEY is not set, so firestore.rules was NOT published. Publish by hand or add the secret (SETUP.md, Automatic rules publishing)."
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.key.outputs.ok == 'true'
+      - uses: actions/setup-node@v7
+        if: steps.key.outputs.ok == 'true'
+        with:
+          node-version: 22
+
+      - uses: google-github-actions/auth@v3
+        if: steps.key.outputs.ok == 'true'
+        with:
+          credentials_json: ${{ secrets.FIREBASE_RULES_SA_KEY }}
+
+      - name: Publish firestore.rules
+        if: steps.key.outputs.ok == 'true'
+        run: npx --yes "$FIREBASE_TOOLS" deploy --only firestore:rules --project "$FIREBASE_PROJECT" --non-interactive
