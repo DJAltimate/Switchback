@@ -599,6 +599,7 @@ test('team: check-in desk marks present, ticks tech, takes payments and adds wal
   const m = as(users.desk), e = 'contests/open/entries/driver1';
   await assertSucceeds(getDoc(d(m, e)));
   await assertSucceeds(updateDoc(d(m, e), { present: true, perkMailed: NOW }));
+  await assertFails(updateDoc(d(m, 'contests/open'), { prizeFinal: { k1: NOW } }), 'no prizes job');
   const pay = { method: 'Cash', amount: 10, at: NOW, by: 'desk@example.com' };
   await assertSucceeds(updateDoc(d(m, e), { payments: [pay] }));
   await assertSucceeds(updateDoc(d(m, e), { payments: [pay, { ...pay, amount: 5 }] }), 'adding a second payment');
@@ -643,6 +644,9 @@ test('team: head judge edits finished scores and settles disputes; prizes, votin
   await assertSucceeds(updateDoc(d(m, 'contests/open/entries/driver1'), { free: 1 }));
   await assertSucceeds(updateDoc(d(m, 'contests/open'), { vote: { state: 'open', round: 1 } }));
   await assertFails(updateDoc(d(m, 'contests/open'), { vote: { state: 'open', round: 1 }, name: 'x' }));
+  await assertSucceeds(updateDoc(d(m, 'contests/open'), { prizeFinal: { k1: NOW } }), 'Results are final');
+  await assertSucceeds(updateDoc(d(m, 'contests/open'), { prizeFinal: { k1: null }, prizeSkip: { k1: ['r2'] } }), 'reopen, give to next place');
+  await assertFails(updateDoc(d(m, 'contests/open'), { prizeFinal: { k1: NOW }, prizeShowValue: true }));
   await assertSucceeds(updateDoc(d(m, 'contests/open/prizes/p2'), { winner: { uid: 'driver1' }, handoff: 'given', handoffAt: NOW }));
   await assertFails(updateDoc(d(m, 'contests/open/prizes/p2'), { title: 'Bigger prize' }));
   await assertSucceeds(setDoc(d(m, 'contests/open/private/raffle'), { tickets: [], draws: [] }));
