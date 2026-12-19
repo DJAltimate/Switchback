@@ -67,7 +67,7 @@ export async function ssSaveFromForm(uid, entry, REG) {
   const path = `contests/${ST().cid}/ssEntries/${uid}`, had = (ST().ssEntries || []).some(x => x.id === uid);
   if (!REG.on) { if (had) await G.db().del(path); return; }
   const car = (ST().cars || []).find(x => x.id === REG.carId);
-  await G.db().set(path, {uid, display: entry.name || '', carNumber: entry.carNumber || '', carId: car?.id || '', carName: (car ? car.name : String(REG.carName || '').trim()).slice(0, 40), scale: REG.scale, photo: car?.photo || '', at: Date.now()}, false);
+  await G.db().set(path, {uid, display: entry.name || '', carNumber: String(car?.number || entry.carNumber || ''), carId: car?.id || '', carName: (car ? car.name : String(REG.carName || '').trim()).slice(0, 40), scale: REG.scale, photo: car?.photo || '', at: Date.now()}, false);
 }
 
 // ---------- check-in (staff) ----------

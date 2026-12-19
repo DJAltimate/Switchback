@@ -24,3 +24,11 @@ export function slotLabel(e, classId, i) {
   const w = slotWho(e, classId, i), who = w.kid === null ? e.name : kidName(e, w.kid);
   return w.of > 1 ? `${who} \u00b7 truck ${w.truck + 1}` : who;
 }
+// Which garage truck runs an entry: entry.carsFor {classId: {key: {id, name, number}}}, key "s{truck}" for the
+// registrant's entries and "k{kid}_{truck}" for a youth driver's. Older entries had one car per class (entry.cars).
+export const carKey = w => w.kid === null ? `s${w.truck}` : `k${w.kid}_${w.truck}`;
+export function slotCar(e, classId, i) {
+  const w = slotWho(e, classId, i), c = e.carsFor?.[classId]?.[carKey(w)];
+  if (c?.id || c?.number) return c;
+  return w.kid === null && w.truck === 0 && e.cars?.[classId]?.id ? e.cars[classId] : null;
+}

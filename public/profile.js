@@ -3,7 +3,8 @@ import {renderMyPrizes} from './myprizes.js';
 import {payCodesHTML, renderPayCodes} from './payments.js';
 // Driver profile and garage (#/me): name and car number that carry over between events, a garage of cars
 // with photos and build notes, and every past run, by event and by car.
-// profiles/{uid} = {first, last, carNumber, notifyReg, updatedAt}; profiles/{uid}/cars/{carId} = {name, model, notes, photo, ts}
+// profiles/{uid} = {first, last, carNumber, notifyReg, updatedAt}; profiles/{uid}/cars/{carId} = {name, number, model, scale, notes, photo, ts}
+// Each truck has its own car number; the driver's number is the default for a truck that has none.
 let G = {};
 export function initProfile(deps) { G = deps; }
 const $ = s => document.querySelector(s);
@@ -49,7 +50,8 @@ export async function profilePage(app) {
   const [first, ...rest] = (user.name || '').split(' '), pr = {first: p?.first ?? first ?? '', last: p?.last ?? rest.join(' '), carNumber: p?.carNumber ?? '', notifyReg: p?.notifyReg !== false};
   const editing = G.state.carEdit;
   const carForm = c => `<div class="card carform"><h3>${c?.id ? 'Edit car' : 'Add a car'}</h3>
-    <label class="f">Name</label><input id="cf_name" maxlength="40" value="${esc(c?.name || '')}" placeholder="e.g. Blue Bronco">
+    <div class="row wrap"><div class="grow"><label class="f">Name</label><input id="cf_name" maxlength="40" value="${esc(c?.name || '')}" placeholder="e.g. Blue Bronco or Turbo’s TRX-4M"></div>
+    <div><label class="f">Car number</label><input id="cf_num" maxlength="4" inputmode="numeric" style="width:90px" value="${esc(c?.number ?? (c?.id || cars.length ? '' : pr.carNumber))}" placeholder="${esc(pr.carNumber || '')}"></div></div>
     <label class="f">Make and model</label><input id="cf_model" maxlength="60" value="${esc(c?.model || '')}" placeholder="e.g. Axial SCX24 Bronco">
     <label class="f">Scale <span class="muted">(for the Show and Shine)</span></label><select id="cf_scale"><option value="">Not set</option>${['1/18', '1/24', '1/30'].map(s => `<option ${c?.scale === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
     <label class="f">Build details</label><textarea id="cf_notes" rows="3" maxlength="600" placeholder="Motor, tires, weights, upgrades…">${esc(c?.notes || '')}</textarea>
@@ -58,16 +60,17 @@ export async function profilePage(app) {
   app.innerHTML = `<h1>My garage</h1>
   <div class="card"><h2>Driver</h2><p class="sub">Filled in for you when you register for an event.</p>
     <div class="row wrap"><div><label class="f">First name</label><input id="pf_first" maxlength="40" value="${esc(pr.first)}"></div><div><label class="f">Last name</label><input id="pf_last" maxlength="40" value="${esc(pr.last)}"></div>
-    <div><label class="f">Car number</label><input id="pf_num" maxlength="4" inputmode="numeric" style="width:90px" value="${esc(pr.carNumber)}"></div></div>
-    <p class="sub">Your number stays with you at every event, whichever car you run.</p>
+    <div><label class="f">Default car number</label><input id="pf_num" maxlength="4" inputmode="numeric" style="width:90px" value="${esc(pr.carNumber)}"></div></div>
+    <p class="sub">Each truck below can have its own number. This one is used for a truck without a number, or when no truck is picked.</p>
     <label class="f"><input type="checkbox" id="pf_notify" ${pr.notifyReg ? 'checked' : ''}> Tell me when registration opens for competitions I’ve entered before (email, and a phone alert if alerts are on)</label>
     <p><button class="btn pri" data-a="pfsave">Save</button></p></div>
   <h2>My prizes</h2><div id="myprizes"><p class="muted">Loading…</p></div>
   ${G.isOrg?.() ? payCodesHTML() : ''}
   <h2>Cars</h2>
   ${editing ? carForm(editing === 'new' ? null : cars.find(c => c.id === editing)) : ''}
+  ${(d => d.length ? `<div class="note">Two trucks have the same number: ${d.map(esc).join(', ')}. Give each truck its own number so judges and the scoreboard can tell them apart.</div>` : '')(dupNumbers(cars, pr.carNumber))}
   <div class="cars">${cars.map(c => `<div class="card car">${c.photo ? `<img class="carphoto" src="${esc(c.photo)}" alt="">` : '<div class="carphoto none">\u{1F699}</div>'}
-    <div class="grow"><b>${esc(c.name)}</b><div class="sub">${esc([c.model, c.scale ? c.scale + ' scale' : ''].filter(Boolean).join(' \u00b7 '))}</div>${c.notes ? `<div class="carnotes">${esc(c.notes)}</div>` : ''}<div class="sub" id="carrec_${c.id}"></div></div>
+    <div class="grow"><b>${carNum(c, pr.carNumber) ? `<span class="carnum">#${esc(carNum(c, pr.carNumber))}</span> ` : ''}${esc(c.name)}</b><div class="sub">${esc([c.model, c.scale ? c.scale + ' scale' : ''].filter(Boolean).join(' \u00b7 '))}</div>${c.notes ? `<div class="carnotes">${esc(c.notes)}</div>` : ''}<div class="sub" id="carrec_${c.id}"></div></div>
     <button class="btn sm" data-a="caredit" data-id="${c.id}">Edit</button></div>`).join('') || (editing ? '' : '<p class="muted">No cars yet.</p>')}</div>
   ${editing ? '' : '<p><button class="btn" data-a="caradd">+ Add a car</button></p>'}
   <h2>My events</h2><div id="hist"><p class="muted">Loading your results…</p></div>`;
@@ -81,6 +84,13 @@ export async function profilePage(app) {
   // each car's record
   cars.forEach(c => { const mine = h.flatMap(x => x.rows).filter(r => r.carId === c.id && r.total != null), wins = mine.filter(r => r.place === 1).length, el = $('#carrec_' + c.id);
     if (el) el.textContent = mine.length ? `${mine.length} run${mine.length > 1 ? 's' : ''}${wins ? ` · ${wins} win${wins > 1 ? 's' : ''}` : ''} · best ${Math.min(...mine.map(r => r.total))} pts` : 'No scored runs yet'; });
+}
+
+// A truck's number, or the driver's default number when the truck has none.
+export const carNum = (c, dflt) => String(c?.number || dflt || '');
+function dupNumbers(cars, dflt) {
+  const seen = {}; cars.forEach(c => { const n = carNum(c, dflt); if (n) seen[n] = [...(seen[n] || []), c.name]; });
+  return Object.entries(seen).filter(([, l]) => l.length > 1).map(([n, l]) => `#${n} (${l.join(', ')})`);
 }
 
 export async function profileClick(a, t, app) {
@@ -97,7 +107,7 @@ export async function profileClick(a, t, app) {
   if (a === 'cardel') { if (!confirm('Remove this car from your garage? Past results keep its name.')) return true; await G.db().del(`profiles/${user.uid}/cars/${t.dataset.id}`); G.state.carEdit = null; profilePage(app); return true; }
   if (a === 'carsave') {
     const name = $('#cf_name').value.trim(); if (!name) { G.toast('Give the car a name.'); return true; }
-    const id = t.dataset.id || 'car' + Date.now().toString(36), f = $('#cf_photo').files[0], d = {name: name.slice(0, 40), model: $('#cf_model').value.trim().slice(0, 60), notes: $('#cf_notes').value.trim().slice(0, 600), scale: $('#cf_scale').value, ...(t.dataset.id ? {} : {ts: Date.now()})};
+    const id = t.dataset.id || 'car' + Date.now().toString(36), f = $('#cf_photo').files[0], d = {name: name.slice(0, 40), number: $('#cf_num').value.trim().replace(/[^\w-]/g, '').slice(0, 4), model: $('#cf_model').value.trim().slice(0, 60), notes: $('#cf_notes').value.trim().slice(0, 600), scale: $('#cf_scale').value, ...(t.dataset.id ? {} : {ts: Date.now()})};
     if (f) { try { d.photo = await shrinkPhoto(f); } catch (e) { G.toast(e.message); return true; } }
     await G.db().set(`profiles/${user.uid}/cars/${id}`, d); G.state.carEdit = null; profilePage(app); return true;
   }

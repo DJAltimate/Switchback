@@ -496,3 +496,12 @@ Firebase's own sign-in emails come from noreply@…firebaseapp.com and often lan
 **Afterwards:** check-in, the schedule, score cards and results show the nickname (with the parent's short name), or "Youth Driver 1, 2…" without consent. Staff can fill in or fix nicknames at check-in only when the parent consented. Registrations made before this change keep working: their extra entries show as Youth Driver 1, 2….
 
 **After deploying:** publish the updated `firestore.rules`.
+
+## Trucks and car numbers
+
+- **My garage:** every truck has its own **Car number**. The driver's number is now the **Default car number**: the first truck starts with it, and it's used for a truck without a number or an entry with no truck picked. Two trucks with the same number get a warning.
+- **Registration:** each entry has its own **car** picker, for you and for each youth driver (one per truck when several entries are allowed). The same truck can be picked for more than one driver; the form shows "Shared with …".
+- **At the event:** runs show the number and name of the truck picked for that entry. At check-in, **Truck** under each entry lets staff switch to another of the registrant's trucks or type another number (for a swap on the day); the run updates.
+- Show and Shine uses the chosen truck's number.
+
+**After deploying:** publish the updated `firestore.rules` (the number field on garage trucks).

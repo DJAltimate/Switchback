@@ -11,10 +11,10 @@ import {planSchedule, cycleTimes, orderChanged, sameFamily} from './lib/schedule
 import {eventStats} from './lib/stats.js';
 import {classUsage, splitRequest, placeInLine} from './lib/waitlist.js';
 import {qrSVG} from './lib/qr.js';
-import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile, shrinkPhoto} from './profile.js';
+import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile, shrinkPhoto, carNum} from './profile.js';
 import {SLOTS, slotOf, mapsToNotes, parseWav, fromB64} from './lib/sounds.js';
 import {ask} from './lib/ask.js';
-import {totals, slotWho, kidName, slotLabel, nick} from './lib/youth.js';
+import {totals, slotWho, kidName, slotLabel, nick, carKey, slotCar} from './lib/youth.js';
 import {calEvents, icsText, googleLinks} from './lib/ics.js';
 import {TZS, DEFAULT_TZ, tzOf, eventDays, eventStart, regState, regFields, regLine, fmtWhen, fmtDays, closeShown} from './lib/regwindow.js';
 import {initSponsors, sponsorsPage, sponsorWork, watchSponsors, onSponsors, sponsorStrip, watchMine, onMine, mySponsorLinks} from './sponsors.js';
@@ -302,7 +302,7 @@ function register() {
   if (ST.profile === undefined) { ST.profile = null; Promise.all([loadProfile(user.uid), loadCars(user.uid)]).then(([p, cars]) => { ST.profile = p || {}; ST.cars = cars;
     if (!ST.mine && p?.first && reg.cid === ST.cid && !reg.typed) { reg.first = p.first; reg.last = p.last || reg.last; } if (ST.tab === 'register') register(); }); }
   if (!reg.init || reg.cid !== ST.cid) {
-    Object.assign(reg, {init: true, cid: ST.cid, cars: {}, first: ST.profile?.first || (user.name || '').split(' ')[0] || '', last: ST.profile?.last || (user.name || '').split(' ').slice(1).join(' '), heard: '', prev: '', setup: '', judge: '', adult: '', young: 0, counts: {}, self: {}, kidCounts: {}, parent: false, kidNames: [], kidConsent: false, ack: false, age13: false, freeAsk: false, answers: {}}, mine ? mine.form || {} : {});
+    Object.assign(reg, {init: true, cid: ST.cid, cars: {}, first: ST.profile?.first || (user.name || '').split(' ')[0] || '', last: ST.profile?.last || (user.name || '').split(' ').slice(1).join(' '), heard: '', prev: '', setup: '', judge: '', adult: '', young: 0, counts: {}, self: {}, kidCounts: {}, carsFor: {}, parent: false, kidNames: [], kidConsent: false, ack: false, age13: false, freeAsk: false, answers: {}}, mine ? mine.form || {} : {});
     if (mine && !mine.form?.self) migrateReg(mine);
     // Older entries kept these two answers as their own fields.
     reg.answers = {...(reg.heard ? {heard: reg.heard} : {}), ...(reg.prev ? {prev: reg.prev} : {}), ...(reg.answers || {})};
@@ -367,9 +367,20 @@ function classPicker(F) {
     return `<div class="regcls"><div class="regclsh"><b>${esc(k.name)}</b> <span class="sub">$${k.feeAdult} adult \u00b7 $${k.feeYoung} youth</span> <span class="spots" data-k="${k.id}">${spotsPill(k)}</span></div>
       <div class="regrow"><span>${n ? 'You' : 'Enter'}</span>${entryCtl(F, mine, `data-rself="${k.id}"`, adult ? k.feeAdult : k.feeYoung)}</div>
       ${Array.from({length: n}, (_, j) => `<div class="regrow"><span>${esc(regKid(j))}</span>${entryCtl(F, kc[j] || 0, `data-rkid="${k.id}" data-j="${j}"`, k.feeYoung)}</div>`).join('')}
-      ${mine > 0 && ST.cars?.length ? `<div class="row carpick"><span class="sub">Your car</span><select data-car="${k.id}"><option value="">Not picked yet</option>${ST.cars.map(x => `<option value="${x.id}" ${reg.cars?.[k.id] === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
+      ${carPickers(k, mine, kc.slice(0, n))}
       ${any > 0 && k.rules ? `<details><summary>Rules for ${esc(k.name)}</summary><div class="rules">${esc(k.rules)}</div></details>` : ''}</div>`;
   }).join('');
+}
+// One truck picker per entry. The same truck can run for more than one driver ("shared with ...").
+function carPickers(k, mine, kc) {
+  if (!ST.cars?.length) return '';
+  const rows = []; for (let t = 0; t < mine; t++) rows.push({key: `s${t}`, who: mine > 1 ? `You, truck ${t + 1}` : 'You'});
+  kc.forEach((n, j) => { for (let t = 0; t < (Number(n) || 0); t++) rows.push({key: `k${j}_${t}`, who: Number(n) > 1 ? `${regKid(j)}, truck ${t + 1}` : regKid(j)}); });
+  if (!rows.length) return '';
+  const pick = reg.carsFor?.[k.id] || {}, dflt = ST.profile?.carNumber || '';
+  const lab = x => `${carNum(x, dflt) ? '#' + carNum(x, dflt) + ' ' : ''}${x.name}`;
+  return `<div class="carpicks">${rows.map(r => { const v = pick[r.key] || (r.key === 's0' ? reg.cars?.[k.id] || '' : ''), shared = v ? rows.filter(o => o.key !== r.key && (pick[o.key] || (o.key === 's0' ? reg.cars?.[k.id] : '')) === v).map(o => o.who) : [];
+    return `<div class="regrow carrow"><span class="sub">${esc(r.who)}: car</span><select data-rcar="${k.id}" data-key="${r.key}"><option value="">Not picked yet</option>${ST.cars.map(x => `<option value="${esc(x.id)}" ${v === x.id ? 'selected' : ''}>${esc(lab(x))}</option>`).join('')}</select></div>${shared.length ? `<div class="sharednote">Shared with ${esc(shared.join(', '))}</div>` : ''}`; }).join('')}</div>`;
 }
 // The entry fee before any free entries: the registrant's entries at their rate, youth drivers' at the youth rate.
 function regTotalHTML() {
@@ -424,6 +435,10 @@ async function submitReg(form) {
   const counts = totals(self, kidCounts, nk), total = Object.values(counts).reduce((a, n) => a + n, 0);
   if (!total) return bad('Choose at least one class.');
   const kidNames = r.kidConsent ? Array.from({length: nk}, (_, j) => nick(r.kidNames?.[j])) : [];
+  // The truck for each entry, with its name and number as they are now (results keep them even if the garage changes).
+  const carsFor = {}, carOf = id => { const x = (ST.cars || []).find(c => c.id === id); return x ? {id: x.id, name: x.name, number: carNum(x, ST.profile?.carNumber)} : null; };
+  Object.keys(counts).forEach(k => { const keys = [...Array.from({length: Number(self[k]) || 0}, (_, t) => `s${t}`), ...(kidCounts[k] || []).flatMap((n, j) => Array.from({length: Number(n) || 0}, (_, t) => `k${j}_${t}`))];
+    keys.forEach(key => { const id = r.carsFor?.[k]?.[key] || (key === 's0' ? r.cars?.[k] : ''), c = id && carOf(id); if (c) carsFor[k] = {...(carsFor[k] || {}), [key]: c}; }); });
   if (!r.ack) return bad('Please confirm you read the rules.');
   { const ssErr = ssCheck(); if (ssErr) return bad(ssErr); }
   const ssSnap = ssSnapshot();
@@ -432,11 +447,11 @@ async function submitReg(form) {
   const locked = !regState(c, now()).open && ST.mine && !ST.mine.withdrawn;
   const split = locked ? {fit: ST.mine.counts || {}, wait: ST.mine.wait} : splitRequest(counts, c.classes || [], othersUsage(), ST.mine?.withdrawn ? {} : ST.mine?.wait || {}, Date.now(), ST.mine?.withdrawn ? {} : ST.mine?.counts || {});
   const entry = {uid: user.uid, name: `${r.first.trim()} ${r.last.trim()}`, email: user.email, heard: String(answers.heard || ''), prev: answers.prev === 'Yes',
-    setup: F.setup ? String(r.setup).startsWith('Yes') : false, judge: F.judge ? r.judge : 'no', adult: locked ? !!ST.mine.adult : r.adult.startsWith('Yes'), young: locked ? Number(ST.mine.young || 0) : nk, self: locked ? (ST.mine.self || self) : self, kidCounts: locked ? (ST.mine.kidCounts || kidCounts) : kidCounts, kidConsent: !!(nk && r.kidConsent), kidNames, counts: split.fit, wait: split.wait, ack: true,
+    setup: F.setup ? String(r.setup).startsWith('Yes') : false, judge: F.judge ? r.judge : 'no', adult: locked ? !!ST.mine.adult : r.adult.startsWith('Yes'), young: locked ? Number(ST.mine.young || 0) : nk, self: locked ? (ST.mine.self || self) : self, kidCounts: locked ? (ST.mine.kidCounts || kidCounts) : kidCounts, kidConsent: !!(nk && r.kidConsent), kidNames, carsFor, counts: split.fit, wait: split.wait, ack: true,
     freeAsk: !!(F.freeAsk && r.freeAsk), answers,
-    carNumber: String(ST.profile?.carNumber || ''), cars: Object.fromEntries(Object.entries(r.cars || {}).filter(([k, v]) => v && counts[k]).map(([k, v]) => [k, {id: v, name: (ST.cars || []).find(x => x.id === v)?.name || ''}])),
+    carNumber: String(ST.profile?.carNumber || ''), cars: Object.fromEntries(Object.keys(carsFor).filter(k => carsFor[k].s0).map(k => [k, carsFor[k].s0])),
     ts: Date.now(), present: ST.mine ? !!ST.mine.present : false, free: ST.mine ? ST.mine.free || 0 : 0, ...(ST.mine?.perkMailed ? {perkMailed: ST.mine.perkMailed} : {}),
-    form: {cars: r.cars || {}, first: r.first, last: r.last, setup: r.setup, judge: r.judge, adult: r.adult, young: nk, parent: !!nk, self, kidCounts, kidNames, kidConsent: !!(nk && r.kidConsent), counts, ack: true, age13: true, freeAsk: !!r.freeAsk, answers}};
+    form: {cars: r.cars || {}, carsFor: r.carsFor || {}, first: r.first, last: r.last, setup: r.setup, judge: r.judge, adult: r.adult, young: nk, parent: !!nk, self, kidCounts, kidNames, kidConsent: !!(nk && r.kidConsent), counts, ack: true, age13: true, freeAsk: !!r.freeAsk, answers}};
   if (entry.wait === undefined) delete entry.wait;
   msg.innerHTML = '<p class="muted">Saving…</p>';
   try {
@@ -483,7 +498,9 @@ function slotsFor(e) {
   } });
   applyFree(out, e.free || 0); return out;
 }
-const baseRun = (e, s) => ({uid: e.id, classId: s.k.id, courseId: s.k.courseId, k: s.i, young: s.young, carNumber: e.carNumber || '', carId: e.cars?.[s.k.id]?.id || '', carName: e.cars?.[s.k.id]?.name || '', kid: s.kid ?? null, display: s.kid == null ? disp(e.name) : `${kidName(e, s.kid)} (${disp(e.name)})`, present: !!e.present, seq: Date.now() + s.i, state: 'waiting', paid: false, tech: false});
+// The truck an entry runs: its own number and name, or the registrant's default number when none is picked.
+const runCar = (e, s) => { const c = slotCar(e, s.k.id, s.i); return {carNumber: String(c?.number || e.carNumber || ''), carId: c?.id || '', carName: c?.name || ''}; };
+const baseRun = (e, s) => ({uid: e.id, classId: s.k.id, courseId: s.k.courseId, k: s.i, young: s.young, ...runCar(e, s), kid: s.kid ?? null, display: s.kid == null ? disp(e.name) : `${kidName(e, s.kid)} (${disp(e.name)})`, present: !!e.present, seq: Date.now() + s.i, state: 'waiting', paid: false, tech: false});
 // A run joins the end of its course's line the moment it becomes fully checked in (present, teched, paid or free),
 // so someone finishing check-in late doesn't push back people who were ready earlier.
 const ready = (r, free) => !!(r.present && r.tech && (r.paid || free));
@@ -535,7 +552,7 @@ function ckList() {
      ${payCheckinHTML(e)}
      ${kidNamesHTML(e)}
      <div>${e.freeAsk ? `<span class="pill">${esc(formOf(c).freeAskLabel || 'free entry question')}</span>` : ''}${e.setup ? '<span class="pill">setup help</span>' : ''}${e.judge !== 'no' ? '<span class="pill">judge</span>' : ''}${e.young ? `<span class="pill">${e.young} young driver${e.young > 1 ? 's' : ''}</span>` : ''}</div>
-     ${ss.map(s => `<div class="ent"><div><b>${esc(s.k.name)}</b><div class="sub">${esc(s.label)} ${s.free ? '<span class="fee free">FREE</span>' : `<button class="fee" data-a="rate" data-id="${e.id}" data-s="${s.id}">${s.young ? 'youth · $' + s.k.feeYoung : '18+ · $' + s.k.feeAdult}</button>`}</div></div>
+     ${ss.map(s => `<div class="ent"><div><b>${esc(s.k.name)}</b><div class="sub">${esc(s.label)} ${s.free ? '<span class="fee free">FREE</span>' : `<button class="fee" data-a="rate" data-id="${e.id}" data-s="${s.id}">${s.young ? 'youth · $' + s.k.feeYoung : '18+ · $' + s.k.feeAdult}</button>`}</div>${truckPick(e, s)}</div>
        <div class="cks">${ck(e.id, s.id, 'paid', 'Paid', s.free || s.run.paid, s.free || methodsOf(ST.c).length > 0)}${ck(e.id, s.id, 'tech', 'Tech', s.run.tech)}</div></div>`).join('')}
      ${(t => t ? `<details class="ans"><summary>Form answers</summary>${t}</details>` : '')(answersText(formOf(c), e.answers || (e.heard ? {heard: e.heard, prev: e.prev ? 'Yes' : 'No'} : {}), esc))}<details class="drv" data-id="${e.id}" ${ST.drvOpen?.[e.id] ? 'open' : ''}><summary>Add/Remove Classes</summary>${(c.classes || []).map(k => `<div class="row" style="justify-content:space-between;padding:4px 0"><span>${esc(k.name)}</span><span class="step"><button data-a="dm" data-id="${e.id}" data-k="${k.id}">−</button><b>${e.counts?.[k.id] || 0}</b><button data-a="dp" data-id="${e.id}" data-k="${k.id}">+</button></span></div>`).join('')}<div class="sub">Added drivers default to the $5 rate.</div></details>
      <button class="rm" data-a="delentry" data-id="${e.id}">Delete this registration</button>` : ''}</div>`; }).join('') || `<p class="muted">${ST.entries.length ? 'Nobody matches.' : 'No registrations yet.'}</p>`);
@@ -599,6 +616,28 @@ function runControl() {
     <div class="row">${(dutyMap()[co.id] || []).map(u => `<span class="pill">${esc(nm(u))} <button class="rm" data-a="relieve" data-c="${co.id}" data-u="${u}">✕</button></span>`).join('') || '<span class="muted">None</span>'}
     <select data-a="addj" data-c="${co.id}"><option value="">+ add judge</option>${vols.filter(v => !(dutyMap()[co.id] || []).includes(v.uid)).map(v => `<option value="${v.uid}">${esc(v.name)} (${v.tag})</option>`).join('')}</select></div></div>`; }).join('')
     + '<p class="sub">Judges score on the Judge tab. "End run (no score)" skips scoring; you can add a score later under Scores.</p>';
+}
+// Tech can change which truck an entry runs (a parent swapping trucks between kids on the day).
+// Choices: the trucks this registrant registered, plus "another number".
+function entryTrucks(e) {
+  const m = new Map(); Object.values(e.carsFor || {}).forEach(o => Object.values(o).forEach(c => { if (c?.id) m.set(c.id, c); })); Object.values(e.cars || {}).forEach(c => { if (c?.id && !m.has(c.id)) m.set(c.id, c); });
+  return [...m.values()];
+}
+function truckPick(e, s) {
+  const cur = runCar(e, s), run = s.run.uid ? s.run : null, num = run ? run.carNumber : cur.carNumber, id = run ? run.carId : cur.carId, list = entryTrucks(e);
+  const lab = c => `${c.number ? '#' + c.number + ' ' : ''}${c.name || 'Truck'}`;
+  return `<div class="sub truckpick">Truck <select data-a="truck" data-id="${esc(e.id)}" data-s="${esc(s.id)}">${list.map(c => `<option value="${esc(c.id)}" ${c.id === id ? 'selected' : ''}>${esc(lab(c))}</option>`).join('')}
+    ${!id ? `<option value="" selected>${num ? '#' + esc(num) : 'None picked'}</option>` : ''}<option value="_other">Another number\u2026</option></select></div>`;
+}
+async function setTruck(t) {
+  const e = entryById(t.dataset.id), s = slotById(e, t.dataset.s); if (!e || !s) return;
+  let c;
+  if (t.value === '_other') { const n = await ask({title: 'Car number', message: `Number of the truck for ${s.label} in ${s.k.name}`, placeholder: 'e.g. 42', ok: 'Use this number'}); if (n === null) { ckList(); return; } c = {id: '', name: '', number: String(n).replace(/[^\w-]/g, '').slice(0, 4)}; }
+  else c = entryTrucks(e).find(x => x.id === t.value) || {id: '', name: '', number: e.carNumber || ''};
+  const key = carKey(slotWho(e, s.k.id, s.i));
+  await db.set(`contests/${ST.cid}/entries/${e.id}`, {carsFor: {[s.k.id]: {[key]: c}}});
+  await patchRun({...e, carsFor: {...(e.carsFor || {}), [s.k.id]: {...(e.carsFor?.[s.k.id] || {}), [key]: c}}}, s, {carId: c.id || '', carName: c.name || '', carNumber: String(c.number || e.carNumber || '')});
+  toast(`${s.label}, ${s.k.name}: ${c.number ? '#' + c.number + ' ' : ''}${c.name || 'truck'} set.`);
 }
 // Youth drivers at check-in: names only if the parent consented (staff can fill or fix them at the table).
 function kidNamesHTML(e) {
@@ -2163,13 +2202,15 @@ document.addEventListener('input', e => {
   if (t.closest('#rf')) { if (t.dataset.q) readAnswer(t, reg.answers); else if (t.name === 'first' || t.name === 'last') { reg[t.name] = t.value; reg.typed = true; } else if (t.dataset.rself) { reg.self = {...(reg.self || {}), [t.dataset.rself]: t.type === 'checkbox' ? (t.checked ? 1 : 0) : Number(t.value)}; }
     else if (t.dataset.rkid) { const k = t.dataset.rkid, j = Number(t.dataset.j), a = [...(reg.kidCounts?.[k] || [])]; while (a.length <= j) a.push(0); a[j] = t.type === 'checkbox' ? (t.checked ? 1 : 0) : Number(t.value); reg.kidCounts = {...(reg.kidCounts || {}), [k]: a}; }
     else if (t.dataset.nick) { const a = [...(reg.kidNames || [])]; a[Number(t.dataset.nick)] = t.value.slice(0, 20); reg.kidNames = a; regRedraw('cls'); }
+    else if (t.dataset.rcar) { const k = t.dataset.rcar; reg.carsFor = {...(reg.carsFor || {}), [k]: {...(reg.carsFor?.[k] || {}), [t.dataset.key]: t.value}}; if (t.dataset.key === 's0') reg.cars = {...(reg.cars || {}), [k]: t.value}; }
     else if (t.dataset.car) { reg.cars = reg.cars || {}; reg.cars[t.dataset.car] = t.value; } else if (t.type === 'checkbox') reg[t.name] = t.checked; else if (t.name) reg[t.name] = t.value; }
 });
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.closest('#rf') && t.name === 'adult') { if (!isMinor()) reg.age13 = false; if (!isAdultReg()) reg.parent = false; regRedraw(); }
   if (t.closest('#rf') && (t.name === 'parent' || t.name === 'young' || t.name === 'kidConsent')) { if (t.name === 'young') reg.young = Number(t.value); regRedraw(); }
-  if (t.closest('#rf') && (t.dataset.rself || t.dataset.rkid)) regRedraw('cls');
+  if (t.closest('#rf') && (t.dataset.rself || t.dataset.rkid || t.dataset.rcar)) regRedraw('cls');
+  if (t.dataset.a === 'truck') { setTruck(t).catch(x => toast('Could not save: ' + x.message)); return; }
   if (t.dataset.a === 'kidname') { saveKidName(t).catch(x => toast('Could not save: ' + x.message)); return; }
   if (t.dataset.a === 'jto') { J.timedOut = t.checked; if (TWO()) cardSave(curRun(), {}, true); judge(); }
   if (t.dataset.a === 'sjudge') { pinJudge(t.dataset.r, Number(t.dataset.s), t.value); t.blur(); return; }

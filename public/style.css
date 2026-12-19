@@ -470,3 +470,8 @@ label.f.off{opacity:.5}
 :root[data-theme="rumble"] .hello span{color:#6b5d4c}
 .hello:hover b{text-decoration:underline}
 @media(max-width:560px){.tophead{width:100%;justify-content:space-between}.hello{align-items:flex-end;text-align:right}.hello span{max-width:230px}}
+/* Trucks per entry */
+.carnum{display:inline-block;min-width:30px;text-align:center;background:var(--sand);color:var(--rock);border-radius:6px;padding:0 6px;margin-right:2px;font-variant-numeric:tabular-nums}
+.carpicks{margin:2px 0 6px}.carrow{margin:3px 0}.carrow select{font-size:14px}
+.sharednote{font-size:12px;color:var(--warn);text-align:right;margin:-2px 0 4px}
+.truckpick{margin-top:4px}.truckpick select{font-size:13px;padding:4px 6px;max-width:220px}

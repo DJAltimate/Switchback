@@ -161,7 +161,8 @@ service cloud.firestore {
       }
       match /cars/{car} {
         allow read, delete: if signedIn() && request.auth.uid == uid;
-        allow create, update: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['name', 'model', 'notes', 'photo', 'ts', 'scale'])
+        allow create, update: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['name', 'number', 'model', 'notes', 'photo', 'ts', 'scale'])
+          && request.resource.data.get('number', '') is string && request.resource.data.get('number', '').size() <= 4
           && request.resource.data.get('scale', '') is string && request.resource.data.get('scale', '').size() <= 8
           && request.resource.data.name is string && request.resource.data.name.size() <= 40 && request.resource.data.get('photo', '') is string && request.resource.data.get('photo', '').size() <= 300000;
       }
