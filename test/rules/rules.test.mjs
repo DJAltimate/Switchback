@@ -362,6 +362,27 @@ test('judges: a judge can only toggle their own off-duty flag', async () => {
   await assertSucceeds(deleteDoc(d(as(users.mod), 'contests/open/judges/judge2')));
 });
 
+test('judges: an organizer removes a judge; they lose judge rights until they enter the PIN again', async () => {
+  const org = as(users.mod), j = as(users.judge);
+  await assertSucceeds(setDoc(d(j, 'contests/open/seats/A'), { lead: { uid: 'judge1' } }));
+  // What the app's Remove button does: delete the judge doc and PIN tries, then clear the seat.
+  await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), 'contests/open/pinTries/judge1'), { n: 1, guess: PIN, at: Timestamp.fromMillis(NOW) }));
+  await assertSucceeds(deleteDoc(d(org, 'contests/open/judges/judge1')));
+  await assertSucceeds(deleteDoc(d(org, 'contests/open/pinTries/judge1')));
+  await assertSucceeds(setDoc(d(org, 'contests/open/seats/A'), { lead: null }, { merge: true }));
+  // Removed: no seat, no scores, no cards.
+  await assertFails(setDoc(d(j, 'contests/open/seats/A'), { lead: { uid: 'judge1' } }));
+  await assertFails(setDoc(d(j, 'contests/open/scores/r9'), { runId: 'r9', status: 'live' }));
+  // Back in only with the PIN.
+  await assertFails(setDoc(d(j, 'contests/open/judges/judge1'), { pin: PIN, name: 'Jamie Judge' }));
+  await assertSucceeds(setDoc(d(j, 'contests/open/pinTries/judge1'), { n: 1, guess: PIN, at: serverTimestamp() }));
+  await assertSucceeds(setDoc(d(j, 'contests/open/judges/judge1'), { pin: PIN, name: 'Jamie Judge' }));
+  await assertSucceeds(setDoc(d(j, 'contests/open/seats/A'), { lead: { uid: 'judge1' } }));
+  // A driver or a desk moderator can't remove a judge.
+  await assertFails(deleteDoc(d(as(users.driver), 'contests/open/judges/judge2')));
+  await assertFails(deleteDoc(d(as(users.desk), 'contests/open/judges/judge2')));
+});
+
 test('judges: a judge of one event has no judge rights at another', async () => {
   await env.withSecurityRulesDisabled(ctx => deleteDoc(doc(ctx.firestore(), 'contests/closed/judges/judge1')));
   await assertFails(setDoc(d(as(users.judge), 'contests/closed/scores/r3'), { runId: 'r3', status: 'live' }));
