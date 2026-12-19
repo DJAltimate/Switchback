@@ -1,6 +1,7 @@
 import {init, DEMO} from './lib/store.js';
 import {initBugs, bugsPage, watchBugCount, blog, feedSeen} from './bugs.js';
-import {initOrgs, watchComps, onComps, compById, myComps, isStaffOf, isModOf, applyPage, adminPage, compPage, orgClick, comps} from './orgs.js';
+import {initOrgs, watchComps, watchTeam, onComps, compById, myComps, myModComps, isStaffOf, onTeamOf, canDo, roleOf, isOrgOf, applyPage, adminPage, compPage, orgClick, comps} from './orgs.js';
+import {usageLevel, eventUsage, limitsOf} from './lib/plans.js';
 import {deriveQueue, applyFree} from './lib/queue.js';
 import {calcTotal, rankClass, fmtTime} from './lib/scoring.js';
 import {RULESETS} from './lib/rulesets.js';
@@ -44,21 +45,21 @@ async function main() {
     newContest: base => newContest(base)});
   document.addEventListener('click', orgClick);
   initSounds({db: () => db, user: () => user, esc, toast, sk: n => skLines(n), theme: t => applyTheme(t), preview: previewSlot, stop: stopPreview, unlock: unlockAudio,
-    isMod: id => isModOf(id), isStaffOf: c => isStaffOf(c), compName: id => compById(id)?.name || '', contests: () => CONTESTS || []});
+    isMod: id => isOrgOf(id), isStaffOf: c => isStaffOf(c), compName: id => compById(id)?.name || '', contests: () => CONTESTS || []});
   initPrizes({db: () => db, esc, toast, ST: () => ST, dn, user: () => user, $tb: () => $('#tabbody'), audit: (...x) => audit(...x), redraw: () => draw(ST.tab), addUnsub: f => unsubs.push(f), demo: () => DEMO, idToken: () => db.idToken(), comp: id => compById(id), contests: () => CONTESTS || []});
   initSS({db: () => db, esc, toast, ST: () => ST, $tb: () => $('#tabbody'), user: () => user, qrSVG, shrink: f => shrinkPhoto(f), setBisWinners,
     onVoteOpen: () => sendPush([...new Set((ST.entries || []).filter(e => !e.withdrawn).map(e => e.id))].map(uid => ({uid, title: 'Best in Show voting is open', body: `Vote for your favorite truck in each scale at ${ST.c?.name || 'the event'}.`, tag: 'vote-' + ST.cid, tab: 'vote'})))});
   initPay({db: () => db, esc, toast, ST: () => ST, user: () => user, slotsFor: e => slotsFor(e), patchRun: (e, s, p) => patchRun(e, s, p), shrink: (f, m, t) => shrinkPhoto(f, m, t),
     setPayTo: () => { if (!D) return; D.payTo = {uid: user.uid, name: user.name || user.email}; ST.drawn = null; setup(); }});
   initRaffle({db: () => db, esc, toast, ST: () => ST, redraw: () => draw(ST.tab), addUnsub: f => unsubs.push(f), addPrize});
-  initSponsors({db: () => db, demo: () => DEMO, idToken: () => db.idToken(), esc, toast, dn, user: () => user, sk: n => skLines(n), comp: id => compById(id), isStaffComp: id => !!user?.admin || isModOf(id), onComps, contests: () => CONTESTS || [], onContests});
+  initSponsors({db: () => db, demo: () => DEMO, idToken: () => db.idToken(), esc, toast, dn, user: () => user, sk: n => skLines(n), comp: id => compById(id), isStaffComp: id => !!user?.admin || isOrgOf(id), onComps, contests: () => CONTESTS || [], onContests});
   onMine(() => who());
   onSets(() => { const el = $('#ssel'); if (el && D) el.innerHTML = soundSetOptions(); });
   watchComps(); watchContests(); onComps(() => { if (ST.c) { staffSubs(); draw(ST.tab); } who(); });
   if (DEMO) { $('#demo').hidden = false; seedDemo(); }
   let bugSub = null;
   netBanner();
-  db.onAuth(u => { user = u; watchMine(u); ST.profile = undefined; ST.cars = undefined; if (u) syncClock(); bugSub?.(); bugSub = null; clearSubs(); who(); if (u?.admin) bugSub = watchBugCount(n => { const b = $('#bugn'); if (b) { b.textContent = n || ''; b.hidden = !n; } }); route(); });
+  db.onAuth(u => { user = u; watchTeam(); watchMine(u); ST.profile = undefined; ST.cars = undefined; if (u) syncClock(); bugSub?.(); bugSub = null; clearSubs(); who(); if (u?.admin) bugSub = watchBugCount(n => { const b = $('#bugn'); if (b) { b.textContent = n || ''; b.hidden = !n; } }); route(); });
   addEventListener('hashchange', route);
 }
 // "Hi, Alton" in the top bar, so it's plain you're signed in. First name from My garage, else the Google name, else the email.
@@ -71,7 +72,7 @@ function helloName() {
 }
 function who() {
   // "Hi, Alton" and the email sit beside the logo, apart from the buttons.
-  { const h = $('#hello'); if (h) { h.hidden = !user; h.innerHTML = user ? `<b>Hi, ${esc(helloName())}</b><span>${esc(user.email)}${user.admin ? ' \u00b7 admin' : myComps().length ? ' \u00b7 moderator' : ''}</span>` : ''; if (user) h.title = 'Signed in as ' + user.email + ': My garage'; } }
+  { const h = $('#hello'); if (h) { h.hidden = !user; h.innerHTML = user ? `<b>Hi, ${esc(helloName())}</b><span>${esc(user.email)}${user.admin ? ' \u00b7 admin' : myComps().length ? ' \u00b7 organizer' : myModComps().length ? ' \u00b7 moderator' : ''}</span>` : ''; if (user) h.title = 'Signed in as ' + user.email + ': My garage'; } }
   const snd = '<a class="btn sm home" href="#/">\u2302 Home</a> <button class="btn sm" data-a="sndpanel">♪ Sound</button> ';
   const spb = user && mySponsorLinks().length ? '<a class="btn sm" href="#/sponsor">Sponsor</a> ' : '';
   $('#who').innerHTML = snd + spb + (user ? `${user.admin ? '<a class="btn sm" href="#/admin">Admin <b id="appn" class="bugn" hidden></b></a> <a class="btn sm" href="#/bugs">Bugs <b id="bugn" class="bugn" hidden></b></a> ' : ''}<a class="btn sm" href="#/me">My garage</a> <button class="btn sm" data-a="out">Sign out</button>` : `<a class="btn sm" href="#/signin">Sign in</a>`);
@@ -127,11 +128,11 @@ function listPage() {
   const draw = () => {
     if (!CONTESTS) { app.innerHTML = '<h1>Events</h1>' + skLines(3); return; }
     const mine = myComps(), byDate = (a, b) => (eventStart(a) || '').localeCompare(eventStart(b) || '');
-    const vis = CONTESTS.filter(c => c.published || isStaffOf(c)).sort(byDate);
+    const vis = CONTESTS.filter(c => c.published || onTeamOf(c)).sort(byDate), helps = myModComps().filter(k => !mine.includes(k));
     const card = c => `<a class="card ev" href="#/c/${c.id}/info"><div class="band"></div><div class="in"><h3>${esc(c.name)} ${c.published ? '' : '<span class="pill w">draft</span>'}${regPill(c)}</h3><div class="sub">${dateStr(c) || 'Dates coming soon'}${c.location ? ' \u00b7 ' + esc(c.location) : ''}</div></div></a>`;
     const groups = comps().map(k => ({k, evs: vis.filter(c => c.compId === k.id)})).filter(g => g.evs.length || mine.includes(g.k));
     const loose = vis.filter(c => !c.compId || !compById(c.compId));
-    app.innerHTML = `<h1>Events</h1>${mine.length && !user?.admin ? `<p class="sub">You moderate ${mine.map(k => `<a href="#/k/${k.id}">${esc(k.name)}</a>`).join(', ')}.</p>` : ''}
+    app.innerHTML = `<h1>Events</h1>${mine.length && !user?.admin ? `<p class="sub">You organize ${mine.map(k => `<a href="#/k/${k.id}">${esc(k.name)}</a>`).join(', ')}.</p>` : ''}${helps.length && !user?.admin ? `<p class="sub">You help run ${helps.map(k => esc(k.name)).join(', ')} as a moderator. Open an event and use its Manage tab.</p>` : ''}
       ${groups.map(g => `<div class="compgrp"><div class="row" style="justify-content:space-between;align-items:baseline"><h2><a href="#/k/${g.k.id}">${esc(g.k.name)}</a></h2>${mine.includes(g.k) ? `<a class="btn sm" href="#/k/${g.k.id}">Manage</a>` : ''}</div>${g.evs.map(card).join('') || '<p class="muted">No events yet.</p>'}</div>`).join('')}
       ${loose.length ? `${groups.length ? '<h2>Other events</h2>' : ''}${loose.map(card).join('')}` : ''}
       ${!vis.length && !groups.length ? '<div class="empty">No events yet.</div>' : ''}
@@ -172,20 +173,30 @@ function signInPage(msg = '', o = {}) {
 }
 
 // ---------- contest page ----------
+// STAFF = admin or organizer of this event's competition (everything, including setup).
+// TEAM = anyone on its team, moderators included; CAN(job) = a moderator job (always true for STAFF). See lib/roles.js.
 const STAFF = () => isStaffOf(ST.c);
-// Organizer-only data starts once we know this person runs the event (admin, or moderator of its competition).
+const TEAM = () => onTeamOf(ST.c);
+const CAN = p => canDo(ST.c, p);
+// Which Manage tabs each person sees: organizers all of them, moderators only those their jobs use.
+const CHECKIN_JOBS = ['present', 'tech', 'pay', 'undopay', 'free', 'walkin'];
+const TAB_JOBS = {dash: null, setup: null, checkin: CHECKIN_JOBS, run: ['judges', 'order', 'calls'], scores: ['editscore', 'disputes'], prizes: ['prizes', 'vote']};
+const tabOk = t => !(t in TAB_JOBS) || STAFF() || (!!TAB_JOBS[t] && CAN(TAB_JOBS[t]));
+// Organizer-only data starts once we know this person runs the event (admin or organizer); moderators get what their jobs need.
 function staffSubs() {
-  const cid = ST.cid; if (!cid || ST.staffOn || !STAFF()) return; ST.staffOn = true;
-  judgeWatch(cid);
-  unsubs.push(db.watch('rulesets', r => { ST.rulesets = r.sort((a, b) => a.name.localeCompare(b.name)); const sel = $('#rssel'); if (sel) { const v = sel.value; sel.innerHTML = rsOptions(); sel.value = v; } }));
+  const cid = ST.cid; if (!cid || ST.staffOn || !TEAM()) return; ST.staffOn = true;
+  const full = STAFF();
+  if (full || CAN(['judges', 'editscore'])) judgeWatch(cid);
+  if (full) unsubs.push(db.watch('rulesets', r => { ST.rulesets = r.sort((a, b) => a.name.localeCompare(b.name)); const sel = $('#rssel'); if (sel) { const v = sel.value; sel.innerHTML = rsOptions(); sel.value = v; } }));
   unsubs.push(db.watch(`contests/${cid}/judges`, j => { ST.unlocked = j; if (ST.tab === 'run') draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/checks`, x => { ST.checks = x; if (['run', 'dash'].includes(ST.tab) && !ST.dragging) draw(ST.tab); }));
-  unsubs.push(db.watch(`contests/${cid}/audit`, x => { ST.audit = x.sort((p, q) => q.at - p.at); if (ST.tab === 'scores' && !ST.editingLock) draw(ST.tab); }));
+  if (full || CAN('editscore')) unsubs.push(db.watch(`contests/${cid}/audit`, x => { ST.audit = x.sort((p, q) => q.at - p.at); if (ST.tab === 'scores' && !ST.editingLock) draw(ST.tab); }));
+  if (full) unsubs.push(db.watch(`contests/${cid}/activity`, x => { ST.activity = x.sort((p, q) => q.at - p.at).slice(0, 200); if (ST.tab === 'dash') draw(ST.tab); }));
   unsubs.push(() => { ST.spUn?.(); ST.spUn = null; ST.spComp = undefined; }, onSponsors(() => { if (['info', 'results', 'prizes'].includes(ST.tab)) { ST.drawn = null; draw(ST.tab); } }));
   unsubs.push(db.watch(`contests/${cid}/prizes`, x => { ST.prizes = x; if (['prizes', 'info', 'results'].includes(ST.tab)) { if (ST.tab === 'prizes') ST.drawn = null; draw(ST.tab); } }));
-  unsubs.push(db.watch(`contests/${cid}/ballots`, x => { ST.ballots = x; ssRefresh(); }));
-  unsubs.push(db.watch(`contests/${cid}/disputes`, x => { ST.disputes = x.sort((p, q) => q.at - p.at); if (ST.tab === 'scores') draw(ST.tab); }));
-  unsubs.push(db.watch('forms', f => { ST.forms = f.sort((a, b) => a.name.localeCompare(b.name)); }));
+  if (full || CAN('vote')) unsubs.push(db.watch(`contests/${cid}/ballots`, x => { ST.ballots = x; ssRefresh(); }));
+  if (full || CAN('disputes')) unsubs.push(db.watch(`contests/${cid}/disputes`, x => { ST.disputes = x.sort((p, q) => q.at - p.at); if (ST.tab === 'scores') draw(ST.tab); }));
+  if (full) unsubs.push(db.watch('forms', f => { ST.forms = f.sort((a, b) => a.name.localeCompare(b.name)); }));
   unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; ST.entries = e; ST.loaded.entries = true; publishClassUse(); draw(ST.tab); }));
 }
 // Two-judge data (seats and each judge's scorecard) is only readable by judges and admins, so it is watched once the person is one.
@@ -211,11 +222,11 @@ function contestPage(cid, tab) {
 let drawLock = false;
 function draw(tab) {
   const c = ST.c; if (!c) { if (!app.querySelector('.sk-hero')) app.innerHTML = skPage(); return; }
-  if (['dash', 'checkin', 'run', 'scores', 'setup'].includes(tab) && !STAFF()) tab = 'info';
+  if (['dash', 'checkin', 'run', 'scores', 'setup', 'prizes'].includes(tab) && !tabOk(tab)) tab = TEAM() ? (Object.keys(TAB_JOBS).find(tabOk) || 'info') : 'info';
   if (tab === 'judge' && !user) tab = 'info';
   if (tab === 'scores' && ST.editing && ST.drawn === 'scores') return;
   if (tab === 'judge' && J.counting) return;
-  if (ST.c && STAFF()) publishSoon();
+  if (ST.c && TEAM()) publishSoon();
   setTimeout(installNudge, 1500);
   if ((tab === 'run' || tab === 'schedule') && (ST.dragging || document.activeElement?.matches?.('select[data-a=sjudge]'))) return;
   if (tab === 'judge' && J.signing && ST.drawn === 'judge') return;   // never wipe a signature in progress
@@ -226,9 +237,9 @@ function draw(tab) {
   $('#tabbody')?.classList.remove('judgev'); wake(tab === 'judge' || tab === 'tv'); document.body.dataset.tab = tab;
   const tabs = [['info', 'Info'], ['register', 'Register'], ['live', 'Live'], ['schedule', 'Schedule'], ['results', 'Results'], ['media', 'Videos'], ['tv', 'TV']];
   if (user) tabs.push(['judge', 'Judge']);
-  const ADM = [['dash', 'Dashboard'], ['checkin', 'Check-in'], ['run', 'Run control'], ['scores', 'Scores'], ['prizes', 'Prizes'], ['setup', 'Setup']], inAdm = ADM.some(x => x[0] === tab);
+  const ADM = [['dash', 'Dashboard'], ['checkin', 'Check-in'], ['run', 'Run control'], ['scores', 'Scores'], ['prizes', 'Prizes'], ['setup', 'Setup']].filter(x => tabOk(x[0])), inAdm = ADM.some(x => x[0] === tab);
   if (inAdm) ST.lastAdm = tab;
-  if (STAFF()) tabs.push([ST.lastAdm || 'dash', 'Manage \u25be', 'manage']);
+  if (TEAM() && ADM.length) tabs.push([ST.lastAdm || ADM[0][0], 'Manage \u25be', 'manage']);
   const acc = /^#[0-9a-f]{6}$/i.test(c.accent || '') ? c.accent : '';
   applyTheme(ST.themePreview ?? c.theme, ST.cid);
   if (acc) document.documentElement.style.setProperty('--acc', acc); else document.documentElement.style.removeProperty('--acc');
@@ -237,11 +248,36 @@ function draw(tab) {
   if (tab === 'tv') { if (!(ST.drawn === 'tv' && $('#tabbody .tvroot'))) app.innerHTML = '<div id="tabbody"></div>'; ST.shell = null; ST.drawn = tab; return tv(); }
   // Only rebuild the banner and tab bar when they actually change. Rebuilding them on every live update
   // replaced the tab links mid-click, so a tap was sometimes lost.
-  const shell = `<div class="hero" style="${bg}"><button class="btn sm sharebtn" data-a="share" data-k="c" data-id="${esc(ST.cid)}"><i aria-hidden="true">\u21AA</i> Share</button><div class="kicker">${dateStr(c) || 'Dates coming soon'}</div><h1>${titleHtml(c)}</h1><div class="where">${esc(c.location)}</div></div><div class="tabs">${tabs.map(t => `<a class="tab ${t[2] ? 'mg' : ''} ${(t[2] ? inAdm : t[0] === tab) ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>${STAFF() && inAdm ? `<div class="tabs subtabs">${ADM.map(t => `<a class="tab ${t[0] === tab ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>` : ''}`;
+  const shell = `<div class="hero" style="${bg}"><button class="btn sm sharebtn" data-a="share" data-k="c" data-id="${esc(ST.cid)}"><i aria-hidden="true">\u21AA</i> Share</button><div class="kicker">${dateStr(c) || 'Dates coming soon'}</div><h1>${titleHtml(c)}</h1><div class="where">${esc(c.location)}</div></div><div class="tabs">${tabs.map(t => `<a class="tab ${t[2] ? 'mg' : ''} ${(t[2] ? inAdm : t[0] === tab) ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>${TEAM() && inAdm ? `<div class="tabs subtabs">${ADM.map(t => `<a class="tab ${t[0] === tab ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>` : ''}`;
   if (ST.shell !== shell || !$('#tabbody')) { app.innerHTML = shell + '<div id="tabbody"></div>'; ST.shell = shell; }
   ST.drawn = tab;
-  if ((NEEDS[tab] || []).some(k => k === 'entries' ? STAFF() && !ST.loaded.entries : !ST.loaded[k])) { $('#tabbody').innerHTML = skLines(4); ST.drawn = null; return; }
+  if ((NEEDS[tab] || []).some(k => k === 'entries' ? TEAM() && !ST.loaded.entries : !ST.loaded[k])) { $('#tabbody').innerHTML = skLines(4); ST.drawn = null; return; }
   ({ck: ckTab, check: checkTab, practice: practiceTab, info, register, live, schedule: scheduleTab, results, media, tv, judge, dash, checkin, run: runControl, scores: scoresTab, prizes: prizesTab, setup, vote: () => votePage(/\/vote\/station$/.test(location.hash))}[tab] || info)();
+  gateControls();
+}
+// Moderators only see the buttons for the jobs they have. Each control names its action in data-a; this maps
+// actions to jobs (the database rules refuse the rest anyway). Organizers and admins see everything.
+const ACT_JOBS = {here: 'present', fp: 'free', fm: 'free', walkin: 'walkin', dp: 'walkin', dm: 'walkin', truck: 'walkin', kidname: 'walkin', wlin: 'walkin', rate: 'pay',
+  delentry: '', delcontest: '', resmail: '', genpin: '',
+  sjudge: 'judges', addj: 'judges', clearseat: 'judges', relieve: 'judges', swap: 'judges', joff: 'judges', jon: 'judges',
+  up: 'order', down: 'order', smove: 'order', st: ['calls', 'order'], rcstart: 'calls',
+  editscore: 'editscore', savescore: 'editscore', cancelscore: 'editscore', delscore: 'editscore', dresolve: 'disputes', dlog: 'disputes'};
+function actOk(el) {
+  if (STAFF()) return true;
+  const a = el.dataset.a; if (a === 'ck') return el.dataset.f === 'tech' ? CAN('tech') : CAN(el.checked ? 'undopay' : ['pay', 'undopay']);
+  if (!(a in ACT_JOBS)) return true;
+  const job = ACT_JOBS[a]; return !!job && CAN(job);
+}
+function gateControls() {
+  if (STAFF() || !TEAM() || !document.body.dataset.tab || !['checkin', 'run', 'scores', 'prizes'].includes(document.body.dataset.tab)) return;
+  document.querySelectorAll('#tabbody [data-a]').forEach(el => { if (!actOk(el)) { if (el.dataset.a === 'ck') el.disabled = true; else el.hidden = true; } });
+  document.querySelectorAll('#tabbody [data-job]').forEach(el => { el.hidden = !CAN(el.dataset.job); });
+  if (!CAN('walkin')) document.querySelectorAll('#tabbody details.drv').forEach(el => { el.hidden = true; });
+}
+// Activity log: one line per staff action, in the person's own name. Organizers read it on the Dashboard.
+function logAct(act, what) {
+  if (!user || !ST.cid || !TEAM() || DEMO && !db.add) return;
+  db.add(`contests/${ST.cid}/activity`, {by: user.uid, byName: String(user.name || user.email || '').slice(0, 60), act, what: String(what).slice(0, 300), at: Date.now()}).catch(() => {});
 }
 // ---------- loading skeletons ----------
 const skLines = (n = 3) => Array.from({length: n}, (_, i) => `<div class="sk sk-card"><i class="sk-l w${60 + (i * 13) % 35}"></i><i class="sk-l s w${30 + (i * 17) % 40}"></i></div>`).join('');
@@ -1439,7 +1475,7 @@ function ssRefresh() {
 function setup() {
   if (!D || ST.cid !== D._cid) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.regForm = JSON.parse(JSON.stringify(formOf(D))); D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; D.pointOut = D.pointOut ?? 0; migrateDates(D); db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
   const t = (path, label, type = 'text') => `<label class="f">${label}</label><input type="${type}" data-p="${path}" value="${esc(get(D, path))}">`;
-  $('#tabbody').innerHTML = `${user?.admin || isModOf(D.compId || '') ? '' : '<!--'}<div class="card dupbar"><div><b>Running this event again?</b><div class="sub">Copy its setup (classes, courses, scoring, registration form, theme, sounds) to a new date.</div></div><button class="btn" data-a="dupe">Duplicate event\u2026</button></div>${user?.admin || isModOf(D.compId || '') ? '' : '-->'}<div class="card"><h3>Basics</h3>${t('name', 'Contest name')}${t('location', 'Location')}${t('bannerUrl', 'Banner image link (optional, https://)', 'url')}<label class="f">Theme</label><select data-p="theme">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}" ${(D.theme || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select><label class="f">Accent color <span class="muted">(${D.accent ? 'custom' : 'using the theme\u2019s color'})</span></label><div class="row"><input type="color" data-p="accent" value="${esc(D.accent || (D.theme === 'rumble' ? '#44d62c' : '#c4501b'))}">${D.accent ? '<button class="btn sm" data-a="accreset">Use theme color</button>' : ''}</div>
+  $('#tabbody').innerHTML = `${user?.admin || isOrgOf(D.compId || '') ? '' : '<!--'}<div class="card dupbar"><div><b>Running this event again?</b><div class="sub">Copy its setup (classes, courses, scoring, registration form, theme, sounds) to a new date.</div></div><button class="btn" data-a="dupe">Duplicate event\u2026</button></div>${user?.admin || isOrgOf(D.compId || '') ? '' : '-->'}<div class="card"><h3>Basics</h3>${t('name', 'Contest name')}${t('location', 'Location')}${t('bannerUrl', 'Banner image link (optional, https://)', 'url')}<label class="f">Theme</label><select data-p="theme">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}" ${(D.theme || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select><label class="f">Accent color <span class="muted">(${D.accent ? 'custom' : 'using the theme\u2019s color'})</span></label><div class="row"><input type="color" data-p="accent" value="${esc(D.accent || (D.theme === 'rumble' ? '#44d62c' : '#c4501b'))}">${D.accent ? '<button class="btn sm" data-a="accreset">Use theme color</button>' : ''}</div>
   <label class="f">About</label><textarea data-p="about">${esc(D.about)}</textarea>
   <h4 style="margin:16px 0 4px">Contest days</h4>
   <div class="row wrap"><label class="f2">Start<input type="date" data-p="start" value="${esc(D.start || '')}"></label><label class="f2">End<input type="date" data-p="end" value="${esc(D.end || '')}" min="${esc(D.start || '')}"></label>
