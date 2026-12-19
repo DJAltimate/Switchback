@@ -1,0 +1,8 @@
+{
+  "name": "switchback-lint",
+  "private": true,
+  "type": "module",
+  "description": "Checks public/ for names used but never defined or imported. Kept here, not at the repo root, so Cloudflare builds don't run npm install.",
+  "scripts": {"test": "node check.mjs"},
+  "devDependencies": {"eslint": "^9.39.0", "globals": "^16.0.0"}
+}

@@ -41,6 +41,16 @@ jobs:
           done
           exit $fail
 
+      - name: No undefined names in the browser app (test/lint)
+        working-directory: test/lint
+        run: npm ci && npm test
+
+      - name: Browser smoke test (demo mode, every tab)
+        run: |
+          npm i --no-save --prefix /tmp/pw playwright@1
+          /tmp/pw/node_modules/.bin/playwright install --with-deps chromium
+          NODE_PATH=/tmp/pw/node_modules node test/smoke/tabs.mjs
+
       - name: Look for rules tests
         id: rules
         run: |

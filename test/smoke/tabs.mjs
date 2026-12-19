@@ -1,6 +1,6 @@
 // Browser smoke test: runs the app in demo mode (no Firebase) in headless Chromium, signs in as the demo
 // admin and opens every contest tab, failing on any uncaught error. Run: node test/smoke/tabs.mjs
-// Needs Playwright with Chromium installed (npx playwright install chromium if it isn't).
+// Needs Playwright with Chromium installed; CI installs it outside the repo and points NODE_PATH at it.
 import {createRequire} from 'module';
 import {createServer} from 'http';
 import {readFile} from 'fs/promises';
