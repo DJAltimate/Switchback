@@ -64,7 +64,7 @@ jobs:
 
       - name: Firestore rules tests (emulator)
         if: steps.rules.outputs.present == 'true'
-        run: npx --prefix test/rules firebase emulators:exec --only firestore --project demo-switchback "node --test test/rules/"
+        run: npx --prefix test/rules firebase emulators:exec --only firestore --project demo-switchback "node --test 'test/rules/*.test.mjs'"
 
   deploy-rules:
     needs: test
