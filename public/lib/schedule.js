@@ -80,7 +80,9 @@ export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle =
   const standby = (x, used) => onDuty.filter(j => !seatedNow().has(j) && fits(j, x, used));
   rows.forEach(x => {
     const co = x.r.courseId, used = new Set(), out = [];
-    if (x.r.state !== 'waiting') {   // already at the line: whoever is in the seats
+    // Running: whoever is in the seats is scoring it. A run that is only called (at the line, clock not started) is still
+    // planned like a waiting one, so a judge who should hand over their seat (rotation, driving, family) is still asked to.
+    if (x.r.state === 'running') {
       for (let s = 0; s < slots; s++) { const j = (seats[co] || [])[s] || null; out.push(j); if (j) { used.add(j); load[j] = (load[j] || 0) + 1; (busy[j] = busy[j] || []).push([x.start, x.end]); } }
       x.judges = out; x.swap = out.map(() => false); return;
     }

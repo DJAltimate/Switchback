@@ -867,6 +867,7 @@ function swapBanner() {
       const k = s ? 'second' : 'lead', label = TWO() ? (s ? 'second seat' : 'lead seat') : 'judge seat';
       if (u === user.uid && sd[k]?.uid !== user.uid) items.push({key: r.id + k, take: true, html: `You’re scheduled to judge <b>${esc(r.display)}</b> on ${esc(co.name)} (${label}). <button class="btn pri sm" data-a="swtake" data-c="${co.id}" data-k="${k}">Take the ${label}</button>`});
       else if (u && u !== user.uid && sd[k]?.uid === user.uid) items.push({key: r.id + k + 'o', html: `<b>${esc(judgeLabel(u))}</b> is scheduled to judge <b>${esc(r.display)}</b> in your ${label}. Hand it over when they get there.`});
+      else if (!u && sd[k]?.uid === user.uid && !myBreak()) items.push({key: r.id + k + 'n', html: `You can’t judge <b>${esc(r.display)}</b> (your own run, family, or you’re driving then) and no other judge is free for your ${label}. Ask an organizer to find one before this run starts.`});
     });
   });
   if (!items.length) { el.hidden = true; el.innerHTML = ''; return; }
