@@ -25,3 +25,11 @@ export function rankClass(scores) {
 }
 export const fmtTime = ms => ms == null ? '—' : `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}.${Math.floor(ms / 100) % 10}`;
 export const isPointOut = (total, limit) => Number(limit) > 0 && total >= Number(limit);
+// What a run's course clock shows on the TV. Once the lead judge stops the clock (run.stoppedMs),
+// it freezes at the stopped time instead of counting down to TIME.
+export function tvClock(startedAt, stoppedMs, limitMs, nowMs) {
+  if (!startedAt) return {text: '--:--', stopped: false, warn: false};
+  if (stoppedMs != null && stoppedMs !== '' && !Number.isNaN(Number(stoppedMs))) return {text: fmtTime(Number(stoppedMs)), stopped: true, warn: false};
+  const rem = limitMs - (nowMs - startedAt), sec = Math.max(0, Math.ceil(rem / 1000));
+  return {text: rem <= 0 ? 'TIME' : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`, stopped: false, warn: rem < 15000};
+}
