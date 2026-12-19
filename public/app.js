@@ -2236,7 +2236,7 @@ document.addEventListener('click', async e => {
     const email = ($('#em')?.value || '').trim(), code = ($('#scode')?.value || '').replace(/\D/g, '');
     if (code.length !== 6) { $('#scerr').textContent = 'Enter the 6-digit code from the email.'; return; }
     t.disabled = true; t.textContent = 'Checking\u2026';
-    try { await db.signInWithCode(email, code); } catch (x) { t.disabled = false; t.textContent = 'Sign in'; $('#scerr').textContent = x.message; }
+    try { await db.signInWithCode(email, code); location.hash = lastHash || '#/'; } catch (x) { t.disabled = false; t.textContent = 'Sign in'; $('#scerr').textContent = x.message; }
   }
   else if (a === 'elink') {
     const v = $('#em').value.trim(); if (!v) return;
