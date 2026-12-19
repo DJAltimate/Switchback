@@ -526,3 +526,8 @@ body:has(.jl:not(.jlmenu)) .jlrows{overflow:auto}
 .judgev .jl .jvoidrow{margin:2px 0 0;display:flex;justify-content:space-between;gap:8px}
 .jlrow{container-type:size}
 @container (max-height:78px){.jllbl b{-webkit-line-clamp:1;font-size:16px}.jlmeta .sub,.judgev .jl .jlmeta .pc{font-size:12px}}
+/* Time out: the judge's Pause/Resume button beside the clock, and the TV's paused clock */
+.jlbtns{display:flex;flex-direction:column;gap:6px;align-items:stretch;align-self:flex-start}.jlbtns .jlmenu-b{align-self:auto}
+.jlpause{min-width:84px;min-height:40px}
+.jl #pausenote{margin:2px 0}
+.tvtimer.paused::after{content:' PAUSED';font-size:.45em;letter-spacing:.06em;vertical-align:middle}

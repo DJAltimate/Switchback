@@ -52,3 +52,25 @@ import {RULESETS} from '../public/lib/rulesets.js';
   assert.equal(tvClock(st, 0, lim, st + 9000).text, '0:00.0');            // a stop at 0 still counts as stopped
   console.log('tv clock tests passed');
 }
+// time outs: the lead judge pauses the clock; paused time never counts against the driver
+{
+  const {runElapsed, endPause, tvClock} = await import('../public/lib/scoring.js');
+  const st = 1_000_000, lim = 180000;
+  assert.equal(runElapsed({}, st + 5000), 0);
+  assert.equal(runElapsed({startedAt: st}, st + 30000), 30000);
+  const paused = {startedAt: st, pausedAt: st + 30000, pausedMs: 0, pauseLog: [{at: 30000}]};
+  assert.equal(runElapsed(paused, st + 90000), 30000);                       // frozen while paused
+  const ended = {...paused, ...endPause(paused, st + 90000)};               // resumed after a 60 s time out
+  assert.equal(ended.pausedAt, null); assert.equal(ended.pausedMs, 60000); assert.deepEqual(ended.pauseLog, [{at: 30000, ms: 60000}]);
+  assert.equal(runElapsed(ended, st + 100000), 40000);
+  assert.deepEqual(endPause({startedAt: st}, st + 1), {});                   // not paused: nothing to end
+  // second pause adds to the total
+  const p2 = {...ended, pausedAt: st + 100000, pauseLog: [...ended.pauseLog, {at: 40000}]}, e2 = endPause(p2, st + 105000);
+  assert.equal(e2.pausedMs, 65000); assert.equal(e2.pauseLog.length, 2); assert.equal(e2.pauseLog[1].ms, 5000);
+  // the TV holds the time left and says it's paused; no 15 s warning colour while held
+  const tv = tvClock(st, null, lim, st + 500000, {pausedAt: st + 170000, pausedMs: 0});
+  assert.equal(tv.text, '0:10'); assert.ok(tv.paused && !tv.warn && !tv.stopped);
+  assert.equal(tvClock(st, null, lim, st + 100000, {pausedAt: null, pausedMs: 60000}).text, '2:20');   // after resume, minus the pause
+  assert.equal(tvClock(st, 42300, lim, st + 500000, {pausedAt: st + 1000}).text, '0:42.3');            // a stop still wins
+  console.log('time out tests passed');
+}
