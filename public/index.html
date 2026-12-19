@@ -16,7 +16,7 @@
 <script>/* paint the contest's theme before anything shows, so there is no flash of the default theme */
 try{var m=location.hash.match(/^#\/c\/([^/]+)/),t=m&&localStorage.getItem('sb_theme_'+m[1]);if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head><body>
-<header class="top"><a href="#/" class="brand" id="brand"><span class="b-def"><img src="logo.svg" alt="" width="34" height="34"><span>SWITCHBACK</span></span><span class="b-mrr"><img class="jeepmark" src="mrr/jeep-320.png" alt="" height="30"><img class="wm" src="mrr/wordmark.png" alt="Mini Rock Rumble"></span></a><div id="who"></div></header>
+<header class="top"><div class="tophead"><a href="#/" class="brand" id="brand"><span class="b-def"><img src="logo.svg" alt="" width="34" height="34"><span>SWITCHBACK</span></span><span class="b-mrr"><img class="jeepmark" src="mrr/jeep-320.png" alt="" height="30"><img class="wm" src="mrr/wordmark.png" alt="Mini Rock Rumble"></span></a><a id="hello" class="hello" href="#/me" hidden></a></div><div id="who"></div></header>
 <div class="stripe"></div>
 <div id="snd" class="sndpanel" hidden></div>
 <div id="net" class="net" hidden role="status" aria-live="polite"></div>

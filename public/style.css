@@ -448,8 +448,6 @@ label.f2{display:flex;flex-direction:column;gap:4px;font-weight:600;flex:1;min-w
 .payhandle{font-size:24px;font-weight:700;margin:6px 0;word-break:break-all}
 .paycard{padding:10px 12px}
 .nstimer{margin-top:6px;font-weight:700;color:var(--mut)}.nstimer.late{color:#b3261e}
-#who .hello{color:inherit;font-weight:700;text-decoration:none;white-space:nowrap}
-#who .hello:hover{text-decoration:underline}
 .paym.on{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
 .paystep{display:flex;flex-direction:column;gap:6px;margin:6px 0 10px;align-items:flex-start}.payrow{align-items:center;gap:6px}.payrow select{min-width:110px}
 
@@ -464,3 +462,11 @@ label.f2{display:flex;flex-direction:column;gap:4px;font-weight:600;flex:1;min-w
 .kidnick{align-items:center;gap:8px;margin:4px 0}.kidnick span{min-width:110px}
 .minornote{background:var(--wbg);border-color:var(--warn)}
 label.f.off{opacity:.5}
+
+/* Greeting beside the logo */
+.tophead{display:flex;align-items:center;gap:14px;min-width:0}
+.hello{display:flex;flex-direction:column;line-height:1.15;color:var(--sand);text-decoration:none;min-width:0;font-size:13px}
+.hello b{font-size:15px;white-space:nowrap}.hello span{color:#b9b19c;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:root[data-theme="rumble"] .hello span{color:#6b5d4c}
+.hello:hover b{text-decoration:underline}
+@media(max-width:560px){.tophead{width:100%;justify-content:space-between}.hello{align-items:flex-end;text-align:right}.hello span{max-width:230px}}
