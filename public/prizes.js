@@ -97,7 +97,7 @@ export async function setBisWinners(winners) {
 }
 function bisSection() {
   if (!C().showShine?.on) return '';
-  return `<h2 style="margin-top:22px">Best in Show</h2><p class="sub">Winners come from the Show and Shine vote (Setup → Show and Shine). Prizes here go to each scale's winner when you confirm the vote.</p>${scalesOf(C()).map(s => {
+  return `<h2 style="margin-top:22px">Best in Show</h2><p class="sub">Winners come from the Show and Shine vote (Manage → Show &amp; Shine). Prizes here go to each scale's winner when you confirm the vote.</p>${scalesOf(C()).map(s => {
     const ps = bisFor(s), w = ps.find(p => p.winner)?.winner;
     return `<div class="card"><h3 style="margin:0">Best in Show ${esc(s)}</h3>${w ? `<div class="pzwin"><span class="pill">Winner</span> <b>${esc(G.dn(w))}</b></div>${notifyRow(ps, `data-b="${esc(s)}"`)}${ps.map(p => `<div class="pzhand"><span class="sub">${esc(p.title)}:</span> ${handoffSel(p)}</div>${shipTo(p)}`).join('')}` : ''}
       ${ps.map(prizeChip).join('')}<button class="btn sm" data-pz="addbis" data-s="${esc(s)}">+ Prize</button></div>`; }).join('')}`;

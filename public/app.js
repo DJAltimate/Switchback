@@ -22,7 +22,7 @@ import {calEvents, icsText, googleLinks} from './lib/ics.js';
 import {TZS, DEFAULT_TZ, tzOf, eventDays, eventStart, regState, regFields, regLine, fmtWhen, fmtDays, closeShown} from './lib/regwindow.js';
 import {initSponsors, sponsorsPage, sponsorWork, watchSponsors, onSponsors, sponsorStrip, watchMine, onMine, mySponsorLinks} from './sponsors.js';
 import {initPrizes, prizesTab, prizeInfoHTML, prizeLine, applyPlan, setBisWinners, addPrize} from './prizes.js';
-import {initSS, ssRegInit, ssRegHTML, ssCheck, ssSnapshot, ssSaveFromForm, ssCheckinBit, ssSetupCard, voteTvHTML, votePage, bisWinnersHTML} from './showshine.js';
+import {initSS, ssRegInit, ssRegHTML, ssCheck, ssSnapshot, ssSaveFromForm, ssCheckinBit, shineTab, voteTvHTML, votePage, bisWinnersHTML} from './showshine.js';
 import {initRaffle, perksDriverHTML} from './raffle.js';
 import {initPay, payCheckinHTML, byMethod, PAY, methodsOf} from './payments.js';
 import {initSounds, soundsPage, watchSets, onSets, visibleSets, setById} from './sounds.js';
@@ -50,7 +50,7 @@ async function main() {
   initSounds({db: () => db, user: () => user, esc, toast, sk: n => skLines(n), theme: t => applyTheme(t), preview: previewSlot, stop: stopPreview, unlock: unlockAudio,
     isMod: id => isOrgOf(id), isStaffOf: c => isStaffOf(c), compName: id => compById(id)?.name || '', contests: () => CONTESTS || []});
   initPrizes({db: () => db, full: () => STAFF(), can: p => CAN(p), esc, toast, ST: () => ST, dn, user: () => user, $tb: () => $('#tabbody'), audit: (...x) => audit(...x), redraw: () => draw(ST.tab), addUnsub: f => unsubs.push(f), demo: () => DEMO, idToken: () => db.idToken(), comp: id => compById(id), contests: () => CONTESTS || []});
-  initSS({db: () => db, esc, toast, ST: () => ST, $tb: () => $('#tabbody'), user: () => user, qrSVG, shrink: f => shrinkPhoto(f), setBisWinners,
+  initSS({db: () => db, esc, toast, ST: () => ST, $tb: () => $('#tabbody'), user: () => user, full: () => STAFF(), contests: () => CONTESTS || [], refresh: () => ssRefresh(), qrSVG, shrink: f => shrinkPhoto(f), setBisWinners,
     onVoteOpen: () => sendPush([...new Set((ST.entries || []).filter(e => !e.withdrawn).map(e => e.id))].map(uid => ({uid, title: 'Best in Show voting is open', body: `Vote for your favorite truck in each scale at ${ST.c?.name || 'the event'}.`, tag: 'vote-' + ST.cid, tab: 'vote'})))});
   initPay({db: () => db, log: (a, w) => logAct(a, w), esc, toast, ST: () => ST, user: () => user, slotsFor: e => slotsFor(e), patchRun: (e, s, p) => patchRun(e, s, p), shrink: (f, m, t) => shrinkPhoto(f, m, t),
     setPayTo: () => { if (!D) return; D.payTo = {uid: user.uid, name: user.name || user.email}; ST.drawn = null; setup(); }});
@@ -58,7 +58,7 @@ async function main() {
   initSponsors({db: () => db, demo: () => DEMO, idToken: () => db.idToken(), esc, toast, dn, user: () => user, sk: n => skLines(n), comp: id => compById(id), isStaffComp: id => !!user?.admin || isOrgOf(id), onComps, contests: () => CONTESTS || [], onContests});
   onMine(() => who());
   onSets(() => { const el = $('#ssel'); if (el && D) el.innerHTML = soundSetOptions(); });
-  watchComps(); watchContests(); onComps(() => { if (ST.c) { staffSubs(); draw(ST.tab); } who(); });
+  watchComps(); watchContests(); onContests(() => { if (ST.c && ['shine', 'vote'].includes(ST.tab)) ssRefresh(); }); onComps(() => { if (ST.c) { staffSubs(); draw(ST.tab); } who(); });
   if (DEMO) { $('#demo').hidden = false; seedDemo(); }
   let bugSub = null;
   netBanner();
@@ -184,7 +184,7 @@ const TEAM = () => onTeamOf(ST.c);
 const CAN = p => canDo(ST.c, p);
 // Which Manage tabs each person sees: organizers all of them, moderators only those their jobs use.
 const CHECKIN_JOBS = ['present', 'tech', 'pay', 'undopay', 'free', 'walkin'];
-const TAB_JOBS = {dash: null, setup: null, checkin: CHECKIN_JOBS, run: ['judges', 'order', 'calls'], scores: ['editscore', 'disputes'], prizes: ['prizes', 'vote']};
+const TAB_JOBS = {dash: null, setup: null, checkin: CHECKIN_JOBS, run: ['judges', 'order', 'calls'], scores: ['editscore', 'disputes'], prizes: ['prizes', 'vote'], shine: ['vote']};
 const tabOk = t => !(t in TAB_JOBS) || STAFF() || (!!TAB_JOBS[t] && CAN(TAB_JOBS[t]));
 // Organizer-only data starts once we know this person runs the event (admin or organizer); moderators get what their jobs need.
 function staffSubs() {
@@ -214,7 +214,7 @@ function judgeWatch(cid) {
 }
 function contestPage(cid, tab) {
   clearSubs(); ST = {cid, tab, runs: [], entries: [], scores: [], live: null, c: null, loaded: {}};
-  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } followPack(c.compId || '', c.soundSet || ''); if ((c.compId || '') !== ST.spComp) { ST.spUn?.(); ST.spComp = c.compId || ''; ST.spUn = watchSponsors(ST.spComp); } staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); if (ST.tab === 'setup') { const el = $('#sscard'); if (el) el.outerHTML = ssSetupCard(); } }));
+  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } followPack(c.compId || '', c.soundSet || ''); if ((c.compId || '') !== ST.spComp) { ST.spUn?.(); ST.spComp = c.compId || ''; ST.spUn = watchSponsors(ST.spComp); } staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/ssEntries`, x => { ST.ssEntries = x; ssRefresh(); }));
   unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
@@ -242,7 +242,7 @@ function draw(tab) {
   $('#tabbody')?.classList.remove('judgev'); wake(tab === 'judge' || tab === 'tv'); document.body.dataset.tab = tab;
   const tabs = [['info', 'Info'], ['register', 'Register'], ['live', 'Live'], ['schedule', 'Schedule'], ['results', 'Results'], ['media', 'Videos'], ['tv', 'TV']];
   if (user) tabs.push(['judge', 'Judge']);
-  const ADM = [['dash', 'Dashboard'], ['checkin', 'Check-in'], ['run', 'Run control'], ['scores', 'Scores'], ['prizes', 'Prizes'], ['setup', 'Setup']].filter(x => tabOk(x[0])), inAdm = ADM.some(x => x[0] === tab);
+  const ADM = [['dash', 'Dashboard'], ['checkin', 'Check-in'], ['run', 'Run control'], ['scores', 'Scores'], ['prizes', 'Prizes'], ['shine', 'Show & Shine'], ['setup', 'Setup']].filter(x => tabOk(x[0])), inAdm = ADM.some(x => x[0] === tab);
   if (inAdm) ST.lastAdm = tab;
   if (TEAM() && ADM.length) tabs.push([ST.lastAdm || ADM[0][0], 'Manage \u25be', 'manage']);
   const acc = /^#[0-9a-f]{6}$/i.test(c.accent || '') ? c.accent : '';
@@ -257,7 +257,7 @@ function draw(tab) {
   if (ST.shell !== shell || !$('#tabbody')) { app.innerHTML = shell + '<div id="tabbody"></div>'; ST.shell = shell; }
   ST.drawn = tab;
   if ((NEEDS[tab] || []).some(k => k === 'entries' ? TEAM() && !ST.loaded.entries : !ST.loaded[k])) { $('#tabbody').innerHTML = skLines(4); ST.drawn = null; return; }
-  ({ck: ckTab, check: checkTab, practice: practiceTab, info, register, live, schedule: scheduleTab, results, media, tv, judge, dash, checkin, run: runControl, scores: scoresTab, prizes: prizesTab, setup, vote: () => votePage(/\/vote\/station$/.test(location.hash))}[tab] || info)();
+  ({ck: ckTab, check: checkTab, practice: practiceTab, info, register, live, schedule: scheduleTab, results, media, tv, judge, dash, checkin, run: runControl, scores: scoresTab, prizes: prizesTab, shine: shineTab, setup, vote: () => votePage(/\/vote\/station$/.test(location.hash))}[tab] || info)();
   gateControls();
 }
 // Moderators only see the buttons for the jobs they have. Each control names its action in data-a; this maps
@@ -1619,7 +1619,7 @@ async function dupCreate() {
 // Show and Shine data changed: refresh whatever screen shows it.
 function ssRefresh() {
   const t = ST.tab;
-  if (t === 'setup') { const el = $('#sscard'); if (el) el.outerHTML = ssSetupCard(); return; }
+  if (t === 'shine') { draw(t); return; }
   if (t === 'vote') { if (!document.activeElement?.matches?.('#ss_kid')) draw(t); return; }
   if (['prizes', 'info', 'checkin'].includes(t)) { ST.drawn = null; draw(t); }
 }
@@ -1632,6 +1632,8 @@ function setup() {
   <div class="row wrap"><label class="f2">Start<input type="date" data-p="start" value="${esc(D.start || '')}"></label><label class="f2">End<input type="date" data-p="end" value="${esc(D.end || '')}" min="${esc(D.start || '')}"></label>
     <label class="f2">Time zone<select data-p="tz">${TZS.map(([k, v]) => `<option value="${k}" ${D.tz === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
   <div class="row wrap"><label class="f2">Starts each day at<input type="time" data-p="dayStart" value="${esc(D.dayStart || '')}"></label><label class="f2">Ends each day at<input type="time" data-p="dayEnd" value="${esc(D.dayEnd || '')}"></label></div>
+  <label class="f2">Season <span class="muted">(blank: the year it starts)</span><input type="text" data-p="season" maxlength="20" value="${esc(D.season || '')}" placeholder="${esc(String(D.start || '').slice(0, 4) || 'e.g. 2027')}"></label>
+  <p class="sub">Events in the same competition and season are one season. A truck that wins Best in Show can\u2019t win again until the next season.</p>
   <p class="sub">The times go on drivers’ calendars. Leave them blank for all-day calendar entries.</p>
   <p class="sub">For a one-day event, leave End blank or the same as Start. Registration always closes when the last contest day ends.</p>
   <label class="f">Other dates <span class="muted">(setup day, practice night… shown on the event page; they don’t affect registration)</span></label>${(D.dates || []).map((d, i) => `<div class="row"><input type="date" data-p="dates.${i}.date" value="${esc(d.date)}"><input type="text" class="grow" data-p="dates.${i}.label" value="${esc(d.label)}" placeholder="Label (e.g. Setup night)"><button class="rm" data-a="deldate" data-i="${i}">remove</button></div>`).join('')}<button class="btn sm" data-a="adddate">+ Add date</button>
@@ -1656,7 +1658,7 @@ function setup() {
     <label class="f" style="font-weight:400"><input type="checkbox" data-p="noShow.on" ${D.noShow?.on ? 'checked' : ''}> When a driver is called, count down the time they have to reach the line</label>
     <label class="f2">Minutes to reach the line<input type="number" min="1" max="30" step="1" data-p="noShow.mins" data-n="1" value="${Number(D.noShow?.mins) || 3}"></label>
     <p class="sub">When time runs out, run control shows it in red, and one tap on <b>No-show (to back)</b> moves them to the back of the line. The driver's phone shows how long they have.</p></div>
-  ${ssSetupCard()}
+  <div class="card"><h3>Show and Shine</h3><p class="sub">${ST.c?.showShine?.on ? 'This event has a Show and Shine.' : 'No Show and Shine at this event yet.'} Turn it on, run the voting and see this season\u2019s past winners in <a href="#/c/${esc(ST.cid)}/shine">Manage \u2192 Show &amp; Shine</a>.</p></div>
   <div class="card"><h3>Courses</h3>${(D.courses || []).map((co, i) => `<div class="row"><input type="text" class="grow" data-p="courses.${i}.name" value="${esc(co.name)}"><button class="rm" data-a="delcourse" data-i="${i}">remove</button></div>
     <div class="row cgrow"><input type="url" class="grow" id="cg_${i}" placeholder="Crawlagon share link (optional)" value="${esc(co.crawlagon || '')}"><button class="btn sm" data-a="cgimport" data-i="${i}">${co.map ? 'Re-import' : 'Import'}</button></div>
     ${co.map ? `<details><summary class="sub">Course map from Crawlagon: ${esc(gateCountText(co.map))}</summary>${courseMapSVG(co.map)}<button class="btn sm" data-a="cgclear" data-i="${i}">Remove map</button></details>` : ''}`).join('')}<button class="btn sm" data-a="addcourse">+ Add course</button></div>
