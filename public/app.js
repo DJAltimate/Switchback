@@ -1903,11 +1903,15 @@ function judge() {
     <div class="row" style="justify-content:space-between"><b>Total</b><b class="now">${t.total}</b></div><div class="sub">Time ${fmtTime(J.timeMs)}</div>
     <p><button class="btn ok big" data-a="jsubmit">Next: driver signs</button> ${J.pointOut ? '<button class="btn" data-a="jundo">Undo last tap</button>' : '<button class="btn" data-a="jback">Back</button>'}</p></div>`); return;
   }
-  paint(body, head + `<div class="course"><div class="sub">${esc(cls(run.classId))}</div><div class="now">${esc(run.display)}</div>
-  <div class="timer" id="tm">--:--</div><p class="note" id="stopnote" hidden>The lead judge stopped the clock. Finish your card, then compare.</p>
-  ${(c.scoreButtons || []).map(b => `<div class="row" style="justify-content:space-between;padding:8px 0;border-top:1px dashed var(--line)"><div class="grow"><b>${esc(b.label)}</b><div class="sub">${b.pts >= 0 ? '+' : ''}${b.pts} per tap</div>${two ? `<div class="pc" id="pn_${b.id}"></div>` : ''}</div><span class="step"><button class="jb" data-a="jm" data-b="${b.id}">−</button><b id="n_${b.id}" style="font:800 32px var(--head);min-width:34px;text-align:center">${J.counts[b.id] || 0}</b><button class="jb plus" data-a="jp" data-b="${b.id}">+</button></span></div>`).join('')}
-  <div class="row" style="justify-content:space-between;margin-top:10px"><b>Score</b><b class="now" id="tot">${tot().total}</b></div>
-  <p><button class="btn pri big" data-a="jfinish">${two ? (mySeat(run.courseId) === 'lead' ? 'Stop clock &amp; compare' : 'Finish &amp; compare') : 'Finish run'}</button></p><p class="jvoidrow">${myBreak() ? '' : '<button class="btn sm" data-a="brkreq">Request a break</button> '}<button class="btn sm warn" data-a="jvoid" data-r="${run.id}">Void / restart</button></p></div>`);
+  // The live scorecard fills the phone screen with nothing to scroll: the page header and tabs step aside (Menu brings
+  // them back) and the scoring rows share whatever height is left, however many buttons the ruleset has.
+  const btns = c.scoreButtons || [];
+  paint(body, head + `<div class="course jl ${ST.jchrome ? 'jlmenu' : ''}" style="--n:${Math.max(1, btns.length)}"><div class="jlhead"><div class="jlwho"><div class="sub">${esc(cls(run.classId))}</div><div class="now">${esc(run.display)}</div></div>
+  <div class="timer" id="tm">--:--</div><button class="btn sm jlmenu-b" data-a="jchrome" aria-pressed="${ST.jchrome ? 'true' : 'false'}">${ST.jchrome ? 'Hide menu' : 'Menu'}</button></div>
+  <p class="note" id="stopnote" hidden>The lead judge stopped the clock. Finish your card, then compare.</p>
+  <div class="jlrows">${btns.map(b => `<div class="jlrow"><div class="jllbl"><b>${esc(b.label)}</b><div class="jlmeta"><span class="sub">${b.pts >= 0 ? '+' : ''}${b.pts} per tap</span>${two ? `<span class="pc" id="pn_${b.id}"></span>` : ''}</div></div><span class="step"><button class="jb" data-a="jm" data-b="${b.id}" aria-label="Remove one ${esc(b.label)}">−</button><b class="jln" id="n_${b.id}">${J.counts[b.id] || 0}</b><button class="jb plus" data-a="jp" data-b="${b.id}" aria-label="Add one ${esc(b.label)}">+</button></span></div>`).join('')}</div>
+  <div class="jlfoot"><div class="jlscore"><span>Score</span><b class="now" id="tot">${tot().total}</b></div><button class="btn pri big" data-a="jfinish">${two ? (mySeat(run.courseId) === 'lead' ? 'Stop clock &amp; compare' : 'Finish &amp; compare') : 'Finish run'}</button></div>
+  <p class="jvoidrow">${myBreak() ? '' : '<button class="btn sm" data-a="brkreq">Request a break</button> '}<button class="btn sm warn" data-a="jvoid" data-r="${run.id}">Void / restart</button></p></div>`);
   const tick = () => {
     if (two) paintPartner();
     const live = ST.runs.find(r => r.id === run.id) || run, stopped = live.stoppedMs != null;
@@ -2437,6 +2441,7 @@ document.addEventListener('click', async e => {
   else if (a === 'sndpanel') sndPanel();
   else if (a === 'sndtest') { dingDong(); setTimeout(() => clink(0), 1100); setTimeout(submitChime, 1400); }
   else if (a === 'jundo') { const b = (J.last || []).pop(); if (b) J.counts[b] = Math.max(0, (J.counts[b] || 0) - 1); J.pointOut = false; J.finishing = false; undoBloop(); const r = curRun(); if (r) liveSave(r); judge(); }
+  else if (a === 'jchrome') { ST.jchrome = !ST.jchrome; judge(); }
   else if (a === 'jp' || a === 'jm') { const b = t.dataset.b, n = Math.max(0, (J.counts[b] || 0) + (a === 'jp' ? 1 : -1)); { const rr = curRun(); if (rr && n !== (J.counts[b] || 0)) { J.taps = J.taps || []; J.taps.push({b, d: a === 'jp' ? 1 : -1, t: rr.startedAt ? Math.max(0, Math.round(now() - rr.startedAt)) : null}); if (J.taps.length > 300) J.taps.shift(); } } J.last = J.last || []; if (a === 'jp') J.last.push(b); else { const ix = J.last.lastIndexOf(b); if (ix >= 0) J.last.splice(ix, 1); } clink((ST.c.scoreButtons || []).findIndex(x => x.id === b), a === 'jm'); J.counts[b] = n; $('#n_' + b).textContent = n; const r = curRun(), c = ST.c; $('#tot').textContent = calcTotal({...rulesOf(), buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, pointOut: !!J.pointOut}).total; if (r) liveSave(r); if (a === 'jp') checkPointOut(); }
   else if (a === 'jfinish') { const r = curRun(), lead = !TWO() || mySeat(r.courseId) === 'lead'; J.timeMs = lead ? Math.min(now() - r.startedAt, (ST.c.timeLimitSec || 180) * 1000) : null; J.finishing = true;
     if (lead) db.set(`contests/${ST.cid}/runs/${r.id}`, {stoppedMs: J.timeMs});
