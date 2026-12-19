@@ -8,9 +8,9 @@ const ua = await S.generateKey({name: 'ECDH', namedCurve: 'P-256'}, true, ['deri
 const sub = {endpoint: 'https://push.example/abc', keys: {p256dh: b64(await S.exportKey('raw', ua.publicKey)), auth: b64(crypto.getRandomValues(new Uint8Array(16)))}};
 const tok = uid => 'x.' + b64(JSON.stringify({user_id: uid})) + '.y';
 
-function setup({judge = true, seat = null, state = 'called', upSent = 0, kid = null} = {}) {
+function setup({judge = true, seat = null, state = 'called', upSent = 0, kid = null, liveWins} = {}) {
   const docs = {
-    'contests/c1': {courses: [{id: 'k1', name: 'Course 1'}]},
+    'contests/c1': {courses: [{id: 'k1', name: 'Course 1'}], ...(liveWins !== undefined ? {liveWins} : {})},
     'contests/c1/runs/r1': {state, upSent, kid, uid: 'drv', display: kid === null ? 'Taylor M.' : 'Zed (Taylor M.)', courseId: 'k1', _updateTime: 't1'},
     'contests/c1/push/drv': {subs: {a: sub}},
     'contests/c1/seats/k1': seat || {}
@@ -51,4 +51,8 @@ assert.equal(soonAlert({display: 'Zed (Taylor M.)', kid: 0}, 2, 'C1').title, 'Ze
 assert.equal(soonAlert({display: 'Taylor M.', kid: null}, 1, 'C1').title, '1 run ahead of you');
 // A youth run's alert still goes out through the route.
 { const {fs, log} = setup({kid: 0}); const j = await (await call(fs, body)).json(); assert.equal(j.sent, 1); assert.equal(log.pushed.length, 1); }
+// Competition hours: outside the saved windows a judge's call sends nothing and marks nothing.
+{ const {fs, log} = setup({liveWins: [Date.now() - 5e6, Date.now() - 4e6]}); const r = await call(fs, body);
+  assert.equal(r.status, 403); assert.equal(log.pushed.length, 0); assert.equal(log.patched.length, 0); }
+{ const {fs, log} = setup({liveWins: [Date.now() - 5e6, Date.now() + 5e6]}); const j = await (await call(fs, body)).json(); assert.equal(j.sent, 1); }
 console.log('pushcalled: all passed');

@@ -88,3 +88,27 @@ export function regLine(s) {
   if (s.why === 'draft') return 'Registration opens when the event is published';
   return 'Registration closed';
 }
+
+// Competition hours: when judges and moderators may send phone alerts. Each contest day from "Starts each day at"
+// to "Ends each day at" (Setup), or the whole day when those are blank, in the event's time zone, with an hour's
+// grace before the start and two after the end (contests run late). Saved on the contest as liveWins, a flat list
+// [from0, until0, from1, until1, ...] in ms, so the security rules and the Worker can check it. The rules check at
+// most 4 windows, so the 4th runs to the end of the last day. No contest dates: no list (no limit).
+export const LIVE_BEFORE = 60 * 60e3, LIVE_AFTER = 2 * 60 * 60e3, LIVE_MAX = 4;
+export function liveWins(c) {
+  const {start, end} = eventDays(c); if (!start) return null;
+  const tz = tzOf(c), timed = okTime(c.dayStart) && okTime(c.dayEnd), wins = [];
+  for (let d = start, n = 0; d <= end && n < 60; d = nextDay(d), n++) {
+    let f = localMs(d, timed ? c.dayStart : '00:00', tz), u = timed ? localMs(d, c.dayEnd, tz) : localMs(nextDay(d), '00:00', tz);
+    if (u <= f) u += 864e5;   // ends after midnight
+    wins.push([f - LIVE_BEFORE, u + LIVE_AFTER]);
+  }
+  if (wins.length > LIVE_MAX) { const last = wins[wins.length - 1][1]; wins.length = LIVE_MAX; wins[LIVE_MAX - 1][1] = last; }
+  return wins.flat();
+}
+// Is this moment inside competition hours? No saved list (older event, or no dates): yes.
+export function inLiveHours(c, now = Date.now()) {
+  const w = c?.liveWins; if (!Array.isArray(w)) return true;
+  for (let i = 0; i + 1 < w.length && i < LIVE_MAX * 2; i += 2) if (now >= w[i] && now < w[i + 1]) return true;
+  return false;
+}

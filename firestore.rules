@@ -28,6 +28,13 @@ service cloud.firestore {
     function modCanIn(cid, compId, p) { return onRecord(compId) && modLive(cid, get(myMember(compId)).data) && has(get(myMember(compId)).data, p); }
     function modCan(cid, p) { return modCanIn(cid, compOf(cid), p); }
     function can(cid, p) { return isStaff(cid) || modCan(cid, p); }
+    // Competition hours (contest liveWins = [from0, until0, from1, until1, ...] in ms, at most 4 windows): moderators
+    // can only reach drivers' phone alerts then. No list (older event, or no dates): no limit.
+    function liveOk(w, i) { return w.size() > i + 1 && request.time.toMillis() >= w[i] && request.time.toMillis() < w[i + 1]; }
+    function inHours(cid) {
+      let w = get(/databases/$(database)/documents/contests/$(cid)).data.get('liveWins', null);
+      return w == null || liveOk(w, 0) || liveOk(w, 2) || liveOk(w, 4) || liveOk(w, 6);
+    }
     // Anyone on the event's team (admin, organizer, or a moderator in force).
     function onTeam(cid) { return isStaff(cid) || modAny(cid); }
     function isSponsorFor(compId, sid) {
@@ -431,7 +438,8 @@ service cloud.firestore {
       }
       // Phone alert addresses for one person's devices. Only organizers (who send the alerts) and the person can read them.
       match /push/{uid} {
-        allow read: if can(cid, 'announce') || can(cid, 'calls') || (signedIn() && request.auth.uid == uid);
+        // Phone addresses: organizers any time; moderators with the announce or calls job only during competition hours.
+        allow read: if isStaff(cid) || ((modCan(cid, 'announce') || modCan(cid, 'calls')) && inHours(cid)) || (signedIn() && request.auth.uid == uid);
         allow write: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['subs', 'email']) && request.resource.data.subs is map && request.resource.data.subs.size() <= 10
           && request.resource.data.get('email', request.auth.token.email) == request.auth.token.email;
       }

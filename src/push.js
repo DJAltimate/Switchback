@@ -6,6 +6,7 @@
 // Needs VAPID_PUBLIC_KEY (variable) and VAPID_PRIVATE_KEY (secret); Admin > Bugs > Phone alerts makes a pair.
 import {fromFirestore} from './confirm.js';
 import {upAlert} from '../public/lib/youth.js';
+import {inLiveHours} from '../public/lib/regwindow.js';
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
 const enc = new TextEncoder();
 export const b64u = {
@@ -100,7 +101,7 @@ export async function onPushPost({request, env}) {
 // POST /api/push/called {cid, idToken, runId}: the "You're up!" alert for a run a judge just called.
 // Judges can't read drivers' phone addresses, so the Worker reads them with the service account, but only when
 // the caller is a judge of this contest (or holds a judge seat on the run's course), the run is really 'called'
-// right now, and nobody has sent its alert yet (run.upSent). The alert text is fixed here, not taken from the caller.
+// right now, it is competition hours (contest liveWins), and nobody has sent its alert yet (run.upSent). The alert text is fixed here, not taken from the caller.
 export async function onPushCalled({request, env}, fs) {
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return json({sent: 0, error: 'Phone alerts are not set up (VAPID keys missing).'}, 503);
   if (!fs.hasSA(env)) return json({sent: 0, error: 'Server is missing GOOGLE_SA_KEY.'}, 503);
@@ -118,12 +119,14 @@ export async function onPushCalled({request, env}, fs) {
     const seat = await fs.getDoc(env, `contests/${cid}/seats/${run.courseId}`);
     if (seat?.lead?.uid !== uid && seat?.second?.uid !== uid) return json({error: 'judges only'}, 403);
   }
+  const c = await fs.getDoc(env, `contests/${cid}`);
+  if (!inLiveHours(c, Date.now())) return json({sent: 0, error: 'outside competition hours'}, 403);   // Setup: contest days and daily times
   if (run.state !== 'called') return json({sent: 0, error: 'run is not called'}, 409);
   if (run.upSent) return json({sent: 0, already: true});
   if (!run.uid) return json({sent: 0});
   try { await fs.patchDoc(env, `contests/${cid}/runs/${runId}`, {upSent: Date.now()}, {updateTime: run._updateTime}); }   // fails if the run changed meanwhile
   catch (e) { return json({sent: 0, error: 'run changed, try again'}, 409); }
-  const [c, push] = await Promise.all([fs.getDoc(env, `contests/${cid}`), fs.getDoc(env, `contests/${cid}/push/${run.uid}`)]);
+  const push = await fs.getDoc(env, `contests/${cid}/push/${run.uid}`);
   const course = (c?.courses || []).find(x => x.id === run.courseId)?.name || 'the course';
   const subs = Object.values(push?.subs || {}).filter(s => s?.endpoint && s.keys?.p256dh && s.keys?.auth && /^https:\/\//.test(s.endpoint));
   const url = `${new URL(request.url).origin}/#/c/${cid}/schedule`, msg = {...upAlert({...run, display: String(run.display || '').slice(0, 80)}, course), tag: 'run-' + runId, url};

@@ -712,3 +712,17 @@ test('applications: you create your own as pending; only admins decide', async (
   await assertFails(updateDoc(d(as(users.stranger), 'applications/a1'), { status: 'approved' }));
   await assertSucceeds(updateDoc(d(as(users.admin), 'applications/a1'), { status: 'approved' }));
 });
+
+test('competition hours: moderators reach phone alerts only inside the event\'s liveWins; organizers any time', async () => {
+  const setWins = w => env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), 'contests/open'), { liveWins: w }));
+  const H = 3600e3;
+  await setWins([Date.now() - 5 * H, Date.now() - 4 * H]);   // that day is over
+  await assertFails(getDoc(d(as(users.marshal), 'contests/open/push/driver1')), 'calls job, after hours');
+  await assertFails(getDoc(d(as(users.head), 'contests/open/push/driver1')), 'announce job, after hours');
+  await assertSucceeds(getDoc(d(as(users.mod), 'contests/open/push/driver1')), 'organizer, any time');
+  await assertSucceeds(getDoc(d(as(users.driver), 'contests/open/push/driver1')), 'drivers read their own');
+  await setWins([Date.now() - 30 * H, Date.now() - 29 * H, Date.now() - H, Date.now() + H]);   // second day, now
+  await assertSucceeds(getDoc(d(as(users.marshal), 'contests/open/push/driver1')), 'inside the 2nd window');
+  await setWins(null);   // no dates: no limit
+  await assertSucceeds(getDoc(d(as(users.marshal), 'contests/open/push/driver1')));
+});

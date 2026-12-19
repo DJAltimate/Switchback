@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {localMs, regWindow, regState, regFields, eventDays, fmtWhen, regLine, closeShown, fmtDays} from '../public/lib/regwindow.js';
+import {localMs, regWindow, regState, regFields, eventDays, fmtWhen, regLine, closeShown, fmtDays, liveWins, inLiveHours} from '../public/lib/regwindow.js';
 let n = 0; const t = (name, f) => { f(); n++; };
 const CH = 'America/Chicago';
 t('local time to ms, standard and daylight time', () => {
@@ -52,5 +52,29 @@ t('labels', () => {
   assert.equal(fmtDays({start: '2026-12-05', end: '2026-12-06'}), 'Sat, Dec 5 – Sun, Dec 6, 2026');
   assert.equal(fmtDays({start: '2026-12-05'}), 'Sat, Dec 5, 2026');
   assert.match(fmtWhen(localMs('2026-11-01', '19:00', CH), CH), /Sun, Nov 1, 7:00\s?PM CST/);
+});
+t('competition hours: daily times with grace, whole days when blank, at most 4 windows', () => {
+  const H = 3600e3, at = (d, tm) => localMs(d, tm, CH);
+  const c = {start: '2026-12-20', end: '2026-12-21', dayStart: '09:00', dayEnd: '17:00', tz: CH}, w = liveWins(c);
+  assert.deepEqual(w, [at('2026-12-20', '09:00') - H, at('2026-12-20', '17:00') + 2 * H, at('2026-12-21', '09:00') - H, at('2026-12-21', '17:00') + 2 * H]);
+  const lc = {liveWins: w};
+  assert.equal(inLiveHours(lc, at('2026-12-20', '08:30')), true, 'an hour early is fine');
+  assert.equal(inLiveHours(lc, at('2026-12-20', '07:59')), false);
+  assert.equal(inLiveHours(lc, at('2026-12-20', '18:59')), true, 'two hours late is fine');
+  assert.equal(inLiveHours(lc, at('2026-12-20', '23:00')), false, 'overnight between days');
+  assert.equal(inLiveHours(lc, at('2026-12-21', '12:00')), true);
+  assert.equal(inLiveHours(lc, at('2026-12-22', '12:00')), false, 'after the event');
+  assert.equal(inLiveHours(lc, at('2026-12-19', '12:00')), false, 'before the event');
+  // Blank times: midnight to midnight (plus grace).
+  assert.deepEqual(liveWins({start: '2026-12-20', tz: CH}), [at('2026-12-20', '00:00') - H, at('2026-12-21', '00:00') + 2 * H]);
+  // Ends after midnight.
+  const late = liveWins({start: '2026-12-20', dayStart: '18:00', dayEnd: '01:00', tz: CH});
+  assert.equal(late[1], at('2026-12-21', '01:00') + 2 * H);
+  // A 6-day event: the 4th window runs to the end of the last day.
+  const long = liveWins({start: '2026-12-20', end: '2026-12-25', dayStart: '09:00', dayEnd: '17:00', tz: CH});
+  assert.equal(long.length, 8); assert.equal(long[7], at('2026-12-25', '17:00') + 2 * H);
+  // No dates, or an event never saved with hours: no limit.
+  assert.equal(liveWins({}), null);
+  assert.equal(inLiveHours({}, 0), true); assert.equal(inLiveHours({liveWins: null}, 0), true);
 });
 console.log(`regwindow: ${n} passed`);
