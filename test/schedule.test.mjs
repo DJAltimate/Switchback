@@ -79,4 +79,18 @@ const busy = Array.from({length: 12}, (_, i) => R('q' + i, 'D' + i, 'c1', i)).co
 p = planSchedule({now, courses, cycle, nameOf, runs: busy, onDuty: ['J2', 'J3'], seats: {c1: ['J2'], c2: ['J3']}, balance: 3});
 const cnt = {}; p.rows.forEach(r => r.judges.forEach(j => cnt[j] = (cnt[j] || 0) + 1));
 assert.ok(Math.abs(cnt.J2 - cnt.J3) <= 4, 'loads evened across courses: ' + JSON.stringify(cnt));
+// 11. Seat handoffs still show once a run is called (at the line, clock not started).
+// Dress rehearsal 2026-12-19: a seated judge was never asked to give up the seat because the run was called first.
+// a) The seated judge is driving in the called run: a standby judge is planned for it, and the seat shows a swap.
+p = planSchedule({now, courses: [{id: 'c1'}], cycle, nameOf, runs: [R('x1', 'J2', 'c1', 1, {state: 'called', calledAt: now})], onDuty: ['J2', 'J3'], seats: {c1: ['J2']}, balance: 0});
+assert.deepEqual(p.rows[0].judges, ['J3']); assert.deepEqual(p.rows[0].swap, [true]);
+// b) Rotation: the standby judge due to take over keeps the called run, instead of it snapping back to the seated judge.
+p = planSchedule({now, courses: [{id: 'c1'}], cycle, nameOf, runs: [R('y1', 'B', 'c1', 1, {state: 'called', calledAt: now})], onDuty: ['J2', 'J3'], seats: {c1: ['J2']}, loads: {J2: 6, J3: 0}, balance: 3});
+assert.deepEqual(p.rows[0].judges, ['J3']); assert.deepEqual(p.rows[0].swap, [true]);
+// c) A hand-picked judge is kept on a called run, and two-judge mode asks only the seat that changes.
+p = planSchedule({now, courses: [{id: 'c1'}], cycle, nameOf, slots: 2, runs: [R('y1', 'B', 'c1', 1, {state: 'called', calledAt: now, judges: [null, 'J4'], judgesPinned: true})], onDuty: ['J2', 'J3', 'J4'], seats: {c1: ['J2', 'J3']}, balance: 0});
+assert.deepEqual(p.rows[0].judges, ['J2', 'J4']); assert.deepEqual(p.rows[0].swap, [false, true]);
+// d) Once the clock is running, it's whoever is in the seats: never swap mid-run.
+p = planSchedule({now, courses: [{id: 'c1'}], cycle, nameOf, runs: [R('x1', 'J2', 'c1', 1, {state: 'running', calledAt: now})], onDuty: ['J2', 'J3'], seats: {c1: ['J2']}, balance: 0});
+assert.deepEqual(p.rows[0].judges, ['J2']); assert.deepEqual(p.rows[0].swap, [false]);
 console.log('schedule ok');
