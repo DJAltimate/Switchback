@@ -68,6 +68,21 @@ for (const t of ['info', 'live', 'schedule', 'results', 'dash', 'run', 'judge', 
 }
 await other.close();
 
+// Judge banners belong to one contest. Leaving it must clear them, or a "Take the lead seat" tap on the home page
+// writes a seat with no contest id (Firestore answers permission-denied; seen in the 2026-12-19 rehearsal).
+await page.goto(`${base}#/c/${cid}/info`); await page.waitForTimeout(400);
+await page.evaluate(cid => { for (const id of ['brk', 'swp']) { const el = document.getElementById(id); el.hidden = false;
+  el.innerHTML = `<button class="btn pri sm" data-a="swtake" data-cid="${cid}" data-c="x" data-k="lead">Take the lead seat</button>`; } }, cid);
+await page.goto(base + '#/'); await page.waitForTimeout(400);
+const left = await page.evaluate(() => ['brk', 'swp'].filter(id => { const el = document.getElementById(id); return !el.hidden || el.innerHTML; }));
+check(!left.length, 'judge banners clear on leaving the contest' + (left.length ? ': still showing ' + left.join(', ') : ''));
+// A seat button from another contest (or none) opens that contest's Judge tab instead of writing anywhere.
+await page.evaluate(cid => { const el = document.getElementById('swp'); el.hidden = false;
+  el.innerHTML = `<button id="stale" data-a="swtake" data-cid="${cid}" data-c="x" data-k="lead">Take</button>`; }, cid);
+const wrote = () => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('rcc_demo') || '{}')).filter(k => /^contests\/(undefined|null)\//.test(k)));
+await page.click('#stale'); await page.waitForTimeout(400);
+check((await page.evaluate(() => location.hash)) === `#/c/${cid}/judge` && !(await wrote()).length, 'a seat button from outside the contest opens its Judge tab and writes nothing');
+
 for (const h of ['#/', '#/me', '#/admin', '#/bugs']) {
   const before = errors.length;
   await page.goto(base + h); await page.waitForTimeout(400);
