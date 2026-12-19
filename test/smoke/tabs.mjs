@@ -145,6 +145,35 @@ check((await page.evaluate(() => location.hash)) === `#/c/${cid}/judge` && !(awa
   check(errors.length === before, 'no errors in the pause flow' + (errors.length > before ? ': ' + errors.slice(before).join('; ') : ''));
   await seed(false); await other3.close(); await page.waitForTimeout(400);
 }
+// Undo an accidental point out (2026-12-19 rehearsal): the tap that set it off comes back off, and the clock restarts
+// from where the point out stopped it, without counting the time on the confirm screen.
+{
+  const other5 = await ctx.newPage(); await other5.route(/^https?:\/\/(?!localhost)/, r => r.abort()); await other5.goto(base + 'favicon.svg');
+  const seed = on => other5.evaluate(([cid, on]) => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'), c = d[`contests/${cid}`], co = c.courses[0].id;
+    const keys = [`contests/${cid}/judges/demo-admin`, `contests/${cid}/seats/${co}`, `contests/${cid}/runs/smokepo`];
+    if (on) { c.pointOut = 3; d[keys[0]] = {off: false, name: 'Demo Admin'}; d[keys[1]] = {lead: {uid: 'demo-admin', name: 'Demo Admin'}, second: null};
+      d[keys[2]] = {uid: 'smoke-d', courseId: co, classId: (c.classes[0] || {}).id || 'k', state: 'running', startedAt: Date.now() - 5000, stoppedMs: null, present: true, tech: true, paid: true, seq: 1, display: 'Point Out Driver'}; }
+    else { delete c.pointOut; keys.forEach(k => delete d[k]); }
+    localStorage.setItem('rcc_demo', JSON.stringify(d)); }, [cid, on]);
+  const run = () => page.evaluate(cid => JSON.parse(localStorage.getItem('rcc_demo') || '{}')[`contests/${cid}/runs/smokepo`] || {}, cid);
+  const tm = () => page.evaluate(() => document.getElementById('tm')?.textContent || '');
+  const before = errors.length;
+  await page.goto(`${base}#/c/${cid}/info`); await page.waitForTimeout(400); await seed(true); await page.goto(`${base}#/c/${cid}/judge`); await page.waitForTimeout(1200);
+  const big = await page.evaluate(() => { const b = [...document.querySelectorAll('[data-a=jp]')]; return b.length ? b[b.length > 1 ? 1 : 0].dataset.b : null; });   // Missed gate, 5 pts
+  check(!!big, 'the solo judge sees the scorecard');
+  if (big) {
+    await page.click(`[data-a=jp][data-b="${big}"]`); await page.waitForTimeout(500);
+    const r1 = await run();
+    check(!!(await page.$('[data-a=jundo]')) && r1.stoppedMs != null, `a point out stops the clock and offers Undo last tap (stopped at ${r1.stoppedMs} ms)`);
+    await page.waitForTimeout(1500);
+    await page.click('[data-a=jundo]'); await page.waitForTimeout(600);
+    const r2 = await run(), n = await page.textContent(`#n_${big}`), d1 = await tm(); await page.waitForTimeout(1600); const d2 = await tm();
+    const el = Date.now() - r2.startedAt - (r2.pausedMs || 0);
+    check(r2.stoppedMs == null && n === '0' && d1 !== d2 && el < r1.stoppedMs + 3000 && r2.pausedMs >= 1500, `Undo takes the tap off and restarts the clock without the confirm-screen time (${d1} then ${d2}, ${r2.pausedMs} ms not counted)`);
+  }
+  check(errors.length === before, 'no errors in the point-out undo' + (errors.length > before ? ': ' + errors.slice(before).join('; ') : ''));
+  await seed(false); await other5.close(); await page.waitForTimeout(400);
+}
 for (const h of ['#/', '#/me', '#/admin', '#/bugs']) {
   const before = errors.length;
   await page.goto(base + h); await page.waitForTimeout(400);

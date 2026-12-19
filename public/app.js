@@ -1826,7 +1826,7 @@ function compareView(run, head) {
   <div class="row" style="justify-content:space-between"><b>Total</b><b class="now">${total}</b></div>
   <p class="cmpst">${status}</p>
   ${iConf ? `<div class="note">You confirmed. ${pConf ? 'Saving\u2026' : `Waiting for ${esc(p?.name || 'your partner')} to confirm\u2026`}</div><button class="btn" data-a="junconf">Change my numbers</button>`
-    : `<button class="btn ok big" data-a="jconf" ${cmp.allMatch && tLead != null ? '' : 'disabled'}>Confirm score</button>${seat === 'lead' && tLead == null ? '' : ''}<p><button class="btn" data-a="jback">Back to scoring</button></p>`}</div>`);
+    : `<button class="btn ok big" data-a="jconf" ${cmp.allMatch && tLead != null ? '' : 'disabled'}>Confirm score</button>${seat === 'lead' && tLead == null ? '' : ''}<p>${J.pointOut ? '<button class="btn" data-a="jundo">Undo last tap</button> ' : ''}<button class="btn" data-a="jback">Back to scoring</button></p>`}</div>`);
 }
 // ---------- driver signature ----------
 // Shown on the lead judge's screen (or the only judge's) once the score is agreed. Drivers who registered as additional
@@ -2272,7 +2272,18 @@ function checkPointOut() {
   const t = calcTotal({...rulesOf(), buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, pointOut: !!J.pointOut}); if (t.penaltyPts < thr) return false;
   const r = curRun(); if (!r) return false;
   J.timeMs = Math.min(runElapsed(r, now()), (c.timeLimitSec || 180) * 1000); J.finishing = true; J.pointOut = true;
-  pointOutSnd(); liveSave(r); if (TWO()) { J.timeMs = mySeat(r.courseId) === 'lead' ? J.timeMs : null; if (J.timeMs != null) db.set(`contests/${ST.cid}/runs/${r.id}`, {stoppedMs: J.timeMs, ...endPause(r, now())}); cardSave(r, {atFinish: {...J.counts}, ...(J.timeMs != null ? {timeMs: J.timeMs} : {})}, true); } judge(); return true;
+  // The clock owner's point out stops the run clock on every screen (the solo judge's didn't: their TV kept counting).
+  pointOutSnd(); liveSave(r); if (!clockLead(r.courseId)) J.timeMs = null; if (J.timeMs != null) db.set(`contests/${ST.cid}/runs/${r.id}`, {stoppedMs: J.timeMs, ...endPause(r, now())});
+  if (TWO()) cardSave(r, {atFinish: {...J.counts}, ...(J.timeMs != null ? {timeMs: J.timeMs} : {})}, true); judge(); return true;
+}
+// Leave the confirm/compare screen and go back to live scoring. If the clock owner had stopped the clock (Stop, or a
+// point out), it restarts from the time it stopped at. The minutes spent on the confirm screen don't count: they go
+// into pausedMs, like a time out, but aren't logged as one. (Before, the clock stayed frozen on the stop time.)
+function backToScoring() {
+  const r = curRun(), lead = r && clockLead(r.courseId); J.finishing = false; J.pointOut = false;
+  if (lead && r.stoppedMs != null) db.set(`contests/${ST.cid}/runs/${r.id}`, {stoppedMs: null, pausedAt: null, pausedMs: Math.max(0, now() - Number(r.startedAt) - Number(r.stoppedMs))});
+  if (lead) J.timeMs = null;
+  if (TWO() && r) cardSave(r, {atFinish: null, ...(lead ? {timeMs: null} : {})}, true); judge();
 }
 function scoreDoc(run, status) {
   const c = ST.c, t = calcTotal({...rulesOf(), buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, pointOut: !!J.pointOut});
@@ -2480,17 +2491,14 @@ document.addEventListener('click', async e => {
   else if (a === 'cdcancel') { clearInterval(CD.t); stopCdSounds(); CD = {}; await db.set(`contests/${ST.cid}/runs/${t.dataset.r}`, {state: 'called', startedAt: null}); J = {courseId: J.courseId}; ST.drawn = null; judge(); }
   else if (a === 'sndpanel') sndPanel();
   else if (a === 'sndtest') { dingDong(); setTimeout(() => clink(0), 1100); setTimeout(submitChime, 1400); }
-  else if (a === 'jundo') { const b = (J.last || []).pop(); if (b) J.counts[b] = Math.max(0, (J.counts[b] || 0) - 1); J.pointOut = false; J.finishing = false; undoBloop(); const r = curRun(); if (r) liveSave(r); judge(); }
+  // An accidental tap that set off a point out: take that tap back off and carry on scoring, clock running again.
+  else if (a === 'jundo') { const b = (J.last || []).pop(); if (b) J.counts[b] = Math.max(0, (J.counts[b] || 0) - 1); undoBloop(); const r = curRun(); if (r) liveSave(r); backToScoring(); }
   else if (a === 'jchrome') { ST.jchrome = !ST.jchrome; judge(); }
   else if (a === 'jp' || a === 'jm') { const b = t.dataset.b, n = Math.max(0, (J.counts[b] || 0) + (a === 'jp' ? 1 : -1)); { const rr = curRun(); if (rr && n !== (J.counts[b] || 0)) { J.taps = J.taps || []; J.taps.push({b, d: a === 'jp' ? 1 : -1, t: rr.startedAt ? Math.round(runElapsed(rr, now())) : null}); if (J.taps.length > 300) J.taps.shift(); } } J.last = J.last || []; if (a === 'jp') J.last.push(b); else { const ix = J.last.lastIndexOf(b); if (ix >= 0) J.last.splice(ix, 1); } clink((ST.c.scoreButtons || []).findIndex(x => x.id === b), a === 'jm'); J.counts[b] = n; $('#n_' + b).textContent = n; const r = curRun(), c = ST.c; $('#tot').textContent = calcTotal({...rulesOf(), buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, pointOut: !!J.pointOut}).total; if (r) liveSave(r); if (a === 'jp') checkPointOut(); }
   else if (a === 'jfinish') { const r = curRun(), lead = !TWO() || mySeat(r.courseId) === 'lead'; J.timeMs = lead ? Math.min(runElapsed(r, now()), (ST.c.timeLimitSec || 180) * 1000) : null; J.finishing = true;
     if (lead) db.set(`contests/${ST.cid}/runs/${r.id}`, {stoppedMs: J.timeMs, ...endPause(r, now())});
     if (TWO()) await cardSave(r, {atFinish: {...J.counts}, ...(lead ? {timeMs: J.timeMs} : {})}, true); if (TWO() && lead) liveSave(r); judge(); }
-  else if (a === 'jback') { const r = curRun(), lead = r && clockLead(r.courseId); J.finishing = false; J.pointOut = false;
-    // The lead going back to scoring restarts the clock from the time it stopped at (it used to stay frozen there).
-    // The minutes spent comparing don't count: they go into pausedMs, like a time out, but aren't logged as one.
-    if (lead && r.stoppedMs != null) { db.set(`contests/${ST.cid}/runs/${r.id}`, {stoppedMs: null, pausedAt: null, pausedMs: Math.max(0, now() - Number(r.startedAt) - Number(r.stoppedMs))}); J.timeMs = null; }
-    if (TWO()) cardSave(r, {atFinish: null, ...(lead ? {timeMs: null} : {})}, true); judge(); }
+  else if (a === 'jback') backToScoring();
   else if (a === 'jpause' || a === 'jresume') clockPause(a === 'jpause');
   else if (a === 'seat') takeSeat(J.courseId, t.dataset.s);
   else if (a === 'brkreq') { const m = mySeat(J.courseId); if (m && confirm('Ask a standby judge to take over your seat for a while?')) { await db.add(`contests/${ST.cid}/breaks`, {courseId: J.courseId, seat: m, uid: user.uid, name: jName(), status: 'open', ts: Date.now()}); toast('Break requested. Standby judges have been alerted.'); if (ST.tab === 'judge') judge(); } }
