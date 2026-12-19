@@ -98,6 +98,8 @@ async function firebase() {
       return best || {o: 0, rtt: null};
     },
     async list(p) { const s = await F.getDocs(F.collection(db, p)); return s.docs.map(d => ({id: d.id, ...d.data()})); },
+    // A collection straight from the server, for when the normal read has stalled (Safari can leave the connection hanging).
+    async listFresh(p) { const s = await F.getDocsFromServer(F.collection(db, p)); return s.docs.map(d => ({id: d.id, ...d.data()})); },
     // Save one judge PIN try (rules: 5 tries, then a 15-minute wait). Returns 0 when saved, else about how many minutes to wait.
     async pinTry(p, guess) {
       return F.runTransaction(db, async tx => {
@@ -138,6 +140,7 @@ function demo() {
     watchWhere(p, field, value, cb) { return this.watch(p, l => cb(l.filter(x => x[field] === value))); },
     watch(p, cb) { const f = () => cb(isCol(p) ? kids(p) : (data[p] ? {id: p.split('/').pop(), ...data[p]} : null)); subs.add(f); f(); return () => subs.delete(f); },
     async get(p) { return data[p] ? {id: p.split('/').pop(), ...data[p]} : null; },
+    async listFresh(p) { return api.list(p); },
     async fresh(p) { return data[p] ? {id: p.split('/').pop(), ...data[p]} : null; },
     async guarded(paths, fn) { const r = fn(paths.map(p => data[p] ? {id: p.split('/').pop(), ...data[p]} : null)); if (typeof r === 'string' || !r) return r || 'refused'; data[paths[0]] = {...(data[paths[0]] || {}), ...r}; save(); return true; },
     async set(p, d, merge = true) { data[p] = merge ? deepMerge(data[p] || {}, d) : d; save(); },

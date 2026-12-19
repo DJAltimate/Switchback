@@ -91,16 +91,25 @@ export function adminPage(app, unsubs) {
   app.innerHTML = `<h1>Admin</h1><div class="tabs"><a class="tab on" href="#/admin">Applications</a><a class="tab" href="#/admin/comps">Competitions</a><a class="tab" href="#/admin/plans">Plans</a><a class="tab" href="#/bugs">Bugs</a></div><div id="adm">${G.sk(3)}</div>`;
   if (location.hash.startsWith('#/admin/comps')) { app.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('on', i === 1)); return compsAdmin(unsubs); }
   if (location.hash.startsWith('#/admin/plans')) { app.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('on', i === 2)); return plansAdmin(unsubs); }
-  unsubs.push(G.db().watch('applications', all => { APPS = all;
+  // If the live feed hasn't delivered in 6 s (Safari can leave it stalled), read the list straight from the server once.
+  let got = false;
+  const show = all => { APPS = all; const el = $('#adm'); if (!el) return;
     const rows = all.sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || b.ts - a.ts);
-    $('#adm').innerHTML = rows.length ? rows.map(a => a.kind === 'coorg' ? coorgCard(a) : `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(a.compName)}</h3><span class="pill ${a.status === 'approved' ? '' : 'w'}">${esc(a.status)}</span></div>
+    el.innerHTML = rows.length ? rows.map(a => a.kind === 'coorg' ? coorgCard(a) : `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(a.compName)}</h3><span class="pill ${a.status === 'approved' ? '' : 'w'}">${esc(a.status)}</span></div>
       <div class="sub">${esc(a.name)} · ${esc(a.email)} · ${new Date(a.ts).toLocaleDateString()}</div>
       <p>${esc(a.where)}${a.website ? ` · <a href="${esc(/^https?:/.test(a.website) ? a.website : 'https://' + a.website)}" target="_blank" rel="noopener">${esc(a.website)}</a>` : ''}</p>
       <p class="sub">Rules: ${esc(a.rules)} · ${esc(a.often)}</p><div class="rules">${esc(a.about)}</div>
       ${a.status === 'pending' ? `<div class="row"><button class="btn pri" data-o="approve" data-id="${a.id}">Approve</button><button class="btn" data-o="decline" data-id="${a.id}">Decline</button></div>`
         : a.compId ? `<p><a class="btn sm" href="#/k/${esc(a.compId)}">Open competition</a></p>` : a.reason ? `<p class="sub">Reason: ${esc(a.reason)}</p>` : ''}</div>`).join('') : '<div class="empty">No applications yet.</div>';
     G.setApps(all.filter(a => a.status === 'pending').length);
-  }));
+  };
+  unsubs.push(G.db().watch('applications', all => { got = true; show(all); }));
+  const t = setTimeout(async () => {
+    if (got || !$('#adm')) return;
+    try { const all = await G.db().listFresh('applications'); if (!got) show(all); }
+    catch (e) { const el = $('#adm'); if (!got && el) el.innerHTML = '<div class="note">Couldn\u2019t reach the server. Check the connection, then <a href="#/admin" data-o="admreload">try again</a>.</div>'; }
+  }, 6000);
+  unsubs.push(() => clearTimeout(t));
 }
 function compsAdmin(unsubs) {
   let all = [];
@@ -395,6 +404,7 @@ async function newEvent(compId) {
 
 export async function orgClick(e) {
   const t = e.target.closest('[data-o]'); if (!t) return;
+  if (t.dataset.o === 'admreload') { e.preventDefault(); location.reload(); return; }
   if (t.dataset.o === 'seasonfinal') { await G.db().set('competitions/' + t.dataset.id, {seasonFinal: !!t.dataset.v}); if (lastSeason) { lastSeason[0] = {...lastSeason[0], seasonFinal: !!t.dataset.v}; loadSeason(...lastSeason); } return; }
   if (t.dataset.o === 'season') { SEASONTAB.v = t.dataset.v; if (lastSeason) loadSeason(...lastSeason); return; }
   const a = t.dataset.o, db = G.db();
