@@ -778,6 +778,18 @@ async function callRun(btn) {
   if (res !== true) { toast(`${dn(r)} was already called.`); ST.drawn = null; return draw(ST.tab); }
   pushCalled(rid);
 }
+// After a no-show: call the next driver on deck for that course, if nobody else is at the line or running there.
+// Returns {run, snap} (snap = the next run as it was, for undo), or null when nobody was called.
+async function callNextAfter(gone) {
+  const {q} = queueNow(), o = q.courses[gone.courseId]; if (!o) return null;
+  const busy = runsNow().some(x => x.courseId === gone.courseId && x.id !== gone.id && (x.state === 'called' || x.state === 'running'));
+  const run = o.onDeck.find(x => x.id !== gone.id && x.state === 'waiting'); if (busy || !run) return null;
+  const path = `contests/${ST.cid}/runs/${run.id}`, snap = snapDocs([path])[0];
+  let res; try { res = await db.guarded([path], ([r]) => !r ? 'gone' : r.state !== 'waiting' ? 'not waiting' : {state: 'called', calledAt: Date.now(), upSent: null}); } catch (e) { return null; }
+  if (res !== true) return null;
+  pushCalled(run.id);
+  return {run, snap};
+}
 async function pushCalled(rid, again = true) {
   if (DEMO || !user) return;
   try {
@@ -2481,8 +2493,11 @@ document.addEventListener('click', async e => {
   else if (a === 'delentry') { const snap = snapDocs([`contests/${ST.cid}/entries/${id}`, ...slotsFor(en).map(s => `contests/${ST.cid}/runs/${s.id}`)]); for (const s of slotsFor(en)) await db.del(`contests/${ST.cid}/runs/${s.id}`); await db.del(`contests/${ST.cid}/entries/${id}`); toast(`Deleted ${en.name}\u2019s registration.`, () => restoreDocs(snap), 10000); }
   else if (a === 'walkin') walkIn();
   else if (a === 'st' && t.dataset.v === 'called') callRun(t);
-  else if (a === 'st') { const rid = t.dataset.r, v = t.dataset.v, snap = snapDocs([`contests/${ST.cid}/runs/${rid}`]); await setState(rid, v); if (v === 'called') pushCalled(rid);
-    const r = snap[0][1], msg = {back: `${r?.display || 'Driver'} sent to the back of the line.`, done: `Run ended for ${r?.display || 'driver'} (no score).`}[v];
+  else if (a === 'st') { const rid = t.dataset.r, v = t.dataset.v, was = runsNow().find(x => x.id === rid), snap = snapDocs([`contests/${ST.cid}/runs/${rid}`]); await setState(rid, v); if (v === 'called') pushCalled(rid);
+    // No-show for the driver at the line: call the next driver on that course straight away (undo puts both back).
+    const nx = v === 'back' && was?.state === 'called' ? await callNextAfter(was) : null;
+    if (nx) snap.push(nx.snap);
+    const r = snap[0][1], msg = {back: `${r?.display || 'Driver'} sent to the back of the line.${nx ? ` ${dn(nx.run)} called to the line.` : ''}`, done: `Run ended for ${r?.display || 'driver'} (no score).`}[v];
     if (msg) toast(msg, () => restoreDocs(snap)); }
   else if (a === 'pin') pinSubmit();
   else if (a === 'jc') { J = {courseId: t.dataset.c}; jPick = t.dataset.c === dutyCourse(user.uid) ? null : t.dataset.c; ST.drawn = null; judge(); }
