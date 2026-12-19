@@ -83,6 +83,20 @@ const wrote = () => page.evaluate(() => Object.keys(JSON.parse(localStorage.getI
 await page.click('#stale'); await page.waitForTimeout(400);
 check((await page.evaluate(() => location.hash)) === `#/c/${cid}/judge` && !(await wrote()).length, 'a seat button from outside the contest opens its Judge tab and writes nothing');
 
+// An empty judge seat alerts every standby judge at the top of the screen (2026-12-19 rehearsal: nobody was told).
+{
+  const other2 = await ctx.newPage(); await other2.route(/^https?:\/\/(?!localhost)/, r => r.abort()); await other2.goto(base + 'favicon.svg');
+  const seed = on => other2.evaluate(([cid, on]) => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'), c = d[`contests/${cid}`], co = c.courses[0].id;
+    const keys = [`contests/${cid}/judges/demo-admin`, `contests/${cid}/seats/${co}`, `contests/${cid}/runs/smokeseat`];
+    if (on) { c.judgesPerRun = 2; d[keys[0]] = {off: false, name: 'Demo Admin'}; d[keys[1]] = {lead: {uid: 'smoke-j', name: 'Pat Lee'}, second: null};
+      d[keys[2]] = {uid: 'smoke-d', courseId: co, classId: (c.classes[0] || {}).id || 'k', state: 'waiting', present: true, tech: true, seq: 1, display: 'Smoke Driver'}; }
+    else { delete c.judgesPerRun; keys.forEach(k => delete d[k]); }
+    localStorage.setItem('rcc_demo', JSON.stringify(d)); }, [cid, on]);
+  await page.goto(`${base}#/c/${cid}/info`); await page.waitForTimeout(400); await seed(true); await page.waitForTimeout(800);
+  const txt = await page.evaluate(() => { const el = document.getElementById('swp'); return el.hidden ? '' : el.textContent; });
+  check(/second seat.*is empty/i.test(txt) && !/lead seat.*is empty/i.test(txt), 'a standby judge is told about an empty seat' + (txt ? '' : ' (no banner)'));
+  await seed(false); await other2.close(); await page.waitForTimeout(400);
+}
 for (const h of ['#/', '#/me', '#/admin', '#/bugs']) {
   const before = errors.length;
   await page.goto(base + h); await page.waitForTimeout(400);

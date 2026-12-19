@@ -94,3 +94,12 @@ assert.deepEqual(p.rows[0].judges, ['J2', 'J4']); assert.deepEqual(p.rows[0].swa
 p = planSchedule({now, courses: [{id: 'c1'}], cycle, nameOf, runs: [R('x1', 'J2', 'c1', 1, {state: 'running', calledAt: now})], onDuty: ['J2', 'J3'], seats: {c1: ['J2']}, balance: 0});
 assert.deepEqual(p.rows[0].judges, ['J2']); assert.deepEqual(p.rows[0].swap, [false]);
 console.log('schedule ok');
+// 12. Empty judge seats, only on courses that still have runs to judge.
+{
+  const {openSeats} = await import('../public/lib/schedule.js');
+  const runs = [R('a', 'A', 'c1', 1), R('b', 'B', 'c2', 2, {state: 'done'})];
+  assert.deepEqual(openSeats({courses, seats: {c1: ['J1', null], c2: [null, null]}, slots: 2, runs}), [{courseId: 'c1', seat: 'second'}]);
+  assert.deepEqual(openSeats({courses, seats: {c1: ['J1', 'J2']}, slots: 2, runs}), []);
+  assert.deepEqual(openSeats({courses, seats: {}, slots: 1, runs: [R('x', 'A', 'c1', 1, {state: 'running'})]}), [{courseId: 'c1', seat: 'lead'}]);
+  console.log('open seats ok');
+}
