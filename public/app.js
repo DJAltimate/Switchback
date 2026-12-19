@@ -453,6 +453,7 @@ async function submitReg(form) {
     freeAsk: !!(F.freeAsk && r.freeAsk), answers,
     carNumber: String(ST.profile?.carNumber || ''), cars: Object.fromEntries(Object.keys(carsFor).filter(k => carsFor[k].s0).map(k => [k, carsFor[k].s0])),
     ts: Date.now(), present: ST.mine ? !!ST.mine.present : false, free: ST.mine ? ST.mine.free || 0 : 0, ...(ST.mine?.perkMailed ? {perkMailed: ST.mine.perkMailed} : {}),
+    ...(ST.mine?.payments ? {payments: ST.mine.payments} : {}), ...(ST.mine?.donations ? {donations: ST.mine.donations} : {}),   // organizers' records stay as they are
     form: {cars: r.cars || {}, carsFor: r.carsFor || {}, first: r.first, last: r.last, setup: r.setup, judge: r.judge, adult: r.adult, young: nk, parent: !!nk, self, kidCounts, kidNames, kidConsent: !!(nk && r.kidConsent), counts, ack: true, age13: true, freeAsk: !!r.freeAsk, answers}};
   if (entry.wait === undefined) delete entry.wait;
   msg.innerHTML = '<p class="muted">Saving…</p>';
@@ -2131,6 +2132,9 @@ function liveSave(run) { if (TWO()) { cardSave(run); paintPartner(); if (mySeat(
 async function pinSubmit() {
   const pin = ($('#pinin').value || '').trim(), m = $('#pinmsg'); if (!pin) return;
   try {
+    // Each try is saved first (the rules allow 5, then a 15-minute wait), so a PIN can't be guessed endlessly.
+    let wait; try { wait = await db.pinTry(`contests/${ST.cid}/pinTries/${user.uid}`, pin); } catch (e) { m.hidden = false; m.textContent = /permission/i.test(e.code || e.message || '') ? 'Too many PIN tries. Wait 15 minutes and try again, or ask an organizer.' : 'Could not check the PIN. Check the connection and try again.'; return; }
+    if (wait) { m.hidden = false; m.textContent = `Too many PIN tries. Wait about ${wait} minute${wait === 1 ? '' : 's'} and try again, or ask an organizer.`; return; }
     if (db.demo) { const p = await db.get(`contests/${ST.cid}/private/judging`); if (!p || p.pin !== pin) throw new Error('bad pin'); }
     await db.set(`contests/${ST.cid}/judges/${user.uid}`, {pin, name: user.name || '', email: user.email, ts: Date.now()}, false);
   } catch (e) { m.hidden = false; m.textContent = 'That PIN was not accepted.'; }

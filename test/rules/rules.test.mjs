@@ -3,14 +3,14 @@
 //   npx --prefix test/rules firebase emulators:exec --only firestore --project demo-switchback "node --test test/rules/"
 // (or `npm test` inside test/rules). Needs Java for the emulator.
 //
-// Tests marked { todo: 'FINDING ...' } describe the safer behavior we would want but the current rules do not enforce.
-// They are reported but do not fail the run; flip them to normal tests once the rule is tightened.
+// A test marked { todo: 'FINDING ...' } describes safer behavior the rules don't enforce yet. It is reported but doesn't
+// fail the run; flip it to a normal test once the rule is tightened.
 import { test, before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, serverTimestamp, Timestamp, writeBatch } from 'firebase/firestore';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':');
@@ -58,10 +58,14 @@ async function seed() {
       await put(`contests/${cid}/judges/judge1`, { pin: PIN, name: 'Jamie Judge' });
       await put(`contests/${cid}/judges/judge2`, { pin: PIN, name: 'Jo Judge' });
       await put(`contests/${cid}/entries/driver1`, parentEntry(users.driver));
-      await put(`contests/${cid}/runs/r1`, { uid: 'driver1', classId: 'c18', present: false, tech: false, paid: false, state: 'waiting' });
-      await put(`contests/${cid}/scores/live1`, { runId: 'r1', status: 'live', total: 3 });
-      await put(`contests/${cid}/scores/final1`, { runId: 'r1', status: 'final', total: 3 });
-      await put(`contests/${cid}/cards/r1_judge1`, { uid: 'judge1', runId: 'r1', counts: {} });
+      // r1 is being run (live score), r2 is finished (final score), r3 is still waiting in line.
+      const run = { uid: 'driver1', classId: 'c18', k: 0, display: 'Pat D.', present: true, tech: true, paid: true };
+      await put(`contests/${cid}/runs/r1`, { ...run, state: 'running', startedAt: NOW });
+      await put(`contests/${cid}/runs/r2`, { ...run, state: 'done', finishedAt: NOW });
+      await put(`contests/${cid}/runs/r3`, { ...run, present: false, tech: false, paid: false, state: 'waiting' });
+      await put(`contests/${cid}/scores/r1`, { runId: 'r1', status: 'live', total: 3 });
+      await put(`contests/${cid}/scores/r2`, { runId: 'r2', status: 'final', total: 3 });
+      for (const r of ['r1', 'r2']) for (const j of ['judge1', 'judge2']) await put(`contests/${cid}/cards/${r}_${j}`, { uid: j, runId: r, counts: {} });
       await put(`contests/${cid}/sigs/r1`, { img: 'data:image/png;base64,AAAA', by: 'Parent' });
       await put(`contests/${cid}/prizes/p1`, { title: 'Gift card', sponsorId: 'sp1', winner: { uid: 'driver1' },
         make: { needed: true, by: '2026-12-01', status: 'todo', how: '', received: null } });
@@ -226,14 +230,33 @@ test('entries: staff can check people in and record payments', async () => {
     payments: [{ method: 'cash', amount: 10, at: NOW, by: 'mod1' }] }));
 });
 
-test('entries: FINDING a driver can write a payment record on their own entry', { todo: 'FINDING: validEntry() does not limit keys, so a driver can add payments/carsFor/anything to their own entry' }, async () => {
-  await assertFails(updateDoc(d(as(users.driver), 'contests/open/entries/driver1'),
-    { payments: [{ method: 'cash', amount: 50, at: NOW, by: 'driver1' }] }));
+test('entries: a driver cannot add or change payments, donations or the discount-email mark', async () => {
+  const db = as(users.driver), p = 'contests/open/entries/driver1';
+  await assertFails(updateDoc(d(db, p), { payments: [{ method: 'cash', amount: 50, at: NOW, by: 'driver1' }] }));
+  await assertFails(updateDoc(d(db, p), { donations: [{ amount: 5 }] }));
+  await assertFails(updateDoc(d(db, p), { perkMailed: NOW }));
+  await assertFails(setDoc(d(as(users.driver2), 'contests/open/entries/driver2'), entry(users.driver2, { payments: [{ method: 'cash', amount: 10 }] })));
 });
 
-test('entries (youth/COPPA): FINDING kid names are not limited to a short first name', { todo: 'FINDING: kidNames items are not checked as short strings, so a full name, birthday or anything else fits' }, async () => {
-  await assertFails(setDoc(d(as(users.driver2), 'contests/open/entries/driver2'),
-    entry(users.driver2, { young: 1, kidNames: ['Samuel Alexander Smith, born 2018-04-02, Lincoln Elementary'] })));
+test('entries: after paying, a driver can still edit their registration (the app re-sends the payment records unchanged)', async () => {
+  const payments = [{ method: 'venmo', amount: 10, at: NOW, by: 'mod@example.com' }], donations = [{ amount: 5, method: 'cash', at: NOW, by: 'mod@example.com' }];
+  await assertSucceeds(updateDoc(d(as(users.mod), 'contests/open/entries/driver1'), { payments, donations, perkMailed: NOW }));
+  // The registration form saves the whole entry (no merge), carrying the organizer's fields along.
+  await assertSucceeds(setDoc(d(as(users.driver), 'contests/open/entries/driver1'), parentEntry(users.driver, { name: 'Pat Driver Jr', payments, donations, perkMailed: NOW })));
+  // An older app that drops them is refused rather than silently erasing the payment.
+  await assertFails(setDoc(d(as(users.driver), 'contests/open/entries/driver1'), parentEntry(users.driver)));
+  // Withdrawing (the app copies the whole entry) still works.
+  let snap; await env.withSecurityRulesDisabled(async ctx => { snap = (await getDoc(doc(ctx.firestore(), 'contests/open/entries/driver1'))).data(); });
+  await assertSucceeds(setDoc(d(as(users.driver), 'contests/open/entries/driver1'), { ...snap, counts: {}, wait: {}, withdrawn: true, ts: NOW }));
+});
+
+test('entries (youth/COPPA): kid names are short first names or nicknames only', async () => {
+  const db = as(users.driver2), p = 'contests/open/entries/driver2';
+  await assertFails(setDoc(d(db, p), entry(users.driver2, { young: 1, kidNames: ['Samuel Alexander Smith, born 2018-04-02, Lincoln Elementary'] })));
+  await assertFails(setDoc(d(db, p), entry(users.driver2, { young: 6, kidNames: ['A', 'B', 'C', 'D', 'E', 'x'.repeat(21)] })));
+  await assertFails(setDoc(d(db, p), entry(users.driver2, { young: 1, kidNames: [{ first: 'Sam', dob: '2018' }] })));
+  await assertSucceeds(setDoc(d(db, p), entry(users.driver2, { young: 6, kidNames: ['Sam', 'Jo', '', 'Turbo', 'Lil Rock', 'x'.repeat(20)] })));
+  await assertSucceeds(setDoc(d(db, p), entry(users.driver2, { young: 0, kidNames: [] })));
 });
 
 // ---------------------------------------------------------------- payments
@@ -249,22 +272,61 @@ test('runs: paid and tech ticks are set by staff; drivers and the public cannot'
   await assertSucceeds(updateDoc(d(as(users.mod), 'contests/open/runs/r1'), { paid: true, tech: true, present: true }));
   await assertFails(updateDoc(d(as(users.driver), 'contests/open/runs/r1'), { paid: true }));
   await assertFails(updateDoc(d(anon(), 'contests/open/runs/r1'), { paid: true }));
-  await assertFails(setDoc(d(as(users.judge), 'contests/open/runs/r2'), { uid: 'driver1' }));
+  await assertFails(setDoc(d(as(users.judge), 'contests/open/runs/r9'), { uid: 'driver1' }));
   await assertFails(deleteDoc(d(as(users.judge), 'contests/open/runs/r1')));
   await assertSucceeds(getDoc(d(anon(), 'contests/open/runs/r1')));
 });
 
-test('runs: FINDING a judge can mark any run paid or teched', { todo: 'FINDING: judges may update every field of a run, including paid, tech, present and uid' }, async () => {
-  await assertFails(updateDoc(d(as(users.judge), 'contests/open/runs/r1'), { paid: true }));
+test('runs: judges move runs along but cannot change check-in ticks or who the run is', async () => {
+  const j = as(users.judge), p = 'contests/open/runs/r3';
+  for (const bad of [{ paid: true }, { tech: true }, { present: true }, { uid: 'driver2' }, { classId: 'c24' }, { display: 'Someone else' }, { kid: 0 }, { young: true }])
+    await assertFails(updateDoc(d(j, p), bad));
+  // What the judge screens write: call, start (countdown), stop, finish, send to the back, cancel a countdown.
+  await assertSucceeds(updateDoc(d(j, p), { state: 'called', calledAt: NOW }));
+  await assertSucceeds(updateDoc(d(j, p), { state: 'running', startedAt: NOW + 3000, stoppedMs: null, startedBy: 'judge1' }));
+  await assertSucceeds(updateDoc(d(j, p), { stoppedMs: 61234 }));
+  await assertSucceeds(updateDoc(d(j, p), { state: 'done', finishedAt: NOW }));
+  await assertSucceeds(updateDoc(d(j, p), { state: 'waiting', seq: NOW, skips: 1 }));
+  await assertSucceeds(updateDoc(d(j, p), { state: 'called', startedAt: null }));
+  // Writing the same values back (an undo restoring a snapshot) is fine.
+  await assertSucceeds(setDoc(d(j, p), { paid: false, tech: false, state: 'waiting' }, { merge: true }));
 });
 
 // ---------------------------------------------------------------- judges
 test('judges: joining needs the event PIN', async () => {
-  const p = 'contests/open/judges/stranger1';
-  await assertFails(setDoc(d(as(users.stranger), p), { pin: '0000', name: 'Guess' }));
-  await assertSucceeds(setDoc(d(as(users.stranger), p), { pin: PIN, name: 'Helper' }));
-  await assertFails(setDoc(d(as(users.stranger), 'contests/open/judges/driver2'), { pin: PIN }));
+  const db = as(users.stranger), p = 'contests/open/judges/stranger1', tp = 'contests/open/pinTries/stranger1';
+  // The app saves the try first, then creates the judge doc.
+  await assertSucceeds(setDoc(d(db, tp), { n: 1, guess: '0000', at: serverTimestamp() }));
+  await assertFails(setDoc(d(db, p), { pin: '0000', name: 'Guess' }));
+  await assertFails(setDoc(d(db, p), { pin: PIN, name: 'Guess' }));   // right PIN, but it wasn't the saved try
+  await assertSucceeds(updateDoc(d(db, tp), { n: 2, guess: PIN, at: serverTimestamp() }));
+  await assertSucceeds(setDoc(d(db, p), { pin: PIN, name: 'Helper', email: users.stranger.email, ts: NOW }));
+  await assertFails(setDoc(d(db, 'contests/open/judges/driver2'), { pin: PIN }));
   await assertFails(setDoc(d(anon(), 'contests/open/judges/x'), { pin: PIN }));
+});
+
+test("judges: the PIN can't be guessed endlessly (5 tries, then a 15-minute wait)", async () => {
+  const db = as(users.stranger), tp = 'contests/open/pinTries/stranger1', p = 'contests/open/judges/stranger1';
+  for (let n = 1; n <= 5; n++) await assertSucceeds(setDoc(d(db, tp), { n, guess: String(1000 + n), at: serverTimestamp() }));
+  await assertFails(setDoc(d(db, tp), { n: 6, guess: PIN, at: serverTimestamp() }));
+  await assertFails(setDoc(d(db, tp), { n: 1, guess: PIN, at: serverTimestamp() }));   // can't start over early
+  await assertFails(setDoc(d(db, p), { pin: PIN }));
+  await assertFails(deleteDoc(d(db, tp)));
+  // Tries must count up by one, stamped with the server's time, from the person themselves.
+  await assertFails(setDoc(d(as(users.driver2), 'contests/open/pinTries/driver2'), { n: 3, guess: '1', at: serverTimestamp() }));
+  await assertFails(setDoc(d(as(users.driver2), 'contests/open/pinTries/driver2'), { n: 1, guess: '1', at: Timestamp.fromMillis(NOW) }));
+  await assertFails(setDoc(d(as(users.driver2), 'contests/open/pinTries/stranger1'), { n: 1, guess: '1', at: serverTimestamp() }));
+  await assertFails(getDoc(d(as(users.driver2), tp)));
+  // Both writes in one batch don't get around it: the judge doc checks the try saved before.
+  const db2 = as(users.driver2), b = writeBatch(db2);
+  b.set(d(db2, 'contests/open/pinTries/driver2'), { n: 1, guess: PIN, at: serverTimestamp() });
+  b.set(d(db2, 'contests/open/judges/driver2'), { pin: PIN });
+  await assertFails(b.commit());
+  // After 15 minutes the count starts over; an organizer can also clear it.
+  await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), tp), { at: Timestamp.fromMillis(Date.now() - 16 * 60e3) }));
+  await assertSucceeds(setDoc(d(db, tp), { n: 1, guess: PIN, at: serverTimestamp() }));
+  await assertSucceeds(setDoc(d(db, p), { pin: PIN, name: 'Helper' }));
+  await assertSucceeds(deleteDoc(d(as(users.mod), tp)));
 });
 
 test('judges: the PIN itself is staff-only', async () => {
@@ -287,23 +349,33 @@ test('judges: a judge can only toggle their own off-duty flag', async () => {
 
 test('judges: a judge of one event has no judge rights at another', async () => {
   await env.withSecurityRulesDisabled(ctx => deleteDoc(doc(ctx.firestore(), 'contests/closed/judges/judge1')));
-  await assertFails(setDoc(d(as(users.judge), 'contests/closed/scores/s9'), { status: 'live' }));
+  await assertFails(setDoc(d(as(users.judge), 'contests/closed/scores/r3'), { runId: 'r3', status: 'live' }));
   await assertFails(getDoc(d(as(users.judge), 'contests/closed/sigs/r1')));
 });
 
 test('scores: judges create and change live scores; only staff change final ones', async () => {
   const j = as(users.judge);
-  await assertSucceeds(setDoc(d(j, 'contests/open/scores/s9'), { runId: 'r1', status: 'live' }));
-  await assertSucceeds(updateDoc(d(j, 'contests/open/scores/live1'), { total: 5 }));
-  await assertFails(updateDoc(d(j, 'contests/open/scores/final1'), { total: -50 }));
-  await assertFails(deleteDoc(d(j, 'contests/open/scores/final1')));
-  await assertSucceeds(updateDoc(d(as(users.mod), 'contests/open/scores/final1'), { total: 4 }));
-  await assertFails(setDoc(d(as(users.driver), 'contests/open/scores/s9'), { status: 'live' }));
-  await assertSucceeds(getDoc(d(anon(), 'contests/open/scores/final1')));
+  await assertSucceeds(updateDoc(d(j, 'contests/open/scores/r1'), { total: 5 }));
+  await assertSucceeds(setDoc(d(j, 'contests/open/scores/r1'), { runId: 'r1', status: 'final', total: 5, judgeUid: 'judge1' }, { merge: true }));
+  await assertFails(updateDoc(d(j, 'contests/open/scores/r2'), { total: -50 }));
+  await assertFails(deleteDoc(d(j, 'contests/open/scores/r2')));
+  await assertSucceeds(updateDoc(d(as(users.mod), 'contests/open/scores/r2'), { total: 4, edited: true, history: [] }));
+  await assertFails(setDoc(d(as(users.driver), 'contests/open/scores/r3'), { runId: 'r3', status: 'live' }));
+  await assertSucceeds(getDoc(d(anon(), 'contests/open/scores/r2')));
 });
 
-test('scores: FINDING a judge can create a score that is already final', { todo: 'FINDING: score create by a judge does not require status == "live", so a judge can write a final score staff must then fix' }, async () => {
-  await assertFails(setDoc(d(as(users.judge), 'contests/open/scores/s10'), { runId: 'r1', status: 'final', total: -99 }));
+test('scores: a judge only scores a run that has been called or started, under its own id, without organizer edit fields', async () => {
+  const j = as(users.judge);
+  await env.withSecurityRulesDisabled(ctx => deleteDoc(doc(ctx.firestore(), 'contests/open/scores/r1')));
+  await assertFails(setDoc(d(j, 'contests/open/scores/r3'), { runId: 'r3', status: 'final', total: -99 }));   // still waiting in line
+  await assertFails(setDoc(d(j, 'contests/open/scores/r9'), { runId: 'r9', status: 'final', total: -99 }));   // no such run
+  await assertFails(setDoc(d(j, 'contests/open/scores/r1'), { runId: 'r3', status: 'live' }));
+  await assertFails(setDoc(d(j, 'contests/open/scores/r1'), { runId: 'r1', status: 'approved' }));
+  await assertFails(setDoc(d(j, 'contests/open/scores/r1'), { runId: 'r1', status: 'live', edited: true, history: [] }));
+  await assertSucceeds(setDoc(d(j, 'contests/open/scores/r1'), { runId: 'r1', status: 'live', total: 0 }));
+  // Single-judge submit straight to final (no live save got through) still works, as does the second judge finalizing.
+  await env.withSecurityRulesDisabled(ctx => deleteDoc(doc(ctx.firestore(), 'contests/open/scores/r1')));
+  await assertSucceeds(setDoc(d(as(users.judge2), 'contests/open/scores/r1'), { runId: 'r1', status: 'final', twoJudge: true, judgeUid: 'judge1', total: 2 }));
 });
 
 test('cards: a judge writes only their own scorecard', async () => {
@@ -315,8 +387,16 @@ test('cards: a judge writes only their own scorecard', async () => {
   await assertFails(getDoc(d(as(users.driver), 'contests/open/cards/r1_judge1')));
 });
 
-test('cards: FINDING a judge can delete the other judge\'s card', { todo: 'FINDING: any judge may delete any card; limit to their own (id ends with _uid) or staff' }, async () => {
-  await assertFails(deleteDoc(d(as(users.judge2), 'contests/open/cards/r1_judge1')));
+test("cards: once a run's score is final, judges can't delete its cards; voiding a live run still clears both", async () => {
+  const j = as(users.judge2);
+  await assertFails(deleteDoc(d(j, 'contests/open/cards/r2_judge1')));
+  await assertFails(deleteDoc(d(j, 'contests/open/cards/r2_judge2')));
+  await assertSucceeds(deleteDoc(d(as(users.mod), 'contests/open/cards/r2_judge1')));
+  // Void (the app's order): delete the live score, then both cards, then send the run back to the line.
+  await assertSucceeds(deleteDoc(d(j, 'contests/open/scores/r1')));
+  await assertSucceeds(deleteDoc(d(j, 'contests/open/cards/r1_judge1')));
+  await assertSucceeds(deleteDoc(d(j, 'contests/open/cards/r1_judge2')));
+  await assertSucceeds(updateDoc(d(j, 'contests/open/runs/r1'), { state: 'called', startedAt: null }));
 });
 
 test('audit: judges and staff add history as themselves; nobody edits or deletes it', async () => {

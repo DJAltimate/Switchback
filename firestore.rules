@@ -28,6 +28,14 @@ service cloud.firestore {
         : (c.regMode != 'closed' && (c.get('regUntil', 0) == 0 || t < c.get('regUntil', 0))
            && (c.regMode == 'open' || (c.get('published', false) == true && t >= c.get('regFrom', 0))));
     }
+    // Youth drivers (COPPA): a first name or nickname only, as the app's form allows (20 characters).
+    function kidNameOk(l, i) { return l.size() <= i || (l[i] is string && l[i].size() <= 20); }
+    // Fields only organizers set on an entry (payments, donations, the discount-code email). A driver's own write keeps them as they are.
+    function keepsStaffFields(d) {
+      return d.get('payments', null) == (resource == null ? null : resource.data.get('payments', null))
+        && d.get('donations', null) == (resource == null ? null : resource.data.get('donations', null))
+        && d.get('perkMailed', null) == (resource == null ? null : resource.data.get('perkMailed', null));
+    }
     function validEntry(d) {
       return d.name is string && d.name.size() > 1 && d.name.size() <= 80
         && d.email == request.auth.token.email
@@ -35,7 +43,8 @@ service cloud.firestore {
         && d.adult is bool && d.ack == true
         && d.judge in ['confident', 'learn', 'no']
         && (!('answers' in d) || (d.answers is map && d.answers.size() <= 40))
-        && (!('kidNames' in d) || (d.kidNames is list && d.kidNames.size() <= 6))
+        && (!('kidNames' in d) || (d.kidNames is list && d.kidNames.size() <= 6 && kidNameOk(d.kidNames, 0) && kidNameOk(d.kidNames, 1)
+            && kidNameOk(d.kidNames, 2) && kidNameOk(d.kidNames, 3) && kidNameOk(d.kidNames, 4) && kidNameOk(d.kidNames, 5)))
         && (!('kidCounts' in d) || d.kidCounts is map) && (!('self' in d) || d.self is map);
     }
 
@@ -182,12 +191,12 @@ service cloud.firestore {
         allow read: if isStaff(cid) || (signedIn() && request.auth.uid == uid);
         allow create: if isStaff(cid)
           || (signedIn() && request.auth.uid == uid && request.auth.token.email_verified == true
-              && regOpen(cid) && validEntry(request.resource.data)
+              && regOpen(cid) && validEntry(request.resource.data) && keepsStaffFields(request.resource.data)
               && request.resource.data.present == false && request.resource.data.free == 0);
         // Drivers: change anything while registration is open; after it closes, only details (classes, drivers and fee
         // group stay as they are); and withdraw any time before check-in.
         allow update: if isStaff(cid)
-          || (signedIn() && request.auth.uid == uid && validEntry(request.resource.data)
+          || (signedIn() && request.auth.uid == uid && validEntry(request.resource.data) && keepsStaffFields(request.resource.data)
               && request.resource.data.present == resource.data.present
               && request.resource.data.free == resource.data.free
               && (regOpen(cid)
@@ -201,21 +210,45 @@ service cloud.firestore {
               && request.resource.data.counts.size() == 0 && request.resource.data.withdrawn == true);
         allow delete: if isStaff(cid);
       }
+      // A judge's score: for a run that exists and has been started, live or final, without the organizer's edit fields.
+      function judgeScore(d, sid) {
+        return d.get('runId', '') == sid && d.get('status', '') in ['live', 'final']
+          && exists(/databases/$(database)/documents/contests/$(cid)/runs/$(sid))
+          && get(/databases/$(database)/documents/contests/$(cid)/runs/$(sid)).data.get('state', 'waiting') in ['called', 'running', 'done']
+          && !d.keys().hasAny(['edited', 'editedBy', 'editedAt', 'history']);
+      }
       match /runs/{rid} {
         allow read: if true;
         allow create, delete: if isStaff(cid);
-        allow update: if isStaff(cid) || isJudge(cid);
+        // Judges move a run along (called, running, done, times, order) but can't touch who it is or check-in ticks.
+        allow update: if isStaff(cid) || (isJudge(cid)
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid', 'classId', 'k', 'kid', 'young', 'display', 'present', 'paid', 'tech', 'free']));
       }
       match /scores/{sid} {
         allow read: if true;
-        allow create: if isStaff(cid) || isJudge(cid);
-        allow update, delete: if isStaff(cid) || (isJudge(cid) && resource.data.status == 'live');
+        allow create: if isStaff(cid) || (isJudge(cid) && judgeScore(request.resource.data, sid));
+        allow update: if isStaff(cid) || (isJudge(cid) && resource.data.status == 'live' && judgeScore(request.resource.data, sid));
+        allow delete: if isStaff(cid) || (isJudge(cid) && resource.data.status == 'live');
       }
-      // A judge doc can only be created by someone who typed the right PIN (rules compare it to the private doc).
+      // Judge PIN tries. Each guess is first saved here (at most 5, then a 15-minute wait), so a wrong PIN can't be retried endlessly.
+      match /pinTries/{uid} {
+        allow read: if isStaff(cid) || (signedIn() && request.auth.uid == uid);
+        allow delete: if isStaff(cid);
+        allow create: if signedIn() && request.auth.uid == uid && validTry(request.resource.data) && request.resource.data.n == 1;
+        allow update: if signedIn() && request.auth.uid == uid && validTry(request.resource.data)
+          && ((resource.data.n < 5 && request.resource.data.n == resource.data.n + 1)
+              || (request.time > resource.data.at + duration.value(15, 'm') && request.resource.data.n == 1));
+      }
+      function validTry(d) {
+        return d.keys().hasOnly(['n', 'guess', 'at']) && d.n is int && d.at == request.time && d.guess is string && d.guess.size() <= 20;
+      }
+      // A judge doc can only be created by someone whose last saved PIN try (above) matches the event's PIN.
       match /judges/{uid} {
         allow read: if isStaff(cid) || (signedIn() && request.auth.uid == uid);
         allow create: if signedIn() && request.auth.uid == uid
-          && request.resource.data.pin == get(/databases/$(database)/documents/contests/$(cid)/private/judging).data.pin;
+          && request.resource.data.keys().hasOnly(['pin', 'name', 'email', 'ts', 'off'])
+          && request.resource.data.pin == get(/databases/$(database)/documents/contests/$(cid)/private/judging).data.pin
+          && get(/databases/$(database)/documents/contests/$(cid)/pinTries/$(uid)).data.guess == request.resource.data.pin;
         allow update, delete: if isStaff(cid);
         // A judge can mark themselves off or back on duty (the schedule then skips or uses them).
         allow update: if signedIn() && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['off']) && request.resource.data.off is bool;
@@ -322,7 +355,10 @@ service cloud.firestore {
         allow read: if isStaff(cid) || isJudge(cid);
         allow create, update: if isStaff(cid)
           || (isJudge(cid) && request.resource.data.uid == request.auth.uid && id == request.resource.data.runId + '_' + request.auth.uid);
-        allow delete: if isStaff(cid) || isJudge(cid);
+        // A judge may clear cards only while the run's score isn't final (voiding a run); finished runs keep both cards.
+        allow delete: if isStaff(cid) || (isJudge(cid)
+          && (!exists(/databases/$(database)/documents/contests/$(cid)/scores/$(resource.data.get('runId', '_')))
+              || get(/databases/$(database)/documents/contests/$(cid)/scores/$(resource.data.get('runId', '_'))).data.get('status', '') != 'final'));
       }
       // Pre-event device check results, one per person and device; organizers see them in Run control.
       match /checks/{id} {
