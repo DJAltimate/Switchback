@@ -219,7 +219,7 @@ function contestPage(cid, tab) {
   unsubs.push(db.watch(`contests/${cid}/live/classes`, u => { ST.classUse = u?.use || null; if (ST.tab === 'register') document.querySelectorAll('.spots[data-k]').forEach(el => { const k = (ST.c.classes || []).find(x => x.id === el.dataset.k); if (k) el.innerHTML = spotsPill(k); }); }));
   unsubs.push(db.watch(`contests/${cid}/live/schedule`, s => { const prev = ST.sched; ST.sched = s; schedArrived(prev, s); }));
   unsubs.push(db.watch(`contests/${cid}/scores`, r => { ST.scores = r; ST.loaded.scores = true; resultSounds(ST.tab); draw(ST.tab); }));
-  if (user) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { ST.judgeDoc = j; if (j) judgeWatch(cid); swapBanner(); draw(ST.tab); }));
+  if (user) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { if (ST.judgeDoc && !j && !STAFF()) { J = {}; toast('An organizer removed you from judging. Enter the judge PIN to judge again.', null, 12000); } ST.judgeDoc = j; if (j) judgeWatch(cid); swapBanner(); draw(ST.tab); }));
   if (user) unsubs.push(db.watch(`contests/${cid}/entries/${user.uid}`, e => { ST.mine = e; draw(ST.tab); }));
 }
 let drawLock = false;
@@ -262,7 +262,7 @@ function draw(tab) {
 // actions to jobs (the database rules refuse the rest anyway). Organizers and admins see everything.
 const ACT_JOBS = {here: 'present', fp: 'free', fm: 'free', walkin: 'walkin', dp: 'walkin', dm: 'walkin', truck: 'walkin', kidname: 'walkin', wlin: 'walkin', rate: 'pay',
   delentry: '', delcontest: '', resmail: '', genpin: '',
-  sjudge: 'judges', addj: 'judges', clearseat: 'judges', relieve: 'judges', swap: 'judges', joff: 'judges', jon: 'judges',
+  sjudge: 'judges', addj: 'judges', clearseat: 'judges', relieve: 'judges', swap: 'judges', joff: 'judges', jon: 'judges', jrm: '',
   up: 'order', down: 'order', smove: 'order', st: ['calls', 'order'], rcstart: 'calls',
   editscore: 'editscore', savescore: 'editscore', cancelscore: 'editscore', delscore: 'editscore', dresolve: 'disputes', dlog: 'disputes'};
 function actOk(el) {
@@ -699,6 +699,7 @@ function runControl() {
     <div class="sub" style="margin-top:10px">Judges on duty</div>
     <div class="row">${(dutyMap()[co.id] || []).map(u => `<span class="pill">${esc(nm(u))} <button class="rm" data-a="relieve" data-c="${co.id}" data-u="${u}">✕</button></span>`).join('') || '<span class="muted">None</span>'}
     <select data-a="addj" data-c="${co.id}"><option value="">+ add judge</option>${vols.filter(v => !(dutyMap()[co.id] || []).includes(v.uid)).map(v => `<option value="${v.uid}">${esc(v.name)} (${v.tag})</option>`).join('')}</select></div></div>`; }).join('')
+    + (removeJudgesHTML() ? `<div class="card">${removeJudgesHTML()}</div>` : '')
     + '<p class="sub">Judges score on the Judge tab. "End run (no score)" skips scoring; you can add a score later under Scores.</p>');
 }
 // Tech can change which truck an entry runs (a parent swapping trucks between kids on the day).
@@ -995,7 +996,34 @@ function dutyPalette() {
   const duty = onDutyJudges(), off = (ST.unlocked || []).filter(j => j.off), loads = PLAN?.loads || {};
   return `<div class="card"><b>Judges on duty</b> <span class="sub">· runs scored or scheduled. Drag a judge onto a run, or pick from its list.</span>
    <div class="row jpal">${duty.map(u => `<span class="jchip" draggable="true" data-u="${u}">${esc(shortName(personName(u)))} <b>${loads[u] || 0}</b><button class="rm" data-a="joff" data-u="${u}" title="Off duty">✕</button></span>`).join('') || '<span class="muted">No judges yet. Judges unlock the Judge tab with the PIN.</span>'}</div>
-   ${off.length ? `<div class="row"><span class="sub">Off duty:</span>${off.map(j => `<button class="chip" data-a="jon" data-u="${j.id}">+ ${esc(shortName(j.name || j.email || 'Judge'))}</button>`).join('')}</div>` : ''}</div>`;
+   ${off.length ? `<div class="row"><span class="sub">Off duty:</span>${off.map(j => `<button class="chip" data-a="jon" data-u="${j.id}">+ ${esc(shortName(j.name || j.email || 'Judge'))}</button>`).join('')}</div>` : ''}${removeJudgesHTML()}</div>`;
+}
+// Organizers and admins can take a judge off the event's PIN list: off duty, out of any seat, and they must enter the PIN again.
+function removeJudgesHTML() {
+  const list = STAFF() ? (ST.unlocked || []) : []; if (!list.length) return '';
+  const st = j => { const co = seatCourse(j.id), k = co && (seatDoc(co).lead?.uid === j.id ? 'lead' : 'second'); return co ? `${k} seat, ${(ST.c.courses || []).find(x => x.id === co)?.name || 'a course'}${courseBusy(co) ? ', mid-run' : ''}` : j.off ? 'off duty' : 'standby'; };
+  return `<details class="jrmlist"><summary class="sub">Remove a judge (${list.length} signed in with the PIN)</summary>
+    ${[...list].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))).map(j => `<div class="deck row"><div class="grow"><b>${esc(j.name || (j.email || 'Judge').split('@')[0])}</b> <span class="sub">${esc(st(j))}</span></div><button class="btn sm warn" data-a="jrm" data-u="${j.id}">Remove</button></div>`).join('')}
+    <p class="sub">Removing takes them off judging and out of any seat. They have to enter the judge PIN again to come back.</p></details>`;
+}
+async function removeJudge(uid) {
+  const j = (ST.unlocked || []).find(x => x.id === uid), name = j?.name || personName(uid) || 'this judge';
+  const co = seatCourse(uid), busy = co && courseBusy(co), cname = (ST.c.courses || []).find(x => x.id === co)?.name || 'their course';
+  const msg = busy
+    ? `${name} is judging a run on ${cname} right now. Removing them drops them out of the seat mid-run: seat another judge to finish it, or use "Back to line" to rerun it.\n\nThey will need to enter the judge PIN again to judge.`
+    : `${name} will be taken off judging${co ? ' and out of their seat on ' + cname : ''}. They will need to enter the judge PIN again to judge.`;
+  if (!await ask({title: busy ? 'Judge is mid-run' : 'Remove judge?', message: msg, ok: busy ? 'Remove anyway' : 'Remove', danger: true, input: false})) return;
+  try {
+    await db.del(`contests/${ST.cid}/judges/${uid}`);
+    for (const s of (ST.seats || [])) for (const k of ['lead', 'second']) if (s[k]?.uid === uid) await db.set(`contests/${ST.cid}/seats/${s.id}`, {[k]: null});
+    if (Object.values(ST.live?.judges || {}).flat().includes(uid)) await judgeEdit(0, m => Object.keys(m).forEach(c => { m[c] = (m[c] || []).filter(x => x !== uid); }));
+    for (const r of ST.runs.filter(r => r.state !== 'done' && r.judgesPinned && (r.judges || []).includes(uid))) {
+      const arr = (r.judges || []).map(x => x === uid ? null : x); await db.set(`contests/${ST.cid}/runs/${r.id}`, {judges: arr, judgesPinned: arr.some(Boolean)});
+    }
+    db.del(`contests/${ST.cid}/pinTries/${uid}`).catch(() => {});   // a fresh set of PIN tries when they come back
+    logAct('judges', `Removed judge ${name}`);
+    toast(`${name} removed from judging. They need the PIN to come back.`);
+  } catch (e) { toast('Could not remove the judge: ' + (e.message || e)); }
 }
 function scheduleTab() {
   const rows = schedRows(), mine = user ? rows.filter(r => r.uid === user.uid) : [];
@@ -2564,6 +2592,7 @@ document.addEventListener('click', async e => {
   else if (a === 'schedc') { ST.schedCourse = t.dataset.v; draw(ST.tab); }
   else if (a === 'schedmine') { ST.schedMine = !ST.schedMine; draw(ST.tab); }
   else if (a === 'smove') nudgeRun(t.dataset.r, Number(t.dataset.d));
+  else if (a === 'jrm') { if (STAFF()) await removeJudge(t.dataset.u); }
   else if (a === 'joff' || a === 'jon') await db.set(`contests/${ST.cid}/judges/${t.dataset.u}`, {off: a === 'joff'});
   else if (a === 'duty') { await db.set(`contests/${ST.cid}/judges/${user.uid}`, {off: t.dataset.v === 'off'}); toast(t.dataset.v === 'off' ? 'You\u2019re off duty. The schedule won\u2019t give you runs until you\u2019re back.' : 'You\u2019re back on duty.'); }
   else if (a === 'swtake') { if (t.dataset.cid !== ST.cid) { location.hash = `#/c/${t.dataset.cid}/judge`; return; } if (t.dataset.open && seatDoc(t.dataset.c)[t.dataset.k]?.uid) { swapBanner(); return toast('Someone just took that seat.'); } await takeSeat(t.dataset.c, t.dataset.k, !t.dataset.open); jPick = t.dataset.c; ST.drawn = null; swapBanner(); if (ST.tab === 'judge') judge(); else location.hash = `#/c/${ST.cid}/judge`; }
