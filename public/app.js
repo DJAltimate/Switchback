@@ -3,7 +3,7 @@ import {initBugs, bugsPage, watchBugCount, blog, feedSeen} from './bugs.js';
 import {initOrgs, watchComps, watchTeam, onComps, compById, myComps, myModComps, isStaffOf, onTeamOf, canDo, roleOf, isOrgOf, applyPage, adminPage, compPage, orgClick, comps} from './orgs.js';
 import {usageLevel, eventUsage, limitsOf} from './lib/plans.js';
 import {deriveQueue, applyFree} from './lib/queue.js';
-import {calcTotal, rankClass, fmtTime} from './lib/scoring.js';
+import {calcTotal, rankClass, fmtTime, tvClock} from './lib/scoring.js';
 import {RULESETS} from './lib/rulesets.js';
 import {formOf, fieldsHTML, readAnswer, missingAnswers, cleanAnswers, answersText, builderHTML, BUILT_IN_FORMS, newFieldId} from './forms.js';
 import {cardSig, compareCards, canFinalize} from './lib/twojudge.js';
@@ -1366,7 +1366,7 @@ function tv() {
   const left = (c.courses || []).map(co => { const o = q.courses[co.id] || {onDeck: []}, r = o.running, sc = r && ST.scores.find(x => x.id === r.id);
     return `<div class="tvc"><div class="tvc-h">${esc(co.name)}</div>
     <div class="lbl">Running now</div>${r ? `<div class="tvbig">${esc(dn(r))}</div><div class="tvcls">${esc(cls(r.classId))}</div>
-      <div class="tvlive"><span class="tvtimer" data-st="${r.startedAt || 0}" data-lim="${(c.timeLimitSec || 180) * 1000}">--:--</span><span class="tvscore">${sc ? sc.total : 0} pts${sc?.pointOut ? ' · OUT' : ''}</span></div>` : '<div class="tvbig dim">—</div>'}
+      <div class="tvlive"><span class="tvtimer" data-st="${r.startedAt || 0}" data-stop="${r.stoppedMs ?? ''}" data-lim="${(c.timeLimitSec || 180) * 1000}">--:--</span><span class="tvscore">${sc ? sc.total : 0} pts${sc?.pointOut ? ' · OUT' : ''}</span></div>` : '<div class="tvbig dim">—</div>'}
     ${o.called ? `<div class="lbl">At the line</div><div class="tvmid">${esc(dn(o.called))} <span class="tvcls">${esc(cls(o.called.classId))}</span></div>` : ''}
     <div class="lbl">On deck</div>${o.onDeck.map(x => `<div class="tvdeck"><b>${esc(dn(x))}</b> <span class="tvcls">${esc(cls(x.classId))}</span></div>`).join('') || '<div class="tvdeck dim">—</div>'}</div>`; }).join('');
   const board = shown.map(k => { const rows = rankClass(ST.scores.filter(s => s.classId === k.id));
@@ -1382,7 +1382,8 @@ function tv() {
   <div class="tvmain">${main}</div></div>`;
   else { const t = root.querySelector('.tvhead .t'); if (t.dataset.h !== title) { t.innerHTML = title; t.dataset.h = title; } put('.prog', prog); put('.tvsnd', snd); put('.tvmain', main); }
   clearInterval(tmr);
-  const tick = () => document.querySelectorAll('.tvtimer').forEach(el => { const st = Number(el.dataset.st); if (!st) return; const rem = Number(el.dataset.lim) - (now() - st), sec = Math.max(0, Math.ceil(rem / 1000)); el.textContent = rem <= 0 ? 'TIME' : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; el.style.color = rem < 15000 ? 'var(--acc)' : ''; });
+  // The lead judge's stop writes run.stoppedMs; the TV freezes there (it kept counting down before).
+  const tick = () => document.querySelectorAll('.tvtimer').forEach(el => { const st = Number(el.dataset.st); if (!st) return; const k = tvClock(st, el.dataset.stop === '' ? null : el.dataset.stop, Number(el.dataset.lim), now()); el.textContent = k.text; el.style.color = k.stopped ? 'var(--moss)' : (k.warn ? 'var(--acc)' : ''); });
   tick(); tmr = setInterval(tick, 250);
 }
 // ---------- media ----------
