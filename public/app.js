@@ -16,7 +16,7 @@ import {qrSVG} from './lib/qr.js';
 import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile, shrinkPhoto, carNum} from './profile.js';
 import {SLOTS, slotOf, mapsToNotes, parseWav, fromB64} from './lib/sounds.js';
 import {ask} from './lib/ask.js';
-import {totals, slotWho, kidName, slotLabel, nick, carKey, slotCar} from './lib/youth.js';
+import {totals, slotWho, kidName, slotLabel, nick, carKey, slotCar, regChange} from './lib/youth.js';
 import {calEvents, icsText, googleLinks} from './lib/ics.js';
 import {TZS, DEFAULT_TZ, tzOf, eventDays, eventStart, regState, regFields, regLine, fmtWhen, fmtDays, closeShown} from './lib/regwindow.js';
 import {initSponsors, sponsorsPage, sponsorWork, watchSponsors, onSponsors, sponsorStrip, watchMine, onMine, mySponsorLinks} from './sponsors.js';
@@ -200,7 +200,7 @@ function staffSubs() {
   if (full || CAN('vote')) unsubs.push(db.watch(`contests/${cid}/ballots`, x => { ST.ballots = x; ssRefresh(); }));
   if (full || CAN('disputes')) unsubs.push(db.watch(`contests/${cid}/disputes`, x => { ST.disputes = x.sort((p, q) => q.at - p.at); if (ST.tab === 'scores') draw(ST.tab); }));
   if (full) unsubs.push(db.watch('forms', f => { ST.forms = f.sort((a, b) => a.name.localeCompare(b.name)); }));
-  unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; ST.entries = e; ST.loaded.entries = true; publishClassUse(); draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; if (ST.loaded.entries) regChangeAlert(ST.entries || [], e); ST.entries = e; ST.loaded.entries = true; publishClassUse(); draw(ST.tab); }));
 }
 // Two-judge data (seats and each judge's scorecard) is only readable by judges and admins, so it is watched once the person is one.
 function judgeWatch(cid) {
@@ -566,6 +566,25 @@ const baseRun = (e, s) => ({uid: e.id, classId: s.k.id, courseId: s.k.courseId, 
 // A run joins the end of its course's line the moment it becomes fully checked in (present, teched, paid or free),
 // so someone finishing check-in late doesn't push back people who were ready earlier.
 const ready = (r, free) => !!(r.present && r.tech && (r.paid || free));
+// Entries a checked-in driver added to their registration afterwards: marking them present made a run for every entry
+// they had then, so a newer one has no run yet and won't reach the schedule until someone ticks it on Check-in.
+const lateSlots = e => e.present && !e.withdrawn ? slotsFor(e).filter(s => !s.run.uid) : [];
+// The check-in desk hears about it at once: a chime and a note on every open screen that can check people in.
+const ckDesk = () => TEAM() && ['present', 'tech', 'pay', 'walkin'].some(p => CAN(p));
+function regChangeAlert(before, after) {
+  if (!ST.c || !ckDesk()) return;
+  const old = new Map(before.map(e => [e.id, e]));
+  const notes = after.map(e => ({e, ch: regChange(old.get(e.id), e, ST.c.classes || [])})).filter(x => x.ch);
+  if (!notes.length) return;
+  dingDong(); try { navigator.vibrate?.([300, 120, 300]); } catch (x) {}
+  const el = $('#regchg') || Object.assign(document.createElement('div'), {id: 'regchg', className: 'note regchg'}); el.setAttribute('role', 'alert');
+  if (!el.isConnected) document.body.appendChild(el);
+  const line = ({e, ch}) => `<div><b>${esc(e.name)}</b> changed their registration after check-in.${ch.added.length ? ` Added: ${ch.added.map(x => esc(x.label)).join('; ')}.` : ''}${ch.removed.length ? ` Removed: ${ch.removed.map(x => esc(x.label)).join('; ')}.` : ''}
+    <button class="btn sm" data-a="regchgopen" data-id="${e.id}">Open on Check-in</button></div>`;
+  el.innerHTML = notes.map(line).join('') + (el.dataset.more ? el.dataset.more : '') + '<button class="btn sm" data-a="regchgx">Dismiss</button>';
+  el.dataset.more = notes.map(line).join('') + (el.dataset.more || '');
+  el.hidden = false;
+}
 function joinLine(s, before, after) { return !ready(before, s.free) && ready(after, s.free) && (after.state || 'waiting') === 'waiting' ? {seq: Date.now() + s.i} : {}; }
 async function patchRun(e, s, patch) { const base = s.run.uid ? s.run : baseRun(e, s); await db.set(`contests/${ST.cid}/runs/${s.id}`, {...(s.run.uid ? {} : base), ...patch, ...joinLine(s, base, {...base, ...patch})}); }
 
@@ -579,8 +598,9 @@ function checkin() {
   if (!$('#ckhead')) paint($('#tabbody'), `<div id="ckhead"><div class="row" id="ckstats"></div>
     <div class="row ckbar"><input type="search" id="q" class="grow" placeholder="Search first or last name…" autocomplete="off" enterkeyhint="search" value="${esc(ST.q || '')}"><button class="btn" data-a="walkin">+ Walk-in</button></div>
     <div class="row"><button class="btn sm" data-a="ckscan">\u{1F4F7} Scan a check-in code</button></div>
-    <div class="seg ckf">${[['all', 'All'], ['away', 'Not here yet'], ['owes', 'Owes money'], ['tech', 'Needs tech']].map(([k, l]) => `<button data-a="ckf" data-f="${k}">${l}</button>`).join('')}</div></div><div id="cklist"></div>`);
-  $('#ckstats').innerHTML = `<span class="pill">${here}/${ST.entries.length} here</span><span class="pill" data-job="money">Collected $${coll} of $${owed}</span>` + waitlistHTML();
+    <div class="seg ckf">${[['all', 'All'], ['away', 'Not here yet'], ['owes', 'Owes money'], ['tech', 'Needs tech'], ['changed', 'Changed after check-in']].map(([k, l]) => `<button data-a="ckf" data-f="${k}">${l}</button>`).join('')}</div></div><div id="cklist"></div>`);
+  const late = ST.entries.filter(e => lateSlots(e).length).length;
+  $('#ckstats').innerHTML = (late ? `<button class="pill w" data-a="ckf" data-f="changed">${late} changed after check-in</button>` : '') + `<span class="pill">${here}/${ST.entries.length} here</span><span class="pill" data-job="money">Collected $${coll} of $${owed}</span>` + waitlistHTML();
   document.querySelectorAll('.ckf button').forEach(x => x.classList.toggle('on', x.dataset.f === f));
   ckList();
 }
@@ -604,7 +624,7 @@ function ckList() {
   const c = ST.c, f = ST.ckf || 'all', words = (ST.q || '').toLowerCase().trim().split(/\s+/).filter(Boolean);
   const owes = e => slotsFor(e).some(s => !s.free && !s.run.paid), noTech = e => slotsFor(e).some(s => !s.run.tech);
   const es = ST.entries.filter(e => words.every(w => e.name.toLowerCase().split(/\s+/).some(p => p.startsWith(w)) || e.name.toLowerCase().includes(w)))
-    .filter(e => f === 'all' || (f === 'away' && !e.present) || (f === 'owes' && owes(e)) || (f === 'tech' && e.present && noTech(e)))
+    .filter(e => f === 'all' || (f === 'away' && !e.present) || (f === 'owes' && owes(e)) || (f === 'tech' && e.present && noTech(e)) || (f === 'changed' && lateSlots(e).length))
     .sort((a, b) => a.name.split(' ').pop().localeCompare(b.name.split(' ').pop()));
   if (es.length === 1 && words.length) ST.open = {...(ST.open || {}), [es[0].id]: true};   // one match: open it straight away
   $('#cklist').innerHTML = (words.length || f !== 'all' ? `<div class="sub">${es.length} match${es.length === 1 ? '' : 'es'}</div>` : '') + (es.map(e => { const ss = slotsFor(e), bal = ss.filter(s => !s.free && !s.run.paid).reduce((a, s) => a + s.fee, 0), open = ST.open?.[e.id];
@@ -614,7 +634,7 @@ function ckList() {
      ${payCheckinHTML(e)}
      ${kidNamesHTML(e)}
      <div>${e.freeAsk ? `<span class="pill">${esc(formOf(c).freeAskLabel || 'free entry question')}</span>` : ''}${e.setup ? '<span class="pill">setup help</span>' : ''}${e.judge !== 'no' ? '<span class="pill">judge</span>' : ''}${e.young ? `<span class="pill">${e.young} young driver${e.young > 1 ? 's' : ''}</span>` : ''}</div>
-     ${ss.map(s => `<div class="ent"><div><b>${esc(s.k.name)}</b><div class="sub">${esc(s.label)} ${s.free ? '<span class="fee free">FREE</span>' : `<button class="fee" data-a="rate" data-id="${e.id}" data-s="${s.id}">${s.young ? 'youth · $' + s.k.feeYoung : '18+ · $' + s.k.feeAdult}</button>`}</div>${truckPick(e, s)}</div>
+     ${ss.map(s => `<div class="ent"><div><b>${esc(s.k.name)}</b><div class="sub">${esc(s.label)} ${e.present && !s.run.uid ? '<span class="pill w">added after check-in</span> ' : ''}${s.free ? '<span class="fee free">FREE</span>' : `<button class="fee" data-a="rate" data-id="${e.id}" data-s="${s.id}">${s.young ? 'youth · $' + s.k.feeYoung : '18+ · $' + s.k.feeAdult}</button>`}</div>${truckPick(e, s)}</div>
        <div class="cks">${ck(e.id, s.id, 'paid', 'Paid', s.free || s.run.paid, s.free || methodsOf(ST.c).length > 0)}${ck(e.id, s.id, 'tech', 'Tech', s.run.tech)}</div></div>`).join('')}
      ${(t => t ? `<details class="ans" data-job="contacts"><summary>Form answers</summary>${t}</details>` : '')(answersText(formOf(c), e.answers || (e.heard ? {heard: e.heard, prev: e.prev ? 'Yes' : 'No'} : {}), esc))}<details class="drv" data-id="${e.id}" ${ST.drvOpen?.[e.id] ? 'open' : ''}><summary>Add/Remove Classes</summary>${(c.classes || []).map(k => `<div class="row" style="justify-content:space-between;padding:4px 0"><span>${esc(k.name)}</span><span class="step"><button data-a="dm" data-id="${e.id}" data-k="${k.id}">−</button><b>${e.counts?.[k.id] || 0}</b><button data-a="dp" data-id="${e.id}" data-k="${k.id}">+</button></span></div>`).join('')}<div class="sub">Added drivers default to the $5 rate.</div></details>
      <button class="rm" data-a="delentry" data-id="${e.id}">Delete this registration</button>` : ''}</div>`; }).join('') || `<p class="muted">${ST.entries.length ? 'Nobody matches.' : 'No registrations yet.'}</p>`);
@@ -926,7 +946,8 @@ function notReady() {
   const free = freeRunIds(), cls = id => (ST.c.classes.find(k => k.id === id) || {}).name || '';
   // A class pointing at a course that no longer exists (or none) would drop its runs from the schedule without a word.
   const onCourse = r => (ST.c.courses || []).some(co => co.id === r.courseId);
-  const list = runsNow().filter(r => r.state === 'waiting').map(r => ({r, miss: [...checkStatus(r, free), ...(onCourse(r) ? [] : ['no course: pick one for this class in Setup'])]})).filter(x => x.miss.length);
+  const list = runsNow().filter(r => r.state === 'waiting').map(r => ({r, miss: [...checkStatus(r, free), ...(onCourse(r) ? [] : ['no course: pick one for this class in Setup'])]})).filter(x => x.miss.length)
+    .concat((ST.entries || []).flatMap(e => lateSlots(e).map(s => ({r: {display: s.label, classId: s.k.id}, miss: ['added after check-in: tick it on Check-in']}))));
   if (!list.length) return '';
   return `<details class="card"><summary><b>${list.length} run${list.length > 1 ? 's' : ''} not on the schedule yet</b> <span class="sub">\u00b7 they join when the driver is marked present, teched and paid on Check-in</span></summary>
     ${list.map(({r, miss}) => `<div class="deck row"><div class="grow"><b>${esc(r.display)}</b> <span class="sub">${esc(cls(r.classId))}</span></div>${miss.map(m => `<span class="pill w">${m}</span>`).join('')}</div>`).join('')}</details>`;
@@ -2366,6 +2387,8 @@ document.addEventListener('click', async e => {
   else if (a === 'excsv') exportCSV();
   else if (a === 'excopy') exportText();
   else if (a === 'ckf') { ST.ckf = t.dataset.f; checkin(); }
+  else if (a === 'regchgx') { const el = $('#regchg'); if (el) { el.hidden = true; el.dataset.more = ''; } }
+  else if (a === 'regchgopen') { const el = $('#regchg'); if (el) { el.hidden = true; el.dataset.more = ''; } ST.open = {...(ST.open || {}), [t.dataset.id]: true}; ST.ckf = 'all'; ST.q = ''; location.hash = `#/c/${ST.cid}/checkin`; if (ST.tab === 'checkin') { ST.drawn = null; draw('checkin'); } }
   else if (a === 'tog') { ST.open = {...(ST.open || {}), [id]: !(ST.open || {})[id]}; checkin(); }
   else if (a === 'here') { const was = en.present; await setPresent(en); if (was) toast(`${en.name} marked not here.`, () => setPresent({...en, present: false})); }
   else if (a === 'fp') db.set(`contests/${ST.cid}/entries/${id}`, {free: Math.min((en.free || 0) + 1, slotsFor(en).length)});

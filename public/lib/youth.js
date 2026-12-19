@@ -32,3 +32,14 @@ export function slotCar(e, classId, i) {
   if (c?.id || c?.number) return c;
   return w.kid === null && w.truck === 0 && e.cars?.[classId]?.id ? e.cars[classId] : null;
 }
+
+// A driver who is already checked in changed their own registration (added or dropped classes or youth drivers).
+// Driver saves stamp entry.ts; check-in desk edits don't, so those don't count. Returns null when nothing to flag,
+// else {added, removed}: lists of {classId, i, label} for entries that appeared or went away.
+export function regChange(prev, next, classes = []) {
+  if (!prev || !next || !prev.present || !next.present || next.withdrawn || (prev.ts || 0) === (next.ts || 0)) return null;
+  const list = e => classes.flatMap(k => Array.from({length: Number(e.counts?.[k.id]) || 0}, (_, i) => ({classId: k.id, i, label: `${slotLabel(e, k.id, i)}, ${k.name}`})));
+  const key = x => `${x.classId}_${x.i}`, a = list(prev), b = list(next), A = new Map(a.map(x => [key(x), x.label])), B = new Map(b.map(x => [key(x), x.label]));
+  const added = b.filter(x => A.get(key(x)) !== x.label), removed = a.filter(x => B.get(key(x)) !== x.label);
+  return added.length || removed.length ? {added, removed} : null;
+}
