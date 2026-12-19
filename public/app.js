@@ -761,6 +761,21 @@ async function setState(rid, v) {
 }
 // A judge just called a driver: ask the server to send their "You're up!" alert now. Judges can't read drivers'
 // phone addresses themselves, and an organizer's screen (which otherwise sends it) may not be open.
+// Call a driver to the line. Only the run the button was drawn for, only while it is still waiting, and only when
+// nobody else is at the line or running on that course: a second tap, or a second judge tapping a Call button that the
+// schedule had just moved on to the next driver, must not put two drivers at the line.
+async function callRun(btn) {
+  const rid = btn.dataset.r, r = runsNow().find(x => x.id === rid); if (!r || btn.disabled) return;
+  const busy = runsNow().find(x => x.courseId === r.courseId && x.id !== rid && (x.state === 'called' || x.state === 'running'));
+  if (busy) { toast(`${dn(busy)} is already ${busy.state === 'running' ? 'running' : 'at the line'} on this course.`); ST.drawn = null; return draw(ST.tab); }
+  if (r.state !== 'waiting') { toast(`${dn(r)} is already ${r.state === 'running' ? 'running' : 'at the line'}.`); return; }
+  btn.disabled = true;
+  let res;
+  try { res = await db.guarded([`contests/${ST.cid}/runs/${rid}`], ([run]) => !run ? 'gone' : run.state !== 'waiting' ? 'not waiting' : {state: 'called', calledAt: Date.now(), upSent: null}); }
+  catch (e) { btn.disabled = false; return toast('Could not call the driver. Check the connection and try again.'); }
+  if (res !== true) { toast(`${dn(r)} was already called.`); ST.drawn = null; return draw(ST.tab); }
+  pushCalled(rid);
+}
 async function pushCalled(rid, again = true) {
   if (DEMO || !user) return;
   try {
@@ -2426,6 +2441,7 @@ document.addEventListener('click', async e => {
   }
   else if (a === 'delentry') { const snap = snapDocs([`contests/${ST.cid}/entries/${id}`, ...slotsFor(en).map(s => `contests/${ST.cid}/runs/${s.id}`)]); for (const s of slotsFor(en)) await db.del(`contests/${ST.cid}/runs/${s.id}`); await db.del(`contests/${ST.cid}/entries/${id}`); toast(`Deleted ${en.name}\u2019s registration.`, () => restoreDocs(snap), 10000); }
   else if (a === 'walkin') walkIn();
+  else if (a === 'st' && t.dataset.v === 'called') callRun(t);
   else if (a === 'st') { const rid = t.dataset.r, v = t.dataset.v, snap = snapDocs([`contests/${ST.cid}/runs/${rid}`]); await setState(rid, v); if (v === 'called') pushCalled(rid);
     const r = snap[0][1], msg = {back: `${r?.display || 'Driver'} sent to the back of the line.`, done: `Run ended for ${r?.display || 'driver'} (no score).`}[v];
     if (msg) toast(msg, () => restoreDocs(snap)); }
