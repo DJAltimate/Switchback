@@ -6,6 +6,8 @@
 // Voting: #/c/{cid}/vote. Screen 1 who's voting on this phone (me + kids), screen 2 "I'm here with…" (can't go back),
 // screen 3 one favorite per scale for each person, the trucks of the people they came with greyed out.
 // #/c/{cid}/vote/station = the voting station: no phone limit, resets for the next person.
+import {paint} from './lib/paint.js';
+import {seasonOf, pastWinners, needEntries, pastWinOf, winnerTruck} from './lib/shine.js';
 let G = {};
 const $ = s => document.querySelector(s);
 const esc = s => G.esc(s);
@@ -23,6 +25,23 @@ const ST = () => G.ST(), C = () => ST().c || {};
 const entriesSS = () => (ST().ssEntries || []).slice().sort((a, b) => String(a.carNumber || 999).localeCompare(String(b.carNumber || 999), undefined, {numeric: true}) || String(a.display).localeCompare(String(b.display)));
 const label = e => (e.carNumber ? '#' + e.carNumber + ' ' : '') + (e.display || '');
 
+// ---------- the season rule: a truck that won Best in Show this season can't win again ----------
+// Older events didn't save their winning trucks on the event, so their entries are read once.
+const PASTENTS = {}, PASTLOAD = new Set();
+export function pastList() {
+  const c = C(), cid = ST().cid; if (!c?.compId) return [];
+  const contests = G.contests?.() || [];
+  needEntries(contests, c, cid).filter(id => !PASTENTS[id] && !PASTLOAD.has(id)).forEach(id => {
+    PASTLOAD.add(id);
+    G.db().list(`contests/${id}/ssEntries`).then(x => { PASTENTS[id] = x || []; G.refresh?.(); }).catch(() => { PASTENTS[id] = []; });
+  });
+  return pastWinners(contests, c, cid, id => PASTENTS[id]);
+}
+// The win that keeps this entry from winning here, or null.
+const pastWin = e => pastWinOf(e, pastList());
+const outIds = () => { const p = pastList(); return new Set((ST().ssEntries || []).filter(e => pastWinOf(e, p)).map(e => e.id)); };
+const wonAt = w => `Won Best in Show${w.eventName ? ' at ' + esc(w.eventName) : ''}`;
+
 // ---------- registration ----------
 // The form keeps its own state, because the registration form redraws when class counts change.
 let REG = {};
@@ -39,12 +58,21 @@ export function ssRegHTML(cars) {
     <label class="f" style="font-weight:400"><input type="checkbox" data-ssf="on" ${REG.on ? 'checked' : ''}> Enter a truck in the Show and Shine</label>
     <div class="row wrap" ${REG.on ? '' : 'hidden'} id="ssregf"><label class="f2">Truck ${cars?.length ? `<select data-ssf="carId"><option value="">Choose from My garage\u2026</option>${cars.map(x => `<option value="${esc(x.id)}" ${REG.carId === x.id ? 'selected' : ''}>${esc(x.name)}${x.scale ? ' (' + esc(x.scale) + ')' : ''}</option>`).join('')}<option value="_typed" ${typed ? 'selected' : ''}>Another truck\u2026</option></select>` : ''}<input data-ssf="carName" maxlength="40" placeholder="Truck name" value="${esc(REG.carName)}" ${typed ? '' : 'hidden'}></label>
     <label class="f2">Scale<select data-ssf="scale"><option value="">Choose\u2026</option>${scalesOf(c).map(s => `<option ${REG.scale === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
+    <p class="note" id="sspast" style="flex-basis:100%" ${regPast() ? '' : 'hidden'}>${regPast()}</p>
     <p class="sub" style="flex-basis:100%">${cars?.length ? 'The truck\u2019s photo from My garage goes on the ballot.' : 'Add the truck with a photo in <a href="#/me">My garage</a> and it shows on the ballot.'}</p></div></div>`;
 }
+// The registration form's truck, when it already won this season.
+function regPast() {
+  const car = (ST().cars || []).find(x => x.id === REG.carId), uid = G.user()?.uid || '';
+  const w = pastWin(car ? {carId: car.id} : {uid, carName: REG.carName});
+  return w ? `${wonAt(w)} this season, so it can be shown, but it can\u2019t win again until next season.` : '';
+}
+const regPastPaint = () => { const el = document.getElementById('sspast'); if (el) { const t = regPast(); el.textContent = t; el.hidden = !t; } };
 function ssField(t) {
   const k = t.dataset.ssf; REG.touched = true;
   if (k === 'on') { REG.on = t.checked; const f = document.getElementById('ssregf'); if (f) f.hidden = !t.checked; return; }
   REG[k] = t.value;
+  if (k === 'carId' || k === 'carName') regPastPaint();
   if (k === 'carId') {
     const nm = document.querySelector('[data-ssf=carName]'); if (nm) nm.hidden = t.value !== '_typed';
     const car = (ST().cars || []).find(x => x.id === t.value);
@@ -74,7 +102,7 @@ export async function ssSaveFromForm(uid, entry, REG) {
 export function ssCheckinBit(e) {
   if (!C().showShine?.on) return '';
   const s = (ST().ssEntries || []).find(x => x.id === e.id);
-  return `<button class="btn sm" data-ss="ckedit" data-id="${esc(e.id)}">${s ? 'S&S: ' + esc(s.scale) : '+ Show and Shine'}</button>`;
+  return `<button class="btn sm" data-ss="ckedit" data-id="${esc(e.id)}">${s ? 'S&S: ' + esc(s.scale) + (pastWin(s) ? ' (past winner)' : '') : '+ Show and Shine'}</button>`;
 }
 function ckDialog(uid) {
   const e = (ST().entries || []).find(x => x.id === uid), s = (ST().ssEntries || []).find(x => x.id === uid) || {};
@@ -90,25 +118,30 @@ function ckDialog(uid) {
 }
 let SK = null;
 
-// ---------- Setup: Show and Shine and voting controls ----------
+// ---------- Manage > Show & Shine: switch, voting controls, results and this season's past winners ----------
+export function shineTab() { paint(G.$tb(), ssSetupCard()); }
 export function ssSetupCard() {
-  const c = C(), on = !!c.showShine?.on, v = c.vote || {}, ents = entriesSS();
-  const state = v.state || 'closed';
-  return `<div class="card" id="sscard"><h3>Show and Shine</h3>
-    <label class="f" style="font-weight:400"><input type="checkbox" data-ss="toggle" ${on ? 'checked' : ''}> Hold a Show and Shine (Best in Show by scale, voted by everyone)</label>
-    ${on ? `<p class="sub">${ents.length} truck${ents.length === 1 ? '' : 's'} entered: ${scalesOf(c).map(s => `${esc(s)}: ${ents.filter(e => e.scale === s).length}`).join(' · ')}. Contestants enter when registering, or at check-in.</p>
+  const c = C(), on = !!c.showShine?.on, v = c.vote || {}, ents = entriesSS(), full = G.full ? G.full() : true;
+  const state = v.state || 'closed', season = seasonOf(c), past = on ? pastList() : [], out = outIds();
+  return `<div id="sscard"><div class="card"><h3>Show and Shine</h3>
+    ${full ? `<label class="f" style="font-weight:400"><input type="checkbox" data-ss="toggle" ${on ? 'checked' : ''}> Hold a Show and Shine (Best in Show by scale, voted by everyone)</label>` : on ? '' : '<p class="muted">The organizer hasn\u2019t turned on a Show and Shine for this event.</p>'}
+    ${on ? `<p class="sub">${ents.length} truck${ents.length === 1 ? '' : 's'} entered: ${scalesOf(c).map(s => `${esc(s)}: ${ents.filter(e => e.scale === s).length}`).join(' · ')}${out.size ? ` (${out.size} past winner${out.size === 1 ? '' : 's'}, not eligible)` : ''}. Contestants enter when registering, or at check-in.</p>
     <div class="row wrap" style="align-items:center"><span class="pill ${state === 'open' ? '' : 'w'}">Voting ${state === 'open' ? 'open' + (v.round > 1 ? ' (runoff)' : '') : state === 'done' ? 'finished' : 'closed'}</span>
       ${state !== 'open' ? `<button class="btn sm pri" data-ss="open">${state === 'done' ? 'Reopen voting' : 'Open voting'}</button>` : '<button class="btn sm pri" data-ss="closev">Close voting</button>'}
       <button class="btn sm" data-ss="qr">${v.qr ? 'Hide QR code on the TV' : 'Show voting QR code on the TV'}</button>
       <a class="btn sm" href="#/c/${esc(ST().cid)}/vote/station" target="_blank" rel="noopener">Open a voting station</a></div>
-    <p class="sub">Opening voting sends a phone alert to everyone with alerts on for this event. Voters scan the QR code (no sign-in): they add any kids voting on the same phone, pick who they came with, then choose one truck per scale.</p>
-    <div id="ssresults">${resultsHTML()}</div>` : ''}</div>`;
+    <p class="sub">Opening voting sends a phone alert to everyone with alerts on for this event. Voters scan the QR code (no sign-in): they add any kids voting on the same phone, pick who they came with, then choose one truck per scale.</p></div>
+    <div class="card"><h3>Results</h3><div id="ssresults">${resultsHTML()}</div></div>
+    <div class="card"><h3>Past winners${season ? ' this season (' + esc(season) + ')' : ''}</h3>
+      <p class="sub">${c.compId ? `A truck that wins Best in Show can\u2019t win again for the rest of the season. Past winners can still be entered and shown; they\u2019re greyed out on the ballot. ${full ? `The season is set in <a href="#/c/${esc(ST().cid)}/setup">Setup</a>.` : ''}` : 'This event isn\u2019t part of a competition, so there\u2019s no season.'}</p>
+      ${past.length ? past.map(w => `<div class="ssres"><b>${esc(w.scale)}</b> ${esc(w.carName || 'Truck')} <span class="sub">${esc((w.carNumber ? '#' + w.carNumber + ' ' : '') + w.display)} · ${esc(w.eventName)}</span>${(ST().ssEntries || []).some(e => pastWinOf(e, [w])) ? ' <span class="pill w">entered here</span>' : ''}</div>`).join('') : c.compId ? '<p class="muted">No Best in Show winners yet this season.</p>' : ''}</div>` : ''}</div>`;
 }
 function counts() {
   const c = C(), v = c.vote || {}, round = v.round || 1, out = {}, bs = (ST().ballots || []).filter(b => (b.round || 1) === round);
   scalesOf(c).forEach(s => { out[s] = {}; });
-  bs.forEach(b => Object.entries(b.votes || {}).forEach(([s, uid]) => { if (out[s] && uid) out[s][uid] = (out[s][uid] || 0) + 1; }));
-  if (round === 1) Object.entries(v.tally || {}).forEach(([uid, n]) => { const e = (ST().ssEntries || []).find(x => x.id === uid); if (e && out[e.scale]) out[e.scale][uid] = (out[e.scale][uid] || 0) + (Number(n) || 0); });
+  const no = outIds();
+  bs.forEach(b => Object.entries(b.votes || {}).forEach(([s, uid]) => { if (out[s] && uid && !no.has(uid)) out[s][uid] = (out[s][uid] || 0) + 1; }));
+  if (round === 1) Object.entries(v.tally || {}).forEach(([uid, n]) => { const e = (ST().ssEntries || []).find(x => x.id === uid); if (e && out[e.scale] && !no.has(uid)) out[e.scale][uid] = (out[e.scale][uid] || 0) + (Number(n) || 0); });
   return {out, ballots: bs.length, round};
 }
 function resultsHTML() {
@@ -125,7 +158,7 @@ function resultsHTML() {
     ${v.state !== 'open' && !v.winners && ballots + Object.keys(v.tally || {}).length ? `<div class="row wrap">${tiedScales.length ? `<button class="btn sm pri" data-ss="runoff">Start a runoff for ${tiedScales.map(esc).join(', ')}</button>` : '<button class="btn sm pri" data-ss="confirm">Confirm winners</button>'}</div>` : ''}
     ${v.winners ? '<button class="btn sm" data-ss="unconfirm">Undo winners</button>' : ''}
     <details><summary class="sub">Counted gate markers instead? Enter the counts</summary><p class="sub">Added to the phone votes for the first round.</p>
-      ${ents.map(e => `<div class="row" style="align-items:center"><span class="grow">${esc(label(e))} <span class="sub">${esc(e.scale)}</span></span><input type="number" min="0" step="1" class="ppnum" data-ss-tally="${esc(e.id)}" value="${Number(v.tally?.[e.id]) || ''}"></div>`).join('') || '<p class="muted">No trucks entered.</p>'}
+      ${ents.map(e => `<div class="row" style="align-items:center"><span class="grow">${esc(label(e))} <span class="sub">${esc(e.scale)}${pastWin(e) ? ' · past winner, not counted' : ''}</span></span><input type="number" min="0" step="1" class="ppnum" data-ss-tally="${esc(e.id)}" value="${Number(v.tally?.[e.id]) || ''}"></div>`).join('') || '<p class="muted">No trucks entered.</p>'}
       ${ents.length ? '<button class="btn sm" data-ss="savetally">Save counts</button>' : ''}</details>`;
 }
 // The TV shows the voting QR code while voting is open and the organizer has it on.
@@ -166,12 +199,13 @@ function draw() {
     return;
   }
   if (V.step === 3) {
-    const ready = V.people.every((_, i) => scales.every(s => V.votes[i]?.[s] || !ents.some(e => e.scale === s && !V.withUids.includes(e.id) && (!v.runoff?.[s] || v.runoff[s].includes(e.id)))));
+    const no = outIds();
+    const ready = V.people.every((_, i) => scales.every(s => V.votes[i]?.[s] || !ents.some(e => e.scale === s && !V.withUids.includes(e.id) && !no.has(e.id) && (!v.runoff?.[s] || v.runoff[s].includes(e.id)))));
     body.innerHTML = `<div class="card ssvote">${steps}<h2>Vote for your favorites</h2>${V.round > 1 ? '<p class="note">Runoff: choose between the tied trucks.</p>' : ''}
       ${V.people.map((p, i) => `<div class="ssperson"><h3>${V.people.length > 1 ? (i === 0 ? (V.station ? 'Voter' : 'Me') : esc(p)) : ''}</h3>
         ${scales.map(s => { const list = ents.filter(e => e.scale === s && (!v.runoff?.[s] || V.round === 1 || v.runoff[s].includes(e.id)));
-          return `<div class="ssscale"><b>${esc(s)}</b><div class="sstrucks">${list.map(e => { const off = V.withUids.includes(e.id), on = V.votes[i]?.[s] === e.id;
-            return `<button class="sstruck ${on ? 'on' : ''}" ${off ? 'disabled' : ''} data-ss="pick" data-i="${i}" data-s="${esc(s)}" data-id="${esc(e.id)}">${e.photo ? `<img src="${esc(e.photo)}" alt="">` : '<span class="ssnoimg"></span>'}<span>${esc(e.carName || '')}</span><span class="sub">${esc(label(e))}${off ? ' · with you' : ''}</span></button>`; }).join('') || '<span class="sub">No trucks in this scale.</span>'}</div></div>`; }).join('')}</div>`).join('')}
+          return `<div class="ssscale"><b>${esc(s)}</b><div class="sstrucks">${list.map(e => { const won = no.has(e.id) && pastWin(e), off = V.withUids.includes(e.id) || !!won, on = V.votes[i]?.[s] === e.id && !off;
+            return `<button class="sstruck ${on ? 'on' : ''} ${won ? 'sspast' : ''}" ${off ? 'disabled' : ''} data-ss="pick" data-i="${i}" data-s="${esc(s)}" data-id="${esc(e.id)}">${e.photo ? `<img src="${esc(e.photo)}" alt="">` : '<span class="ssnoimg"></span>'}<span>${esc(e.carName || '')}</span><span class="sub">${esc(label(e))}${won ? ' · ' + wonAt(won) + ' this season' : V.withUids.includes(e.id) ? ' · with you' : ''}</span></button>`; }).join('') || '<span class="sub">No trucks in this scale.</span>'}</div></div>`; }).join('')}</div>`).join('')}
       <p><button class="btn pri big" data-ss="submit" ${ready ? '' : 'disabled'}>${ready ? 'Submit votes' : 'Choose one truck per scale for everyone'}</button></p></div>`;
   }
 }
@@ -216,10 +250,13 @@ async function click(t) {
   if (a === 'confirm') {
     const {out} = counts(), v = C().vote || {}, winners = {...(v.decided || {})};
     Object.keys(out).forEach(s => { const top = Object.entries(out[s]).sort((x, y) => y[1] - x[1])[0]; if (top && top[1] > 0) winners[s] = top[0]; });
-    await db.set('contests/' + cid, {vote: {state: 'done', qr: false, winners}});
+    const ents = ST().ssEntries || [], winnerTrucks = {};
+    Object.entries(winners).forEach(([s, uid]) => { const e = ents.find(x => x.id === uid); if (e) winnerTrucks[s] = winnerTruck(e); });
+    await db.set('contests/' + cid, {vote: {winnerTrucks: null}});
+    await db.set('contests/' + cid, {vote: {state: 'done', qr: false, winners, winnerTrucks}});
     await G.setBisWinners(winners); G.toast('Best in Show winners confirmed.'); return;
   }
-  if (a === 'unconfirm') { await db.set('contests/' + cid, {vote: {state: 'closed', winners: null}}); await G.setBisWinners({}); return; }
+  if (a === 'unconfirm') { await db.set('contests/' + cid, {vote: {state: 'closed', winners: null, winnerTrucks: null}}); await G.setBisWinners({}); return; }
   if (a === 'ckedit') return ckDialog(t.dataset.id);
   if (a === 'cksave') {
     const uid = t.dataset.id, name = $('#sk_name').value.trim(); if (!name) { $('#sk_err').textContent = 'Give the truck a name.'; return; }

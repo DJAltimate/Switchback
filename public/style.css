@@ -405,6 +405,7 @@ label.f2{display:flex;flex-direction:column;gap:4px;font-weight:600;flex:1;min-w
 .sstruck img,.sstruck .ssnoimg{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px;background:var(--line);display:block}
 .sstruck.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
 .sstruck:disabled{opacity:.35;cursor:not-allowed;filter:grayscale(1)}
+.sstruck.sspast:disabled{opacity:.6}
 .sswin{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
 .sswin .sstruck{cursor:default}
 .ssres{padding:6px 0;border-bottom:1px solid var(--line)}
@@ -538,3 +539,4 @@ body:has(.jl:not(.jlmenu)) .jlrows{overflow:auto}
 .jlpause{min-width:84px;min-height:40px}
 .jl #pausenote{margin:2px 0}
 .tvtimer.paused::after{content:' PAUSED';font-size:.45em;letter-spacing:.06em;vertical-align:middle}
+.ssvote .btn.big{white-space:normal;max-width:100%}
