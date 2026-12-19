@@ -25,11 +25,26 @@ export function rankClass(scores) {
 }
 export const fmtTime = ms => ms == null ? '—' : `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}.${Math.floor(ms / 100) % 10}`;
 export const isPointOut = (total, limit) => Number(limit) > 0 && total >= Number(limit);
+// How long a run has been going, in ms. A time out (the lead judge pauses the clock) doesn't count against the driver:
+// run.pausedAt is when the current pause began (null while the clock runs) and run.pausedMs is the total of the pauses before it.
+export function runElapsed(run, nowMs) {
+  if (!run?.startedAt) return 0;
+  const end = run.pausedAt ? Number(run.pausedAt) : nowMs;
+  return Math.max(0, end - Number(run.startedAt) - (Number(run.pausedMs) || 0));
+}
+// The run doc fields that end a pause at nowMs (nothing if the clock isn't paused). The pause's length goes into
+// pausedMs and onto the last entry of pauseLog, so the score can show how many time outs there were and how long.
+export function endPause(run, nowMs) {
+  if (!run?.pausedAt) return {};
+  const ms = Math.max(0, nowMs - Number(run.pausedAt)), log = [...(run.pauseLog || [])];
+  if (log.length) log[log.length - 1] = {...log[log.length - 1], ms};
+  return {pausedAt: null, pausedMs: (Number(run.pausedMs) || 0) + ms, pauseLog: log};
+}
 // What a run's course clock shows on the TV. Once the lead judge stops the clock (run.stoppedMs),
-// it freezes at the stopped time instead of counting down to TIME.
-export function tvClock(startedAt, stoppedMs, limitMs, nowMs) {
-  if (!startedAt) return {text: '--:--', stopped: false, warn: false};
-  if (stoppedMs != null && stoppedMs !== '' && !Number.isNaN(Number(stoppedMs))) return {text: fmtTime(Number(stoppedMs)), stopped: true, warn: false};
-  const rem = limitMs - (nowMs - startedAt), sec = Math.max(0, Math.ceil(rem / 1000));
-  return {text: rem <= 0 ? 'TIME' : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`, stopped: false, warn: rem < 15000};
+// it freezes at the stopped time instead of counting down to TIME. While paused it holds the time left.
+export function tvClock(startedAt, stoppedMs, limitMs, nowMs, pause = {}) {
+  if (!startedAt) return {text: '--:--', stopped: false, warn: false, paused: false};
+  if (stoppedMs != null && stoppedMs !== '' && !Number.isNaN(Number(stoppedMs))) return {text: fmtTime(Number(stoppedMs)), stopped: true, warn: false, paused: false};
+  const paused = !!pause.pausedAt, rem = limitMs - runElapsed({startedAt, ...pause}, nowMs), sec = Math.max(0, Math.ceil(rem / 1000));
+  return {text: rem <= 0 ? 'TIME' : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`, stopped: false, warn: !paused && rem < 15000, paused};
 }

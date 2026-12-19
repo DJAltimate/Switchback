@@ -112,6 +112,39 @@ check((await page.evaluate(() => location.hash)) === `#/c/${cid}/judge` && !(awa
   check(called.join() === ids[0], 'Call is refused while someone is already at the line on that course' + (called.join() === ids[0] ? '' : ` (called: ${called.join()})`));
   await seed(false); await other3.close(); await page.waitForTimeout(400);
 }
+// Time out (2026-12-19 rehearsal): the judge pauses and resumes the run clock; after Stop, "Back" restarts the clock
+// instead of leaving it frozen on the stop time.
+{
+  const other3 = await ctx.newPage(); await other3.route(/^https?:\/\/(?!localhost)/, r => r.abort()); await other3.goto(base + 'favicon.svg');
+  const seed = on => other3.evaluate(([cid, on]) => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'), c = d[`contests/${cid}`], co = c.courses[0].id;
+    const keys = [`contests/${cid}/judges/demo-admin`, `contests/${cid}/seats/${co}`, `contests/${cid}/runs/smokepause`];
+    if (on) { d[keys[0]] = {off: false, name: 'Demo Admin'}; d[keys[1]] = {lead: {uid: 'demo-admin', name: 'Demo Admin'}, second: null};
+      d[keys[2]] = {uid: 'smoke-d', courseId: co, classId: (c.classes[0] || {}).id || 'k', state: 'running', startedAt: Date.now() - 5000, stoppedMs: null, present: true, tech: true, paid: true, seq: 1, display: 'Pause Driver'}; }
+    else keys.forEach(k => delete d[k]);
+    localStorage.setItem('rcc_demo', JSON.stringify(d)); }, [cid, on]);
+  const run = () => page.evaluate(cid => JSON.parse(localStorage.getItem('rcc_demo') || '{}')[`contests/${cid}/runs/smokepause`] || {}, cid);
+  const tm = () => page.evaluate(() => document.getElementById('tm')?.textContent || '');
+  const before = errors.length;
+  await seed(true); await page.goto(`${base}#/c/${cid}/judge`); await page.waitForTimeout(1200);
+  const hasBtn = await page.$('#pausebtn');
+  check(!!hasBtn, 'the judge sees a Pause clock button on a running run');
+  if (hasBtn) {
+    await page.click('#pausebtn'); await page.waitForTimeout(400);
+    const a = await tm(); await page.waitForTimeout(1600); const b = await tm(), r1 = await run();
+    check(!!r1.pausedAt && a === b && (await page.textContent('#pausebtn')) === 'Resume' && !(await page.$eval('#pausenote', n => n.hidden)), `pausing freezes the clock (${a} then ${b})`);
+    await page.click('#pausebtn'); await page.waitForTimeout(400);
+    const c1 = await tm(); await page.waitForTimeout(1600); const c2 = await tm(), r2 = await run();
+    check(!r2.pausedAt && r2.pausedMs >= 1500 && r2.pauseLog?.length === 1 && c1 !== c2, `resuming restarts it and logs the pause (${r2.pausedMs} ms, ${c1} then ${c2})`);
+    await page.click('[data-a=jfinish]'); await page.waitForTimeout(500);
+    const r3 = await run(), stopped = r3.stoppedMs, wall = Date.now() - r3.startedAt;
+    check(stopped != null && stopped < wall - 1500 && Math.abs(wall - r3.pausedMs - stopped) < 800, `Stop records the run time without the pause (${stopped} ms of ${wall} ms)`);
+    await page.click('[data-a=jback]'); await page.waitForTimeout(600);
+    const d1 = await tm(); await page.waitForTimeout(1600); const d2 = await tm();
+    check((await run()).stoppedMs == null && d1 !== d2, `Back to scoring restarts the clock from the stop time (${d1} then ${d2})`);
+  }
+  check(errors.length === before, 'no errors in the pause flow' + (errors.length > before ? ': ' + errors.slice(before).join('; ') : ''));
+  await seed(false); await other3.close(); await page.waitForTimeout(400);
+}
 for (const h of ['#/', '#/me', '#/admin', '#/bugs']) {
   const before = errors.length;
   await page.goto(base + h); await page.waitForTimeout(400);
