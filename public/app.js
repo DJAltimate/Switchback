@@ -2422,7 +2422,7 @@ document.addEventListener('click', async e => {
     }
   }
   else if (a === 'newc') newContest();
-  else if (a === 'fs') { try { await document.documentElement.requestFullscreen(); } catch (x) {} }
+  else if (a === 'fs') { const de = document.documentElement; try { await (de.requestFullscreen ? de.requestFullscreen() : de.webkitRequestFullscreen?.()); } catch (x) {} }
   else if (a === 'bigscreen') { e.preventDefault(); document.body.classList.toggle('big-screen'); }
   else if (a === 'fbnoop') {}
   else if (a === 'applyrs') { const v = $('#rssel')?.value; if (!v) return toast('Choose a ruleset first.');
