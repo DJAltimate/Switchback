@@ -24,4 +24,9 @@ assert.deepEqual(s.map(x => !!x.free), [false, true, true]);
 // 6. Order follows seq (no-show moved to back)
 q = deriveQueue({runs: [R('a','A','c1',9), R('b','B','c1',2), R('c','C','c1',5)], courses: [{id:'c1'}], deckSize: 3});
 assert.deepEqual(q.courses.c1.onDeck.map(r => r.uid), ['B','C','A']);
+// 7. A parent's youth drivers share the parent's uid but can be on deck on the other course
+q = deriveQueue({runs: [R('p1','P','c1',1,{state:'running'}), R('k2','P','c2',2,{kid:0}), R('b2','B','c2',3)], courses});
+assert.deepEqual(q.courses.c2.onDeck.map(r => r.id), ['k2','b2']);
+q = deriveQueue({runs: [R('k1','P','c1',1,{state:'running',kid:0}), R('k2','P','c2',2,{kid:0}), R('b2','B','c2',3)], courses});
+assert.deepEqual(q.courses.c2.onDeck.map(r => r.id), ['b2'], 'the same youth driver is still skipped while running');
 console.log('queue tests passed');
