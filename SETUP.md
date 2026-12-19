@@ -9,7 +9,7 @@ The app works right now in DEMO MODE with no accounts: open public/index.html th
 3. Build > **Authentication** > Get started > enable **Google** and **Email/Password** (turn on "Email link (passwordless sign-in)").
 4. Authentication > Settings > Authorized domains: add your Cloudflare domain (step 3) once you have it.
 5. Project settings (gear) > Your apps > Web (</>) > register app. Copy the config values into `config.js`.
-6. Firestore > Rules tab: paste the contents of `firestore.rules` and Publish. (Re-paste this after every update to the project.)
+6. Firestore > Rules tab: paste the contents of `firestore.rules` and Publish. (Once "Automatic rules publishing" below is set up, GitHub does this on every push to main and you never re-paste.)
 7. **Make yourself admin:** sign in to the site once with Google. Authentication > Users: copy your User UID.
    Firestore > Start collection `admins` > Document ID = your UID > add any field (e.g. `ok` = true).
 
@@ -209,6 +209,29 @@ Results tab (organizers): **Send me a sample**, then **Email everyone their resu
 ## Courses from Crawlagon
 
 Setup → Courses: paste a course's Crawlagon share link and tap **Import**. The course map (start, numbered and bonus gate markers as placed, and the driving line) shows on the Info tab and on the judge screen, with a link to open the course in 3D.
+
+## Automatic rules publishing (GitHub Actions)
+
+`.github/workflows/rules.yml` runs on every push and pull request:
+1. **Tests:** every `test/*.test.mjs`, and the Firestore rules tests in `test/rules/` on the Firebase emulator when they exist.
+2. **Publish rules:** on a push to `main`, only if the tests pass, it publishes `firestore.rules` to project switchback-f1c93
+   (the same as Firestore > Rules > Publish). If the tests fail, nothing is published and GitHub emails you.
+
+Until the key below is added, the publish step is skipped with a yellow warning, and you keep publishing by hand.
+
+One-time setup (about 5 minutes):
+1. Google Cloud console → project switchback-f1c93 → IAM & Admin → Service accounts → **Create service account**.
+   Name it `switchback-rules-ci`. On "Grant this service account access", add two roles: **Firebase Rules Admin** and
+   **Service Usage Consumer**. Done. (Use this new account, not `switchback-worker`: it can only change rules, not read data.)
+2. Open the new account → Keys → Add key → Create new key → JSON. A file downloads.
+3. GitHub → DJAltimate/Switchback → Settings → Secrets and variables → Actions → **New repository secret**.
+   Name `FIREBASE_RULES_SA_KEY`, paste the whole file's contents, Add secret. Delete the downloaded file.
+4. GitHub → Actions → "Tests and Firestore rules" → **Run workflow** (branch main) to publish once and check it works.
+   The "Publish firestore.rules" step should end with "Deploy complete!".
+
+If the publish step fails with a permission error, the message names the missing permission: add the role that has it to
+`switchback-rules-ci` in IAM (for example **Cloud Datastore Viewer** for a `datastore.databases...` permission) and run it again.
+The repo is public, but secrets are never shown in logs or to pull requests from forks.
 
 ## Nightly backups (and the service account)
 
