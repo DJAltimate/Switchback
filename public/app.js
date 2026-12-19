@@ -734,9 +734,19 @@ function tickNoShow() {
 setInterval(tickNoShow, 1000);
 async function setState(rid, v) {
   const r = ST.runs.find(x => x.id === rid), p = `contests/${ST.cid}/runs/${rid}`;
-  if (v === 'back') return db.set(p, {state: 'waiting', seq: Date.now(), skips: (r.skips || 0) + 1});
+  if (v === 'back') return db.set(p, {state: 'waiting', seq: Date.now(), skips: (r.skips || 0) + 1, upSent: null});
   const ts = {called: 'calledAt', running: 'startedAt', done: 'finishedAt'}[v];
-  return db.set(p, {state: v, [ts]: Date.now()});
+  return db.set(p, {state: v, [ts]: Date.now(), ...(v === 'called' ? {upSent: null} : {})});
+}
+// A judge just called a driver: ask the server to send their "You're up!" alert now. Judges can't read drivers'
+// phone addresses themselves, and an organizer's screen (which otherwise sends it) may not be open.
+async function pushCalled(rid, again = true) {
+  if (DEMO || !user) return;
+  try {
+    const r = await fetch('/api/push/called', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, idToken: await db.idToken(), runId: rid})});
+    if (r.status === 409 && again) setTimeout(() => pushCalled(rid, false), 2500);
+    else if (r.ok) { const j = await r.json().catch(() => ({})); if (j.sent) blog(`phone alert: You're up (run ${rid.slice(-6)})`); }
+  } catch (e) {}
 }
 async function judgeEdit(cid, fn) { const j = JSON.parse(JSON.stringify(ST.live?.judges || {})); fn(j); await db.set(`contests/${ST.cid}/live/state`, {judges: j}, false); }
 
@@ -822,7 +832,7 @@ function alertsFor(prev, next, sent) {
   const msgs = [], t = now(), course = id => (ST.c.courses || []).find(x => x.id === id)?.name || 'the course';
   next.forEach((r, i) => {
     if (!r.uid) return;
-    if (r.state === 'called') { if (!sent[r.id + ':up']) { sent[r.id + ':up'] = t; msgs.push({uid: r.uid, title: 'You’re up!', body: `${r.display}: go to ${course(r.courseId)} now.`, tag: 'run-' + r.id}); } return; }
+    if (r.state === 'called') { if ((ST.runs || []).find(x => x.id === r.id)?.upSent) sent[r.id + ':up'] = sent[r.id + ':up'] || t; if (!sent[r.id + ':up']) { sent[r.id + ':up'] = t; msgs.push({uid: r.uid, title: 'You’re up!', body: `${r.display}: go to ${course(r.courseId)} now.`, tag: 'run-' + r.id}); } return; }
     if (r.state !== 'waiting') return;
     const ahead = next.slice(0, i).filter(x => x.courseId === r.courseId).length;
     if (r.present && ahead <= 2 && !sent[r.id + ':soon']) { sent[r.id + ':soon'] = t; msgs.push({uid: r.uid, title: ahead ? `${ahead} run${ahead > 1 ? 's' : ''} ahead of you` : 'You’re next', body: `${r.display} on ${course(r.courseId)}. Head to the start area.`, tag: 'run-' + r.id}); return; }
@@ -2378,7 +2388,7 @@ document.addEventListener('click', async e => {
   }
   else if (a === 'delentry') { const snap = snapDocs([`contests/${ST.cid}/entries/${id}`, ...slotsFor(en).map(s => `contests/${ST.cid}/runs/${s.id}`)]); for (const s of slotsFor(en)) await db.del(`contests/${ST.cid}/runs/${s.id}`); await db.del(`contests/${ST.cid}/entries/${id}`); toast(`Deleted ${en.name}\u2019s registration.`, () => restoreDocs(snap), 10000); }
   else if (a === 'walkin') walkIn();
-  else if (a === 'st') { const rid = t.dataset.r, v = t.dataset.v, snap = snapDocs([`contests/${ST.cid}/runs/${rid}`]); await setState(rid, v);
+  else if (a === 'st') { const rid = t.dataset.r, v = t.dataset.v, snap = snapDocs([`contests/${ST.cid}/runs/${rid}`]); await setState(rid, v); if (v === 'called') pushCalled(rid);
     const r = snap[0][1], msg = {back: `${r?.display || 'Driver'} sent to the back of the line.`, done: `Run ended for ${r?.display || 'driver'} (no score).`}[v];
     if (msg) toast(msg, () => restoreDocs(snap)); }
   else if (a === 'pin') pinSubmit();
