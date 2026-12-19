@@ -11,6 +11,7 @@ import {BUILD} from './build.js';
 import {paint, afterPaint} from './lib/paint.js';
 import {planSchedule, cycleTimes, orderChanged, sameFamily, openSeats} from './lib/schedule.js';
 import {eventStats} from './lib/stats.js';
+import {makeIdentity, chosenName} from './lib/identity.js';
 import {classUsage, splitRequest, placeInLine} from './lib/waitlist.js';
 import {qrSVG} from './lib/qr.js';
 import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile, shrinkPhoto, carNum} from './profile.js';
@@ -40,7 +41,7 @@ async function main() {
   // Every live feed notes when it last delivered data, so a bug report can show a stalled feed.
   { const w = db.watch.bind(db); db.watch = (p, cb) => w(p, v => { feedSeen(p); cb(v); }); }
   initBugs({db: () => db, user: () => user, esc, toast, state: diagState});
-  initProfile({db: () => db, user: () => user, hello: f => setHelloName(f), esc, toast, contests: () => CONTESTS || [], rankClass, fmtTime, state: ST, isOrg: () => !!user?.admin || myComps().length > 0});
+  initProfile({db: () => db, user: () => user, hello: (f, l) => setHelloName(f, l), esc, toast, contests: () => CONTESTS || [], rankClass, fmtTime, state: ST, isOrg: () => !!user?.admin || myComps().length > 0});
   document.addEventListener('click', e => { const t = e.target.closest?.('[data-a],[data-bug],button,a.tab'); if (t) blog('tap ' + (t.dataset.a || t.dataset.bug || '') + ' "' + (t.textContent || '').trim().slice(0, 30) + '"'); }, true);
   initOrgs({db: () => db, user: () => user, esc, toast, idToken: () => db.idToken(), sk: n => skLines(n), setApps: n => { const b = $('#appn'); if (b) { b.textContent = n || ''; b.hidden = !n; } },
     addUnsub: f => unsubs.push(f), theme: t => applyTheme(t), titleHtml: c => titleHtml(c), themes: () => THEMES, dateStr: c => dateStr(c).replace(/&amp;/g, '&'), contests: () => CONTESTS, onContests,
@@ -65,11 +66,12 @@ async function main() {
   addEventListener('hashchange', route);
 }
 // "Hi, Alton" in the top bar, so it's plain you're signed in. First name from My garage, else the Google name, else the email.
-let HELLO = {uid: '', first: ''};
-function setHelloName(first) { if (user) { HELLO = {uid: user.uid, first: String(first || '').trim()}; who(); } }
+// HELLO also keeps the last name: judges show under the name they chose here, not their Google account's name.
+let HELLO = {uid: '', first: '', last: ''};
+function setHelloName(first, last) { if (user) { HELLO = {uid: user.uid, first: String(first || '').trim(), last: String(last ?? HELLO.last ?? '').trim()}; who(); } }
 function helloName() {
   if (!user) return '';
-  if (HELLO.uid !== user.uid) { HELLO = {uid: user.uid, first: ''}; loadProfile(user.uid).then(p => { if (HELLO.uid === user?.uid && p?.first) { HELLO.first = p.first; who(); } }); }
+  if (HELLO.uid !== user.uid) { HELLO = {uid: user.uid, first: '', last: ''}; loadProfile(user.uid).then(p => { if (HELLO.uid === user?.uid && (p?.first || p?.last)) { HELLO.first = p.first || ''; HELLO.last = p.last || ''; who(); } }); }
   return HELLO.first || String(user.name || '').split(' ')[0] || String(user.email || '').split('@')[0];
 }
 function who() {
@@ -302,7 +304,7 @@ const LOG_ACTS = {
 // Activity log: one line per staff action, in the person's own name. Organizers read it on the Dashboard.
 function logAct(act, what) {
   if (!user || !ST.cid || !TEAM()) return;
-  db.add(`contests/${ST.cid}/activity`, {by: user.uid, byName: String(user.name || user.email || '').slice(0, 60), act, what: String(what).slice(0, 300), at: Date.now()}).catch(() => {});
+  db.add(`contests/${ST.cid}/activity`, {by: user.uid, byName: String(jName()).slice(0, 60), act, what: String(what).slice(0, 300), at: Date.now()}).catch(() => {});
 }
 // ---------- loading skeletons ----------
 const skLines = (n = 3) => Array.from({length: n}, (_, i) => `<div class="sk sk-card"><i class="sk-l w${60 + (i * 13) % 35}"></i><i class="sk-l s w${30 + (i * 17) % 40}"></i></div>`).join('');
@@ -805,7 +807,17 @@ async function judgeEdit(cid, fn) { const j = JSON.parse(JSON.stringify(ST.live?
 // Organizers' screens work out the schedule (they can see everyone's full names, which the family rule needs)
 // and publish it to live/schedule. Everyone else reads that copy. One organizer screen publishes at a time.
 const DEVICE = Math.random().toString(36).slice(2, 10);
-const personName = uid => (ST.entries || []).find(e => e.id === uid)?.name || (ST.unlocked || []).find(j => j.id === uid)?.name || (ST.seats || []).flatMap(x => [x.lead, x.second]).find(x => x?.uid === uid)?.name || '';
+// Who an account is in this contest. A judge's Google name can differ from their registration, and they may be signed in
+// on a different account (Google vs email code), so people are matched by account or email and named by their registration.
+let ID_C = null;
+function ID() {
+  const e = ST.entries || [], j = ST.unlocked || [], s = ST.seats || [];
+  if (!ID_C || ID_C.e !== e || ID_C.j !== j || ID_C.s !== s || ID_C.u !== user) ID_C = {e, j, s, u: user, id: makeIdentity({entries: e, judges: j, seats: s, me: user})};
+  return ID_C.id;
+}
+const personName = uid => ID().nameOf(uid);
+const samePerson = (a, b) => ID().samePerson(a, b);
+const isMe = uid => !!user && samePerson(uid, user.uid);
 const shortName = n => { const w = String(n || '').trim().split(/\s+/).filter(Boolean); return w.length > 1 ? `${w[0]} ${w[w.length - 1][0]}.` : (w[0] || 'Judge'); };
 const judgeLabel = u => ST.sched?.names?.[u] || shortName(personName(u));
 const fmtClock = ms => new Date(ms).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
@@ -842,7 +854,7 @@ function schedPlan(withJudges = true) {
   if (key === PLANKEY && PLAN) return PLAN;
   PLANKEY = key;
   PLAN = planSchedule({now: now(), courses: c.courses || [], runs, slots: TWO() ? 2 : 1, minGap: Number(c.minGap ?? 2), cycle: cycleTimes(runs, c.courses || [], Number(c.timeLimitSec) || 480),
-    nameOf: personName, onDuty: duty, seats, loads, balance: Number(c.judgeBlock ?? 4)});
+    nameOf: personName, personOf: uid => ID().personKey(uid), onDuty: duty, seats, loads, balance: Number(c.judgeBlock ?? 4)});
   return PLAN;
 }
 // The rows everyone works from: organizers use their own fresh plan; others use the published copy, or work out the order alone.
@@ -902,7 +914,7 @@ async function sendPush(msgs) {
 // A new published schedule: redraw, update judges' seat prompts, and tell this driver if their place changed.
 function schedArrived(prev, s) {
   if (user && prev?.rows && s?.rows && s.pub?.dev !== DEVICE) {
-    const moved = s.rows.filter(r => r.uid === user.uid && r.state === 'waiting' && orderChanged(prev.rows, s.rows, r.id));
+    const moved = s.rows.filter(r => isMe(r.uid) && r.state === 'waiting' && orderChanged(prev.rows, s.rows, r.id));
     if (moved.length) {
       const r = moved[0], ahead = s.rows.slice(0, s.rows.indexOf(r)).filter(x => x.courseId === r.courseId).length;
       deckSnd(); try { navigator.vibrate?.([200, 100, 200]); } catch (e) {}
@@ -953,7 +965,7 @@ function schedHTML(rows, staff) {
   const t = now(), slots = TWO() ? 2 : 1, duty = staff ? onDutyJudges() : [], runOf = id => ST.runs.find(x => x.id === id) || {};
   const loads = staff ? (PLAN?.loads || {}) : {};
   const fc = ST.schedCourse || '', mineOnly = !staff && ST.schedMine && user;
-  const list = rows.map((r, i) => ({r, n: i + 1})).filter(({r}) => (!fc || r.courseId === fc) && (!mineOnly || r.uid === user.uid));
+  const list = rows.map((r, i) => ({r, n: i + 1})).filter(({r}) => (!fc || r.courseId === fc) && (!mineOnly || isMe(r.uid)));
   const when = r => r.state === 'running' ? '<b>Running</b>' : r.state === 'called' ? '<b>At the line</b>' : `${fmtClock(r.start)}<small>${r.start - t < 60e3 ? 'next' : `in ${Math.round((r.start - t) / 60e3)} min`}</small>`;
   const flag = (r) => [
     staff && r.flags.includes('tight') ? '<span class="pill w" title="Less time than the setting between this driver’s runs">close to their other run</span>' : '',
@@ -967,10 +979,10 @@ function schedHTML(rows, staff) {
     return `<div class="sj">${Array.from({length: slots}, (_, s) => { const auto = r.judges?.[s];
       return `<span class="sjslot" data-r="${r.id}" data-s="${s}">${slots > 1 ? `<small>${s ? '2nd' : 'Lead'}</small>` : ''}<select data-a="sjudge" data-r="${r.id}" data-s="${s}" aria-label="Judge for ${esc(r.display)}">
         <option value="">${pins[s] ? 'Auto' : 'Auto: ' + esc(auto ? judgeLabel(auto) : 'none')}</option>
-        ${duty.map(u => { const fam = u === r.uid || sameFamily(personName(u), who); return `<option value="${u}" ${pins[s] === u ? 'selected' : ''} ${fam ? 'disabled' : ''}>${esc(shortName(personName(u)))}${fam ? ' (family)' : ` · ${loads[u] || 0}`}</option>`; }).join('')}
+        ${duty.map(u => { const own = samePerson(u, r.uid), fam = own || sameFamily(personName(u), who); return `<option value="${u}" ${pins[s] === u ? 'selected' : ''} ${fam ? 'disabled' : ''}>${esc(shortName(personName(u)))}${own ? ' (own run)' : fam ? ' (family)' : ` · ${loads[u] || 0}`}</option>`; }).join('')}
       </select>${r.swap?.[s] ? '<span class="pill" title="Not the judge in this seat right now; they’ll be asked to swap in">swap in</span>' : ''}</span>`; }).join('')}</div>`;
   };
-  const body = list.map(({r, n}) => `<div class="srow ${user && r.uid === user.uid ? 'mine' : ''} st-${r.state}" data-r="${r.id}" data-st="${r.state}">
+  const body = list.map(({r, n}) => `<div class="srow ${isMe(r.uid) ? 'mine' : ''} st-${r.state}" data-r="${r.id}" data-st="${r.state}">
     ${staff ? (r.state === 'waiting' ? `<span class="sh" data-drag="${r.id}" title="Drag to move" aria-hidden="true">⠇</span>` : '<span></span>') : ''}
     ${staff ? `<span class="sn">${n}</span>` : ''}<span class="stime">${when(r)}</span>
     <span class="sname"><b>${esc(dn(r))}</b><small>${esc(cls(r.classId))} · ${esc(course(r.courseId))}</small>${flag(r)}</span>
@@ -978,7 +990,7 @@ function schedHTML(rows, staff) {
     ${staff ? (r.state === 'waiting' ? `<span class="smv"><button class="btn sm" data-a="smove" data-r="${r.id}" data-d="-1" aria-label="Move up">▲</button><button class="btn sm" data-a="smove" data-r="${r.id}" data-d="1" aria-label="Move down">▼</button></span>` : '<span></span>') : ''}
   </div>`).join('');
   const filters = `<div class="row schedf"><span class="sub">Course</span><button class="chip ${fc ? '' : 'on'}" data-a="schedc" data-v="">All</button>${(c.courses || []).map(co => `<button class="chip ${fc === co.id ? 'on' : ''}" data-a="schedc" data-v="${co.id}">${esc(co.name)}</button>`).join('')}
-    ${!staff && user && rows.some(r => r.uid === user.uid) ? `<button class="chip ${ST.schedMine ? 'on' : ''}" data-a="schedmine">Only my runs</button>` : ''}</div>`;
+    ${!staff && user && rows.some(r => isMe(r.uid)) ? `<button class="chip ${ST.schedMine ? 'on' : ''}" data-a="schedmine">Only my runs</button>` : ''}</div>`;
   const empty = ST.runs.length && ST.runs.every(r => r.state === 'done' || r.state === 'noshow') ? `All runs are finished. <a href="#/c/${ST.cid}/results">See the results</a>.` : 'No runs on the schedule yet. Runs appear once the driver is checked in, teched and paid.';
   return filters + `<div class="sched ${staff ? 'staff' : ''} slots${slots}">${body || `<div class="muted" style="padding:12px">${empty}</div>`}</div>`;
 }
@@ -1026,7 +1038,7 @@ async function removeJudge(uid) {
   } catch (e) { toast('Could not remove the judge: ' + (e.message || e)); }
 }
 function scheduleTab() {
-  const rows = schedRows(), mine = user ? rows.filter(r => r.uid === user.uid) : [];
+  const rows = schedRows(), mine = user ? rows.filter(r => isMe(r.uid)) : [];
   paint($('#tabbody'), (mine.length || user ? pushCard() : '') + `<p class="sub">Times are estimates and update as the day goes on. Order can change (walk-ins, breaks, schedule fixes).</p>` + schedHTML(rows, false));
   if (mine.length || user) pushState();
 }
@@ -1057,7 +1069,7 @@ function nudgeRun(id, d) {
 }
 async function pinJudge(rid, s, uid) {
   const run = ST.runs.find(x => x.id === rid); if (!run) return;
-  if (uid) { const who = personName(run.uid); if (uid === run.uid || sameFamily(personName(uid), who)) return toast(`${shortName(personName(uid))} can’t judge ${run.display}: same family.`); }
+  if (uid) { const who = personName(run.uid); if (samePerson(uid, run.uid)) return toast(`${shortName(personName(uid))} can’t judge their own run.`); if (sameFamily(personName(uid), who)) return toast(`${shortName(personName(uid))} can’t judge ${run.display}: same family.`); }
   const arr = Array.from({length: TWO() ? 2 : 1}, (_, k) => (run.judgesPinned ? (run.judges || [])[k] : null) || null);
   arr[s] = uid || null;
   if (uid && arr.filter(x => x === uid).length > 1) arr[1 - s] = null;   // one judge can't hold both seats
@@ -1176,7 +1188,7 @@ function results() { paint($('#tabbody'), (ST.c.compId ? `<p><a class="btn sm" h
 const ord = n => { const x = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (x[(v - 20) % 10] || x[v] || x[0]); };
 function myRuns() {
   if (!user || !ST.c) return [];
-  const c = ST.c, {q, runs} = queueNow(), mine = runs.filter(r => r.uid === user.uid);
+  const c = ST.c, {q, runs} = queueNow(), mine = runs.filter(r => isMe(r.uid));
   const course = id => (c.courses || []).find(x => x.id === id)?.name || 'the course', cls = id => (c.classes || []).find(k => k.id === id)?.name || '';
   return mine.map(r => {
     const o = q.courses[r.courseId] || {onDeck: [], line: []}, deck = o.onDeck.findIndex(x => x.id === r.id), pos = (o.line || []).findIndex(x => x.id === r.id);
@@ -1235,7 +1247,7 @@ function saveCheck() {
   const items = Object.fromEntries(Object.entries(CHK).map(([k, v]) => [k, v.ok ? 'ok' : v.warn ? 'warn' : 'bad']));
   const ok = ['version', 'net', 'clock', 'wake', 'sound'].every(k => CHK[k] && (CHK[k].ok || (CHK[k].warn && !CHK[k].ask)));
   const dev = (isIOS ? 'iPhone/iPad' : /Android/.test(navigator.userAgent) ? 'Android' : /Mac/.test(navigator.userAgent) ? 'Mac' : /Windows/.test(navigator.userAgent) ? 'Windows' : 'Device') + (standalone() ? ' app' : '');
-  db.set(`contests/${ST.cid}/checks/${user.uid}_${DEVICE}`, {uid: user.uid, name: user.name || user.email || '', device: dev, ok, items, offsetMs: Math.round(OFFSET), at: Date.now()}, false).catch(() => {});
+  db.set(`contests/${ST.cid}/checks/${user.uid}_${DEVICE}`, {uid: user.uid, name: jName(), device: dev, ok, items, offsetMs: Math.round(OFFSET), at: Date.now()}, false).catch(() => {});
 }
 function checksHTML() {
   const today = (ST.checks || []).filter(c => Date.now() - c.at < 16 * 3600e3).sort((a, b) => b.at - a.at); if (!today.length) return '';
@@ -1415,7 +1427,7 @@ function resultsExtras() {
   const fin = ST.scores.filter(s => s.status === 'final'); if (!fin.length) return '';
   const staff = STAFF() ? `<div class="card"><b>Wrap-up</b> <span class="sub">${ST.live?.resultsMailedAt ? 'Results emailed ' + new Date(ST.live.resultsMailedAt).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) : 'Email every driver their runs, scores and placing, with the podiums.'}</span>
     <div class="row"><button class="btn sm" data-a="resmail" data-test="1">Send me a sample</button><button class="btn sm pri" data-a="resmail">Email everyone their results</button></div><div id="resmsg" class="sub" role="status"></div></div>` : '';
-  const mine = user ? ST.runs.filter(r => r.uid === user.uid && fin.some(s => (s.runId || s.id) === r.id)) : [];
+  const mine = user ? ST.runs.filter(r => isMe(r.uid) && fin.some(s => (s.runId || s.id) === r.id)) : [];
   const drv = mine.length ? `<div class="card"><b>Your results</b>${mine.map(r => { const k = ST.c.classes.find(x => x.id === r.classId) || {}, me = rankClass(fin.filter(s => s.classId === r.classId)).find(s => (s.runId || s.id) === r.id);
     return `<div class="deck row"><div class="grow">${esc(k.name)} <span class="sub">${esc(dn(r))}</span></div><span>${me ? `<b>${ordn(me.rank)}</b> \u00b7 ${me.total} pts` : ''}</span><button class="btn sm" data-a="shareres" data-r="${r.id}">Share</button></div>`; }).join('')}</div>` : '';
   return staff + drv;
@@ -1792,7 +1804,8 @@ const seatDoc = co => (ST.seats || []).find(s => s.id === co) || {};
 const mySeat = co => { const s = seatDoc(co); return s.lead?.uid && s.lead.uid === user?.uid ? 'lead' : s.second?.uid && s.second.uid === user?.uid ? 'second' : null; };
 const partnerOf = co => { const s = seatDoc(co), m = mySeat(co); return m === 'lead' ? s.second : m === 'second' ? s.lead : null; };
 const cardOf = (rid, uid) => uid ? (ST.cards || []).find(c => c.id === `${rid}_${uid}`) : null;
-const jName = () => user?.name || (user?.email || 'Judge').split('@')[0];
+// The judge's own chosen name (My garage, else their registration), never just the Google account's name.
+const jName = () => chosenName({profile: HELLO.uid === user?.uid ? HELLO : null, entry: ST.mine || ID().entryOf(user?.uid), authName: user?.name, email: user?.email});
 const leadFirst = co => String(seatDoc(co).lead?.name || 'the lead judge').trim().split(/\s+/)[0];
 const canRunClock = co => TWO() ? mySeat(co) === 'lead' : !!mySeat(co);
 // Who owns a running clock (stop, pause, resume): the lead judge, or any judge when one judge scores alone. Same test as Stop.
@@ -2327,7 +2340,7 @@ function backToScoring() {
 }
 function scoreDoc(run, status) {
   const c = ST.c, t = calcTotal({...rulesOf(), buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, pointOut: !!J.pointOut});
-  return {runId: run.id, classId: run.classId, courseId: run.courseId, display: run.display, carNumber: run.carNumber || '', counts: J.counts, base: t.base, penalty: t.penalty, total: t.total, timedOut: J.timedOut, pointOut: !!J.pointOut, timeMs: J.timeMs ?? null, pauses: (run.pauseLog || []).length, pausedMs: Number(run.pausedMs) || 0, status, judgeUid: user.uid, judgeName: user.name || user.email, ts: Date.now()};
+  return {runId: run.id, classId: run.classId, courseId: run.courseId, display: run.display, carNumber: run.carNumber || '', counts: J.counts, base: t.base, penalty: t.penalty, total: t.total, timedOut: J.timedOut, pointOut: !!J.pointOut, timeMs: J.timeMs ?? null, pauses: (run.pauseLog || []).length, pausedMs: Number(run.pausedMs) || 0, status, judgeUid: user.uid, judgeName: jName(), ts: Date.now()};
 }
 function curRun() { return queueNow().runs.find(r => r.id === J.runId); }
 // Time out: the lead judge (or the only judge) pauses the run clock and resumes it. The pause lives on the run doc,
@@ -2348,7 +2361,7 @@ async function pinSubmit() {
     let wait; try { wait = await db.pinTry(`contests/${ST.cid}/pinTries/${user.uid}`, pin); } catch (e) { m.hidden = false; m.textContent = /permission/i.test(e.code || e.message || '') ? 'Too many PIN tries. Wait 15 minutes and try again, or ask an organizer.' : 'Could not check the PIN. Check the connection and try again.'; return; }
     if (wait) { m.hidden = false; m.textContent = `Too many PIN tries. Wait about ${wait} minute${wait === 1 ? '' : 's'} and try again, or ask an organizer.`; return; }
     if (db.demo) { const p = await db.get(`contests/${ST.cid}/private/judging`); if (!p || p.pin !== pin) throw new Error('bad pin'); }
-    await db.set(`contests/${ST.cid}/judges/${user.uid}`, {pin, name: user.name || '', email: user.email, ts: Date.now()}, false);
+    await db.set(`contests/${ST.cid}/judges/${user.uid}`, {pin, name: jName(), email: user.email || '', ts: Date.now()}, false);
   } catch (e) { m.hidden = false; m.textContent = 'That PIN was not accepted.'; }
 }
 
@@ -2562,10 +2575,10 @@ document.addEventListener('click', async e => {
   else if (a === 'editscore') { ST.editing = {runId: t.dataset.r}; scoresTab(); const sg = await db.get(`contests/${ST.cid}/sigs/${t.dataset.r}`).catch(() => null), el = $('#sigshow');
     if (el) el.innerHTML = sg?.img ? `<div class="sub">Signed by the ${sg.signer === 'guardian' ? 'parent or guardian' : 'driver'}</div><img class="sigimg" src="${esc(sg.img)}" alt="Signature">` : (ST.scores.find(x => x.id === t.dataset.r)?.signed === false ? '<p class="note">Submitted without a signature.</p>' : ''); }
   else if (a === 'dlog') { const txt = ($('#dtext')?.value || '').trim(); if (!txt) return toast('Describe the dispute first.'); const run = ST.runs.find(r => r.id === t.dataset.r) || {};
-    await db.set(`contests/${ST.cid}/disputes/${t.dataset.r}_${Date.now().toString(36)}`, {runId: t.dataset.r, display: run.display || '', classId: run.classId || '', text: txt.slice(0, 500), status: 'open', by: user.uid, byName: user.name || user.email || '', at: Date.now()}, false);
+    await db.set(`contests/${ST.cid}/disputes/${t.dataset.r}_${Date.now().toString(36)}`, {runId: t.dataset.r, display: run.display || '', classId: run.classId || '', text: txt.slice(0, 500), status: 'open', by: user.uid, byName: jName(), at: Date.now()}, false);
     audit(t.dataset.r, 'dispute', null, null, txt); $('#dtext').value = ''; toast('Dispute logged. It shows at the top of the Scores tab until resolved.'); }
   else if (a === 'dresolve') { const d = (ST.disputes || []).find(x => x.id === t.dataset.id), how = ($('#res_' + t.dataset.id)?.value || '').trim(); if (!d) return; if (!how) return toast('Say how it was resolved.');
-    await db.set(`contests/${ST.cid}/disputes/${d.id}`, {status: 'resolved', resolution: how.slice(0, 300), resolvedBy: user.name || user.email || '', resolvedAt: Date.now()}); audit(d.runId, 'resolved', null, null, how); }
+    await db.set(`contests/${ST.cid}/disputes/${d.id}`, {status: 'resolved', resolution: how.slice(0, 300), resolvedBy: jName(), resolvedAt: Date.now()}); audit(d.runId, 'resolved', null, null, how); }
   else if (a === 'wlin') { const e = entryById(t.dataset.id), k = t.dataset.k, w = e?.wait?.[k]; if (!w) return;
     await db.set(`contests/${ST.cid}/entries/${e.id}`, {counts: {...(e.counts || {}), [k]: (e.counts?.[k] || 0) + w.n}, wait: {...e.wait, [k]: null}}); toast(`${e.name} moved into ${(ST.c.classes.find(x => x.id === k) || {}).name}.`);
     if (!DEMO) fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, moved: [{entryId: e.id, classId: k}]})}).catch(() => {}); }
