@@ -382,3 +382,33 @@ async function planClick(t, a) {
     G.toast('Plan saved.');
   }
 }
+
+// New event under a competition: copies classes, courses, scoring and rules from its latest event.
+async function newEvent(compId) {
+  const gate = canAddEvent(PLAN[compId] || null, TIERS, (G.contests() || []).filter(e => e.compId === compId));
+  if (!gate.ok && !G.user()?.admin) return G.toast(gate.why);
+  const c = compById(compId), last = (G.contests() || []).filter(e => e.compId === compId).sort((a, b) => (eventStart(b) || '').localeCompare(eventStart(a) || ''))[0];
+  const keep = ['tz', 'location', 'about', 'courses', 'classes', 'generalRules', 'timeLimitSec', 'timePenalty', 'pointOut', 'dnfScore', 'timeoutRule', 'scoreButtons', 'scoringSummary', 'ruleset', 'requireTech', 'deckSize', 'judgesPerRun', 'theme', 'accent', 'bannerUrl', 'playlistUrl', 'regForm'];
+  const base = last ? Object.fromEntries(keep.filter(k => last[k] !== undefined).map(k => [k, last[k]])) : {};
+  await G.newContest({...base, compId, theme: c?.theme ?? base.theme ?? '', name: (c?.name || 'New event') + ' – new event'});
+}
+
+export async function orgClick(e) {
+  const t = e.target.closest('[data-o]'); if (!t) return;
+  if (t.dataset.o === 'seasonfinal') { await G.db().set('competitions/' + t.dataset.id, {seasonFinal: !!t.dataset.v}); if (lastSeason) { lastSeason[0] = {...lastSeason[0], seasonFinal: !!t.dataset.v}; loadSeason(...lastSeason); } return; }
+  if (t.dataset.o === 'season') { SEASONTAB.v = t.dataset.v; if (lastSeason) loadSeason(...lastSeason); return; }
+  const a = t.dataset.o, db = G.db();
+  if (a === 'apply') sendApplication();
+  else if (a === 'approve' || a === 'decline') (a === 'approve' ? approve : decline)(t.dataset.id, APPS);
+  else if (a === 'newcomp') { const name = await ask({title: 'New competition', message: 'Competition name:', ok: 'Next'}); if (!name?.trim()) return; const email = await ask({title: 'New competition', message: 'Organizer\u2019s sign-in email (you can add more later):', value: G.user().email, ok: 'Create'}); if (!email?.trim()) return;
+    if (!validEmail(email)) return G.toast('Enter a valid email.');
+    const id = slug(name) + '-' + rand(); await db.set('competitions/' + id, {name: name.trim(), about: '', where: '', website: '', theme: '', status: 'active', createdBy: G.user().uid, ts: Date.now()}, false);
+    await addOrganizer(id, email); location.hash = '#/k/' + id; }
+  else if (a === 'newevent') newEvent(location.hash.split('/')[2]);
+  else if (a === 'savecomp') saveComp(t.dataset.id);
+  else if (a === 'delcomp') { const id = t.dataset.id, n = (G.contests() || []).filter(e => e.compId === id).length;
+    if (n) return G.toast(`It still has ${n} event${n > 1 ? 's' : ''}. Delete or move them first.`);
+    if (!confirm(`Delete the competition "${compById(id)?.name}"? Its team loses access. This can\u2019t be undone.`)) return;
+    await db.del('competitions/' + id); location.hash = '#/admin/comps'; G.toast('Competition deleted.'); }
+  else if (a.startsWith('tm') || ['addorg', 'rmorg', 'coreq', 'plansave', 'tiersave', 'tieradd'].includes(a)) teamClick(t, a);
+}

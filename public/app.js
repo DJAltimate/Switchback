@@ -269,11 +269,15 @@ function actOk(el) {
   if (!(a in ACT_JOBS)) return true;
   const job = ACT_JOBS[a]; return !!job && CAN(job);
 }
+// Screens often redraw only part of a tab (a check-in card opening, the queue moving), so re-check after any change.
+let gateT = 0;
+new MutationObserver(() => { if (!gateT) gateT = requestAnimationFrame(() => { gateT = 0; gateControls(); }); }).observe(document.getElementById('app') || document.body, {childList: true, subtree: true});
 function gateControls() {
   if (STAFF() || !TEAM() || !document.body.dataset.tab || !['checkin', 'run', 'scores', 'prizes'].includes(document.body.dataset.tab)) return;
   document.querySelectorAll('#tabbody [data-a]').forEach(el => { if (!actOk(el)) { if (el.dataset.a === 'ck') el.disabled = true; else el.hidden = true; } });
   document.querySelectorAll('#tabbody [data-job]').forEach(el => { el.hidden = !CAN(el.dataset.job); });
   if (!CAN('walkin')) document.querySelectorAll('#tabbody details.drv').forEach(el => { el.hidden = true; });
+  if (!CAN('free')) document.querySelectorAll('#tabbody [data-a=fp]').forEach(b => { const st = b.closest('.step'); if (st) st.hidden = true; });
 }
 // What each logged action says (t = the button, en = its registration when it has one).
 const runName = t => ST.runs.find(r => r.id === (t.dataset.r || t.dataset.id))?.display || 'a run';
