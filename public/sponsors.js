@@ -136,27 +136,37 @@ export function sponsorWork(app, unsubs) {
     if (!G.user()) { app.innerHTML = '<h1>My sponsor work</h1><div class="card"><p>Sign in with the email the organizer added.</p><a class="btn pri" href="#/signin">Sign in</a></div>'; return; }
     if (!links.length) { app.innerHTML = `<h1>My sponsor work</h1><div class="card"><p>${esc(G.user().email)} doesn't have Sponsor access yet. Ask the organizer to add this email to your sponsor profile.</p></div>`; return; }
     app.innerHTML = '<h1>My sponsor work</h1><p class="sub">The prizes you’re providing. Start each one, mark it complete, then mark it delivered once the organizer has it or it’s shipped. Tick several to change them all at once.</p>' + links.map(l => linkHTML(l)).join('');
-    links.forEach(l => load(l));
+    links.forEach(l => { if (!WK.data[l.compId + '|' + l.sid]) load(l); });
   };
   WK.draw = draw;
   unsubs.push(onMine(draw)); unsubs.push(G.onContests(draw)); unsubs.push(() => { WK = null; });
   draw();
 }
-async function load(l) {
-  const key = l.compId + '|' + l.sid; if (WK.loading.has(key)) return; WK.loading.add(key);
+// Reads that hang (Safari can leave the Firestore connection stalled) are cut off after 8 s, then the whole list is
+// read again straight from the server. Before this, one stalled read left the page on loading placeholders for good.
+const within = (pr, ms = 8000) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error('stalled')), ms))]);
+async function load(l, fresh = false) {
+  const key = l.compId + '|' + l.sid; if (!WK || WK.loading.has(key)) return; WK.loading.add(key);
+  const db = G.db(); let stalled = false;
+  const read = async pr => { try { return await within(pr); } catch (x) { if (x?.message === 'stalled') stalled = true; throw x; } };
+  const list = p => read(fresh ? db.listFresh(p) : db.list(p)), get = p => read(fresh ? db.fresh(p) : db.get(p));
   const evs = (G.contests() || []).filter(e => e.compId === l.compId);
   const out = [];
   for (const e of evs) {
-    let ps = []; try { ps = (await G.db().list(`contests/${e.id}/prizes`)).filter(p => p.sponsorId === l.sid); } catch (x) {}
+    let ps = []; try { ps = (await list(`contests/${e.id}/prizes`)).filter(p => p.sponsorId === l.sid); } catch (x) {}
     if (!ps.length) continue;
-    for (const p of ps.filter(p => p.kind === 'egift')) { try { p._code = await G.db().get(`contests/${e.id}/prizeCodes/${p.id}`); } catch (x) { p._code = null; } }
-    await Promise.all(ps.filter(p => p.make?.needed).map(async p => { try { p._del = await G.db().get(`contests/${e.id}/prizeDelivery/${p.id}`); } catch (x) { p._del = null; } }));
+    for (const p of ps.filter(p => p.kind === 'egift')) { try { p._code = await get(`contests/${e.id}/prizeCodes/${p.id}`); } catch (x) { p._code = null; } }
+    await Promise.all(ps.filter(p => p.make?.needed).map(async p => { try { p._del = await get(`contests/${e.id}/prizeDelivery/${p.id}`); } catch (x) { p._del = null; } }));
     // Class entries, from the public per-class counts (registrations themselves are private); runs as a fallback.
-    let drivers = 0; try { const u = (await G.db().get(`contests/${e.id}/live/classes`))?.use || {}; drivers = Object.values(u).reduce((t, x) => t + (Number(x.used) || 0), 0); } catch (x) {}
-    if (!drivers) try { drivers = new Set((await G.db().list(`contests/${e.id}/runs`)).map(r => r.uid).filter(Boolean)).size; } catch (x) {}
+    let drivers = 0; try { const u = (await get(`contests/${e.id}/live/classes`))?.use || {}; drivers = Object.values(u).reduce((t, x) => t + (Number(x.used) || 0), 0); } catch (x) {}
+    if (!drivers) try { drivers = new Set((await list(`contests/${e.id}/runs`)).map(r => r.uid).filter(Boolean)).size; } catch (x) {}
     out.push({e, ps, drivers});
   }
-  if (!WK) return; WK.data[key] = out; WK.draw();
+  if (!WK) return;
+  WK.loading.delete(key);
+  if (stalled && !fresh) return load(l, true);   // try once more, from the server
+  if (stalled) WK.stalled = (WK.stalled || new Set()).add(key); else WK.stalled?.delete(key);
+  WK.data[key] = out; WK.draw();
 }
 // ---------- the checklist ----------
 const STATUS_ORDER = ['progress', 'todo', 'made', 'delivered'];
@@ -204,13 +214,14 @@ function linkHTML(l) {
   const key = l.compId + '|' + l.sid, rows = WK.data[key];
   const today = new Date().toISOString().slice(0, 10);
   if (!rows) return `<h2>${esc(l.sponsorName)} · ${esc(l.compName)}</h2>${G.sk(2)}`;
+  const slow = WK.stalled?.has(key) ? '<div class="note">The connection is slow, so some prizes may be missing. <a href="#/sponsor" data-sp="reload">Reload</a></div>' : '';
   const up = rows.filter(r => (eventDays(r.e).end || '9999') >= today).sort((a, b) => (eventStart(a.e) || '').localeCompare(eventStart(b.e) || ''));
   const past = rows.filter(r => !up.includes(r)).sort((a, b) => (eventStart(b.e) || '').localeCompare(eventStart(a.e) || ''));
   const all = rows.flatMap(r => r.ps), value = all.reduce((t, p) => t + (Number(p.value) || 0), 0), reach = rows.reduce((t, r) => t + r.drivers, 0);
   const other = up.flatMap(r => r.ps.filter(p => !p.make?.needed).map(p => ({r, p})));
   const pastCard = r => `<div class="card"><h3 style="margin:0">${esc(r.e.name)}</h3><div class="sub">${esc(fmtDays(r.e) || '')}${r.drivers ? ` · ${r.drivers} driver${r.drivers === 1 ? '' : 's'}` : ''}</div>
     ${r.ps.map(p => `<div class="pzchip">${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}<div class="grow"><b>${esc(p.title)}</b> <span class="sub">${esc(where(r.e, p))}${Number(p.value) ? ' · ' + money(p.value) : ''}</span>${p.winner?.display ? `<div class="sub">Won by ${esc(G.dn(p.winner))}</div>` : ''}</div></div>`).join('')}</div>`;
-  return `<h2>${esc(l.sponsorName)} · ${esc(l.compName)}</h2>
+  return slow + `<h2>${esc(l.sponsorName)} · ${esc(l.compName)}</h2>
     <div class="grid3 spstats"><div><b>${all.length}</b><span>prize${all.length === 1 ? '' : 's'} provided</span></div><div><b>${money(value)}</b><span>total value</span></div><div><b>${reach}</b><span>class entries reached</span></div></div>
     ${up.length ? `<div class="card"><h3 style="margin-top:0">Your checklist</h3>${checklist(up, today) || '<p class="muted">Nothing to make for upcoming events.</p>'}</div>` : '<p class="muted">No upcoming prizes.</p>'}
     ${other.length ? `<details class="card"><summary><b>Other prizes you're providing</b> <span class="sub">${other.length}, nothing to make</span></summary>${other.map(x => `<div class="pzchip"><div class="grow"><b>${esc(x.p.title)}</b> <span class="sub">${esc(x.r.e.name)} \u00b7 ${esc(where(x.r.e, x.p))}</span>${x.p.kind === 'egift' ? ` <button class="btn sm" data-sp="code" data-c="${esc(x.r.e.id)}" data-id="${esc(x.p.id)}">${x.p._code?.code ? 'Change code' : 'Enter code'}</button>` : ''}</div></div>`).join('')}</details>` : ''}
@@ -280,6 +291,7 @@ async function codeDialog(cid, pid) {
 }
 async function click(t) {
   const a = t.dataset.sp, db = G.db();
+  if (a === 'reload') { location.reload(); return; }
   if (a === 'add') return editor({});
   if (a === 'edit') { const s = sponsorById(PG.compId, t.dataset.id); if (s) editor(s); return; }
   if (a === 'cancel') { $('#spm')?.remove(); return; }
