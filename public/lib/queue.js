@@ -1,9 +1,10 @@
 // Pure queue logic. No browser or Firebase code, so it can be tested in Node.
+import {driverKey} from './schedule.js';
 // run: {id, uid, classId, courseId, state:'waiting'|'called'|'running'|'done'|'noshow', present, tech, seq, display}
 // rank: optional {runId: place in the published schedule}; runs follow it, then their seq.
 export function deriveQueue({runs, courses, judges = {}, volunteers = [], deckSize = 2, requireTech = false, rank = null, ok = null}) {
   const busy = new Set();
-  runs.forEach(r => { if (r.state === 'running' || r.state === 'called') busy.add(r.uid); });
+  runs.forEach(r => { if (r.state === 'running' || r.state === 'called') busy.add(driverKey(r)); });
   // ok: optional test for "may be called" (the app passes "is on the schedule", i.e. fully checked in).
   const ready = r => r.state === 'waiting' && (ok ? ok(r) : r.present && (!requireTech || r.tech));
   const cand = {};
@@ -21,8 +22,8 @@ export function deriveQueue({runs, courses, judges = {}, volunteers = [], deckSi
   for (let pos = 0; pos < deckSize; pos++) {
     for (let i = 0; i < courses.length; i++) {
       const c = courses[(i + pos) % courses.length];
-      const pick = cand[c.id].find(r => !claimed.has(r.uid) && !out[c.id].onDeck.includes(r));
-      if (pick) { out[c.id].onDeck.push(pick); claimed.add(pick.uid); }
+      const pick = cand[c.id].find(r => !claimed.has(driverKey(r)) && !out[c.id].onDeck.includes(r));
+      if (pick) { out[c.id].onDeck.push(pick); claimed.add(driverKey(pick)); }
     }
   }
   // Judges who are about to run (called, running, or first on deck) must be relieved.

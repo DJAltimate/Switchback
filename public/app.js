@@ -934,7 +934,9 @@ function schedHTML(rows, staff) {
 }
 function notReady() {
   const free = freeRunIds(), cls = id => (ST.c.classes.find(k => k.id === id) || {}).name || '';
-  const list = runsNow().filter(r => r.state === 'waiting').map(r => ({r, miss: checkStatus(r, free)})).filter(x => x.miss.length);
+  // A class pointing at a course that no longer exists (or none) would drop its runs from the schedule without a word.
+  const onCourse = r => (ST.c.courses || []).some(co => co.id === r.courseId);
+  const list = runsNow().filter(r => r.state === 'waiting').map(r => ({r, miss: [...checkStatus(r, free), ...(onCourse(r) ? [] : ['no course: pick one for this class in Setup'])]})).filter(x => x.miss.length);
   if (!list.length) return '';
   return `<details class="card"><summary><b>${list.length} run${list.length > 1 ? 's' : ''} not on the schedule yet</b> <span class="sub">\u00b7 they join when the driver is marked present, teched and paid on Check-in</span></summary>
     ${list.map(({r, miss}) => `<div class="deck row"><div class="grow"><b>${esc(r.display)}</b> <span class="sub">${esc(cls(r.classId))}</span></div>${miss.map(m => `<span class="pill w">${m}</span>`).join('')}</div>`).join('')}</details>`;

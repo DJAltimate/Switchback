@@ -93,6 +93,18 @@ assert.deepEqual(p.rows[0].judges, ['J2', 'J4']); assert.deepEqual(p.rows[0].swa
 // d) Once the clock is running, it's whoever is in the seats: never swap mid-run.
 p = planSchedule({now, courses: [{id: 'c1'}], cycle, nameOf, runs: [R('x1', 'J2', 'c1', 1, {state: 'running', calledAt: now})], onDuty: ['J2', 'J3'], seats: {c1: ['J2']}, balance: 0});
 assert.deepEqual(p.rows[0].judges, ['J2']); assert.deepEqual(p.rows[0].swap, [false]);
+// Youth drivers a parent brings share the parent's account (uid) but are their own drivers: siblings and the parent
+// aren't held apart by the rest rule, and a course doesn't sit idle waiting on someone else's rest.
+p = planSchedule({now, courses, cycle, minGap: 2, runs: [R('p1', 'P', 'c1', 1), R('z1', 'P', 'c1', 2, {kid: 0}), R('i1', 'P', 'c1', 3, {kid: 1}), R('i2', 'P', 'c2', 4, {kid: 1})]});
+assert.deepEqual(p.rows.filter(r => r.courseId === 'c1').map(r => r.id), ['p1', 'z1', 'i1']);
+assert.equal(p.rows.find(r => r.id === 'i2').start, now, 'Ivy runs on c2 right away, not after her family');
+assert.equal(p.rows.find(r => r.id === 'z1').start, now + 6 * M, 'Zed follows his parent straight away');
+// ...but the same youth driver still gets their rest between their own runs.
+p = planSchedule({now, courses: [{id: 'c1'}], cycle, minGap: 2, runs: [R('y1', 'P', 'c1', 1, {kid: 0}), R('y2', 'P', 'c1', 2, {kid: 0}), R('b1', 'B', 'c1', 3), R('d1', 'D', 'c1', 4)]});
+assert.deepEqual(p.rows.map(r => r.id), ['y1', 'b1', 'd1', 'y2']);
+// ...and a parent still never judges their own child's run.
+p = planSchedule({now, courses: [{id: 'c1'}], cycle, nameOf, runs: [R('y1', 'J2', 'c1', 1, {kid: 0})], onDuty: ['J2', 'J3'], seats: {c1: ['J2']}, balance: 0});
+assert.deepEqual(p.rows[0].judges, ['J3']);
 console.log('schedule ok');
 // 12. Empty judge seats, only on courses that still have runs to judge.
 {
