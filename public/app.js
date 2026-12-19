@@ -978,7 +978,7 @@ function schedHTML(rows, staff) {
     ${staff ? (r.state === 'waiting' ? `<span class="smv"><button class="btn sm" data-a="smove" data-r="${r.id}" data-d="-1" aria-label="Move up">▲</button><button class="btn sm" data-a="smove" data-r="${r.id}" data-d="1" aria-label="Move down">▼</button></span>` : '<span></span>') : ''}
   </div>`).join('');
   const filters = `<div class="row schedf"><span class="sub">Course</span><button class="chip ${fc ? '' : 'on'}" data-a="schedc" data-v="">All</button>${(c.courses || []).map(co => `<button class="chip ${fc === co.id ? 'on' : ''}" data-a="schedc" data-v="${co.id}">${esc(co.name)}</button>`).join('')}
-    ${!staff && user && rows.some(r => r.uid === user.uid) ? `<button class="chip ${ST.schedMine ? 'on' : ''}" data-a="schedmine">Only my runs</button>` : ''}</div>`;
+    ${!staff && user && rows.some(r => r.uid === user.uid) ? `<span class="sub" style="margin-left:8px">Show</span><button class="chip ${ST.schedMine ? '' : 'on'}" data-a="schedmine" data-v="" aria-pressed="${ST.schedMine ? 'false' : 'true'}">Everyone</button><button class="chip ${ST.schedMine ? 'on' : ''}" data-a="schedmine" data-v="1" aria-pressed="${ST.schedMine ? 'true' : 'false'}">My runs</button>` : ''}</div>`;
   const empty = ST.runs.length && ST.runs.every(r => r.state === 'done' || r.state === 'noshow') ? `All runs are finished. <a href="#/c/${ST.cid}/results">See the results</a>.` : 'No runs on the schedule yet. Runs appear once the driver is checked in, teched and paid.';
   return filters + `<div class="sched ${staff ? 'staff' : ''} slots${slots}">${body || `<div class="muted" style="padding:12px">${empty}</div>`}</div>`;
 }
@@ -2590,7 +2590,7 @@ document.addEventListener('click', async e => {
 
   else if (a === 'rcview') { ST.rcView = t.dataset.v; try { localStorage.setItem('sb_rcview', t.dataset.v); } catch (e) {} draw('run'); }
   else if (a === 'schedc') { ST.schedCourse = t.dataset.v; draw(ST.tab); }
-  else if (a === 'schedmine') { ST.schedMine = !ST.schedMine; draw(ST.tab); }
+  else if (a === 'schedmine') { ST.schedMine = !!t.dataset.v; draw(ST.tab); }
   else if (a === 'smove') nudgeRun(t.dataset.r, Number(t.dataset.d));
   else if (a === 'jrm') { if (STAFF()) await removeJudge(t.dataset.u); }
   else if (a === 'joff' || a === 'jon') await db.set(`contests/${ST.cid}/judges/${t.dataset.u}`, {off: a === 'joff'});
