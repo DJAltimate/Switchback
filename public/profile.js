@@ -45,7 +45,7 @@ const ord = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 's
 export async function profilePage(app) {
   const user = G.user();
   if (!user) { app.innerHTML = '<div class="card"><h1>My garage</h1><p>Sign in to keep your details, car number and cars between events.</p><a class="btn pri" href="#/signin">Sign in</a></div>'; return; }
-  app.innerHTML = '<div class="card"><h1>My garage</h1><p class="muted">Loading…</p></div>';
+  if (!app.querySelector('.cars')) app.innerHTML = '<div class="card"><h1>My garage</h1><p class="muted">Loading…</p></div>';   // a redraw keeps the page (and its scroll) until the new one is ready
   const [p, cars] = await Promise.all([loadProfile(user.uid), loadCars(user.uid)]);
   const [first, ...rest] = (user.name || '').split(' '), pr = {first: p?.first ?? first ?? '', last: p?.last ?? rest.join(' '), carNumber: p?.carNumber ?? '', notifyReg: p?.notifyReg !== false};
   const editing = G.state.carEdit;
@@ -67,9 +67,9 @@ export async function profilePage(app) {
   <h2>My prizes</h2><div id="myprizes"><p class="muted">Loading…</p></div>
   ${G.isOrg?.() ? payCodesHTML() : ''}
   <h2>Cars</h2>
-  ${editing ? carForm(editing === 'new' ? null : cars.find(c => c.id === editing)) : ''}
+  ${editing === 'new' ? carForm(null) : ''}
   ${(d => d.length ? `<div class="note">Two trucks have the same number: ${d.map(esc).join(', ')}. Give each truck its own number so judges and the scoreboard can tell them apart.</div>` : '')(dupNumbers(cars, pr.carNumber))}
-  <div class="cars">${cars.map(c => `<div class="card car">${c.photo ? `<img class="carphoto" src="${esc(c.photo)}" alt="">` : '<div class="carphoto none">\u{1F699}</div>'}
+  <div class="cars">${cars.map(c => editing === c.id ? carForm(c) : `<div class="card car" id="car_${esc(c.id)}">${c.photo ? `<img class="carphoto" src="${esc(c.photo)}" alt="">` : '<div class="carphoto none">\u{1F699}</div>'}
     <div class="grow"><b>${carNum(c, pr.carNumber) ? `<span class="carnum">#${esc(carNum(c, pr.carNumber))}</span> ` : ''}${esc(c.name)}</b><div class="sub">${esc([c.model, c.scale ? c.scale + ' scale' : ''].filter(Boolean).join(' \u00b7 '))}</div>${c.notes ? `<div class="carnotes">${esc(c.notes)}</div>` : ''}<div class="sub" id="carrec_${c.id}"></div></div>
     <button class="btn sm" data-a="caredit" data-id="${c.id}">Edit</button></div>`).join('') || (editing ? '' : '<p class="muted">No cars yet.</p>')}</div>
   ${editing ? '' : '<p><button class="btn" data-a="caradd">+ Add a car</button></p>'}
@@ -93,6 +93,11 @@ function dupNumbers(cars, dflt) {
   return Object.entries(seen).filter(([, l]) => l.length > 1).map(([n, l]) => `#${n} (${l.join(', ')})`);
 }
 
+// Opening, saving or closing a car keeps you where you were on the page instead of jumping to the top.
+// The top bar stays on screen, so the form is placed just below it.
+const toForm = () => { const f = document.querySelector('.carform'); if (!f) return; const top = document.querySelector('.top'), h = top && getComputedStyle(top).position === 'sticky' ? top.offsetHeight : 0; window.scrollTo({top: f.getBoundingClientRect().top + scrollY - h - 8}); };
+const toCar = id => { const c = id && document.getElementById('car_' + id); if (c) c.scrollIntoView({block: 'center'}); };
+
 export async function profileClick(a, t, app) {
   const user = G.user(); if (!user) return false;
   if (a === 'pfsave') {
@@ -101,15 +106,15 @@ export async function profileClick(a, t, app) {
     await saveProfile(user.uid, {first: $('#pf_first').value.trim().slice(0, 40), last: $('#pf_last').value.trim().slice(0, 40), carNumber: num, notifyReg: !!$('#pf_notify')?.checked});
     G.toast('Saved. It will be filled in next time you register.'); return true;
   }
-  if (a === 'caradd') { G.state.carEdit = 'new'; profilePage(app); return true; }
-  if (a === 'caredit') { G.state.carEdit = t.dataset.id; profilePage(app); return true; }
-  if (a === 'carcancel') { G.state.carEdit = null; profilePage(app); return true; }
+  if (a === 'caradd') { G.state.carEdit = 'new'; await profilePage(app); toForm(); return true; }
+  if (a === 'caredit') { G.state.carEdit = t.dataset.id; await profilePage(app); toForm(); return true; }
+  if (a === 'carcancel') { const id = G.state.carEdit; G.state.carEdit = null; await profilePage(app); toCar(id); return true; }
   if (a === 'cardel') { if (!confirm('Remove this car from your garage? Past results keep its name.')) return true; await G.db().del(`profiles/${user.uid}/cars/${t.dataset.id}`); G.state.carEdit = null; profilePage(app); return true; }
   if (a === 'carsave') {
     const name = $('#cf_name').value.trim(); if (!name) { G.toast('Give the car a name.'); return true; }
     const id = t.dataset.id || 'car' + Date.now().toString(36), f = $('#cf_photo').files[0], d = {name: name.slice(0, 40), number: $('#cf_num').value.trim().replace(/[^\w-]/g, '').slice(0, 4), model: $('#cf_model').value.trim().slice(0, 60), notes: $('#cf_notes').value.trim().slice(0, 600), scale: $('#cf_scale').value, ...(t.dataset.id ? {} : {ts: Date.now()})};
     if (f) { try { d.photo = await shrinkPhoto(f); } catch (e) { G.toast(e.message); return true; } }
-    await G.db().set(`profiles/${user.uid}/cars/${id}`, d); G.state.carEdit = null; profilePage(app); return true;
+    await G.db().set(`profiles/${user.uid}/cars/${id}`, d); G.state.carEdit = null; await profilePage(app); toCar(id); return true;
   }
   return false;
 }
