@@ -2235,7 +2235,12 @@ document.addEventListener('click', async e => {
     try {
       const how = await db.emailLink(v);
       signInPage('', {sent: v, how});
-    } catch (x) { signInPage(/too-many|quota/i.test(x.code || x.message) ? 'Too many sign-in emails were sent. Wait a few minutes, or use Continue with Google.' : x.message); }
+    } catch (x) {
+      const code = x.code || x.message || '';
+      signInPage(/too-many|quota/i.test(code) ? 'Too many sign-in emails were sent. Wait a few minutes, or use Continue with Google.'
+        : /unauthorized-continue-uri|unauthorized-domain/i.test(code) ? `Email sign-in isn\u2019t switched on for ${location.host} yet, so no link was sent. Use Continue with Google for now. (Organizers: add ${location.host} in Firebase \u2192 Authentication \u2192 Settings \u2192 Authorized domains.)`
+        : x.message);
+    }
   }
   else if (a === 'newc') newContest();
   else if (a === 'fs') { try { await document.documentElement.requestFullscreen(); } catch (x) {} }
