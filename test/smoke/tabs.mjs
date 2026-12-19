@@ -68,6 +68,38 @@ for (const t of ['info', 'live', 'schedule', 'results', 'dash', 'run', 'judge', 
 }
 await other.close();
 
+// End-to-end in demo mode: register, check in, then judge one run through to a signed, final score.
+{
+  const o = await ctx.newPage(); await o.route(/^https?:\/\/(?!localhost)/, r => r.abort()); await o.goto(base + 'build.js');
+  const seed = f => o.evaluate(f, cid);
+  await seed(cid => { const d = JSON.parse(localStorage.getItem('rcc_demo')); Object.assign(d['contests/' + cid], {regMode: 'open', regUntil: 0, regCloseAt: {}, published: true}); localStorage.setItem('rcc_demo', JSON.stringify(d)); });
+  const data = () => o.evaluate(() => JSON.parse(localStorage.getItem('rcc_demo')));
+  const before = errors.length;
+  await page.goto(`${base}#/c/${cid}/register`); await page.waitForTimeout(800);
+  await page.evaluate(() => { const f = document.querySelector('#rf'), seen = new Set();
+    f.querySelectorAll('input[type=radio]').forEach(r => { if (!seen.has(r.name)) { seen.add(r.name); r.click(); } });
+    f.querySelectorAll('input[name=ack], input[name=age13]').forEach(c => { if (!c.checked) c.click(); }); });
+  await page.click('#rf [data-rself]'); await page.click('#rf .btn.pri'); await page.waitForTimeout(800);
+  check(!!(await data())[`contests/${cid}/entries/demo-admin`], 'registering saves an entry');
+  await page.goto(`${base}#/c/${cid}/checkin`); await page.waitForTimeout(800);
+  await page.click('#cklist [data-a=tog]'); await page.click('#cklist [data-a=here]:visible'); await page.waitForTimeout(600);
+  check(!!(await data())[`contests/${cid}/entries/demo-admin`]?.present, 'check-in marks the driver present');
+  await seed(cid => { const d = JSON.parse(localStorage.getItem('rcc_demo')), k = d['contests/' + cid].classes[0];
+    d[`contests/${cid}/runs/smoke1`] = {uid: 'smoke', classId: k.id, courseId: k.courseId, k: 0, display: 'Smoke Driver', state: 'called', present: true, tech: true, paid: true, seq: 1};
+    localStorage.setItem('rcc_demo', JSON.stringify(d)); });
+  await page.goto(`${base}#/c/${cid}/judge`); await page.waitForTimeout(800);
+  const step = async (sel, ms = 900) => { const el = await page.$('#tabbody ' + sel); if (!el) return false; await el.click(); await page.waitForTimeout(ms); return true; };
+  const course = await page.evaluate(cid => JSON.parse(localStorage.getItem('rcc_demo'))[`contests/${cid}/runs/smoke1`].courseId, cid);
+  await step(`[data-a=jc][data-c="${course}"]`); await step('[data-a=seat]');
+  const ok = await step('[data-a=jstart]', 5500) && await step('.step button:last-child', 200) && await step('[data-a=jfinish]', 1200) && await step('[data-a=jsubmit]', 1200);
+  const cv = await page.$('#sigpad'); if (cv) { const bb = await cv.boundingBox(); await page.mouse.move(bb.x + 20, bb.y + 20); await page.mouse.down(); for (let i = 0; i < 25; i++) await page.mouse.move(bb.x + 20 + i * 8, bb.y + 20 + (i % 5) * 10); await page.mouse.up(); }
+  await step('[data-a=sigdone]', 2000);
+  const sc = (await data())[`contests/${cid}/scores/smoke1`];
+  check(ok && sc?.status === 'final' && sc.total > 0, `judging a run ends in a final score${sc ? ` (${sc.total})` : ''}`);
+  check(errors.length === before, 'no errors during register, check-in and judging' + (errors.length > before ? ': ' + errors.slice(before).join('; ') : ''));
+  await o.close();
+}
+
 for (const h of ['#/', '#/me', '#/admin', '#/bugs']) {
   const before = errors.length;
   await page.goto(base + h); await page.waitForTimeout(400);
