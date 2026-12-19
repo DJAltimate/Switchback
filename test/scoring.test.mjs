@@ -39,3 +39,16 @@ import {RULESETS} from '../public/lib/rulesets.js';
   }
   console.log('ruleset scoring tests passed');
 }
+{
+  const {tvClock} = await import('../public/lib/scoring.js');
+  const lim = 180000, st = 1_000_000;
+  assert.equal(tvClock(0, null, lim, st).text, '--:--');
+  assert.equal(tvClock(st, null, lim, st + 60000).text, '2:00');          // running, counting down
+  assert.equal(tvClock(st, null, lim, st + 200000).text, 'TIME');
+  // lead judge stopped at 42.3 s: the TV freezes there, however much later it ticks
+  const a = tvClock(st, 42300, lim, st + 60000), b = tvClock(st, '42300', lim, st + 500000);
+  assert.equal(a.text, '0:42.3'); assert.ok(a.stopped && !a.warn);
+  assert.deepEqual(b, a);
+  assert.equal(tvClock(st, 0, lim, st + 9000).text, '0:00.0');            // a stop at 0 still counts as stopped
+  console.log('tv clock tests passed');
+}
