@@ -971,7 +971,7 @@ function schedHTML(rows, staff) {
   };
   const body = list.map(({r, n}) => `<div class="srow ${user && r.uid === user.uid ? 'mine' : ''} st-${r.state}" data-r="${r.id}" data-st="${r.state}">
     ${staff ? (r.state === 'waiting' ? `<span class="sh" data-drag="${r.id}" title="Drag to move" aria-hidden="true">⠇</span>` : '<span></span>') : ''}
-    <span class="sn">${n}</span><span class="stime">${when(r)}</span>
+    ${staff ? `<span class="sn">${n}</span>` : ''}<span class="stime">${when(r)}</span>
     <span class="sname"><b>${esc(dn(r))}</b><small>${esc(cls(r.classId))} · ${esc(course(r.courseId))}</small>${flag(r)}</span>
     ${jcell(r)}
     ${staff ? (r.state === 'waiting' ? `<span class="smv"><button class="btn sm" data-a="smove" data-r="${r.id}" data-d="-1" aria-label="Move up">▲</button><button class="btn sm" data-a="smove" data-r="${r.id}" data-d="1" aria-label="Move down">▼</button></span>` : '<span></span>') : ''}
