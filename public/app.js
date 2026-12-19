@@ -16,7 +16,7 @@ import {qrSVG} from './lib/qr.js';
 import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile, shrinkPhoto, carNum} from './profile.js';
 import {SLOTS, slotOf, mapsToNotes, parseWav, fromB64} from './lib/sounds.js';
 import {ask} from './lib/ask.js';
-import {totals, slotWho, kidName, slotLabel, nick, carKey, slotCar, regChange} from './lib/youth.js';
+import {totals, slotWho, kidName, slotLabel, nick, carKey, slotCar, regChange, upAlert, soonAlert} from './lib/youth.js';
 import {calEvents, icsText, googleLinks} from './lib/ics.js';
 import {TZS, DEFAULT_TZ, tzOf, eventDays, eventStart, regState, regFields, regLine, fmtWhen, fmtDays, closeShown} from './lib/regwindow.js';
 import {initSponsors, sponsorsPage, sponsorWork, watchSponsors, onSponsors, sponsorStrip, watchMine, onMine, mySponsorLinks} from './sponsors.js';
@@ -883,10 +883,10 @@ function alertsFor(prev, next, sent) {
   const msgs = [], t = now(), course = id => (ST.c.courses || []).find(x => x.id === id)?.name || 'the course';
   next.forEach((r, i) => {
     if (!r.uid) return;
-    if (r.state === 'called') { if ((ST.runs || []).find(x => x.id === r.id)?.upSent) sent[r.id + ':up'] = sent[r.id + ':up'] || t; if (!sent[r.id + ':up']) { sent[r.id + ':up'] = t; msgs.push({uid: r.uid, title: 'You’re up!', body: `${r.display}: go to ${course(r.courseId)} now.`, tag: 'run-' + r.id}); } return; }
+    if (r.state === 'called') { if ((ST.runs || []).find(x => x.id === r.id)?.upSent) sent[r.id + ':up'] = sent[r.id + ':up'] || t; if (!sent[r.id + ':up']) { sent[r.id + ':up'] = t; msgs.push({uid: r.uid, ...upAlert(r, course(r.courseId)), tag: 'run-' + r.id}); } return; }
     if (r.state !== 'waiting') return;
     const ahead = next.slice(0, i).filter(x => x.courseId === r.courseId).length;
-    if (r.present && ahead <= 2 && !sent[r.id + ':soon']) { sent[r.id + ':soon'] = t; msgs.push({uid: r.uid, title: ahead ? `${ahead} run${ahead > 1 ? 's' : ''} ahead of you` : 'You’re next', body: `${r.display} on ${course(r.courseId)}. Head to the start area.`, tag: 'run-' + r.id}); return; }
+    if (r.present && ahead <= 2 && !sent[r.id + ':soon']) { sent[r.id + ':soon'] = t; msgs.push({uid: r.uid, ...soonAlert(r, ahead, course(r.courseId)), tag: 'run-' + r.id}); return; }
     if (prev.length && orderChanged(prev, next, r.id) && t - (sent[r.uid + ':moved'] || 0) > 120e3) {
       sent[r.uid + ':moved'] = t;
       msgs.push({uid: r.uid, title: 'Your run order changed', body: `${r.display}: now #${ahead + 1} on ${course(r.courseId)}, about ${fmtClock(r.start)}.`, tag: 'order-' + r.uid});
