@@ -233,6 +233,12 @@ If the publish step fails with a permission error, the message names the missing
 `switchback-rules-ci` in IAM (for example **Cloud Datastore Viewer** for a `datastore.databases...` permission) and run it again.
 The repo is public, but secrets are never shown in logs or to pull requests from forks.
 
+## Pull-request previews (Cloudflare)
+
+Cloudflare builds a preview of every pull request. Previews use the `previews` section of `wrangler.jsonc`, which
+points them at a separate R2 bucket so they can't touch real backups. One-time setup: Cloudflare → R2 → Create bucket
+named `switchback-backups-preview`. Previews get no secrets (no email, no service account) and run no nightly jobs.
+
 ## Nightly backups (and the service account)
 
 One-time setup:
