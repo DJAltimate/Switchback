@@ -5,6 +5,12 @@ import morphdom from './morphdom.js';
 
 const typing = el => el === document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
 
+// Things to redo on the patched part after every paint (e.g. hiding controls a person isn't allowed to use).
+// Needed because a patch that only changes attributes doesn't count as a page change for a MutationObserver
+// watching for added or removed elements.
+const after = new Set();
+export const afterPaint = fn => { after.add(fn); return () => after.delete(fn); };
+
 export function paint(el, html) {
   if (!el) return;
   const to = el.cloneNode(false); to.innerHTML = html;
@@ -18,4 +24,5 @@ export function paint(el, html) {
       return true;
     }
   });
+  after.forEach(fn => { try { fn(el); } catch (e) { console.warn(e); } });
 }

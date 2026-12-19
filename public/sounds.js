@@ -41,7 +41,7 @@ export function soundsPage(app, unsubs, compId) {
   unsubs.push(() => { G.stop(); PAGE = null; });
   draw();
 }
-const canEdit = () => { const u = G.user(), c = PAGE?.comp; if (!u || !c) return false; return !!u.admin || (u.verified !== false && (c.modEmails || []).includes(String(u.email || '').toLowerCase())); };
+const canEdit = () => { const u = G.user(), c = PAGE?.comp; if (!u || !c) return false; return !!u.admin || G.isMod(c.id); };
 
 function view() {
   const c = PAGE.comp;

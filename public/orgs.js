@@ -1,12 +1,14 @@
-import {regState, eventStart} from './lib/regwindow.js';
+import {regState, eventStart, eventDays} from './lib/regwindow.js';
 import {ask} from './lib/ask.js';
 import {watchSponsors, onSponsors, sponsorStrip} from './sponsors.js';
 import {RULESETS} from './lib/rulesets.js';
 import {seasonStandings, DEFAULT_POINTS} from './lib/season.js';
-// Competitions (series of events), moderators, organizer applications and the admin page.
-// Roles: admin (everything, everywhere), moderator (their own competitions and those competitions' events),
-// and everyone else (registrants, competitors, spectators).
-let G = {}, COMPS = [], compsUnsub = null, APPS = [];
+import {roleAt, can as canRole, isOrganizer, memberId, memberRecord, validEmail, PERM_GROUPS, PRESETS, presetOf, permLabel, untilAfter, modActive} from './lib/roles.js';
+import {betaPlan, DEFAULT_TIERS, LIMIT_KEYS, limitsOf, canAddEvent, eventUsage, usageLevel} from './lib/plans.js';
+// Competitions (series of events), their teams, organizer applications and the admin page.
+// Roles (public/lib/roles.js): admin (everything, everywhere), organizer (their own competitions and those
+// competitions' events), moderator (contest-day helpers with the jobs an organizer switched on), and everyone else.
+let G = {}, COMPS = [], compsUnsub = null, APPS = [], MINE = [], mineUnsub = null, mineFor = '';
 const listeners = new Set();
 const $ = s => document.querySelector(s);
 
@@ -19,13 +21,29 @@ export function watchComps() {
   if (compsUnsub) return;
   compsUnsub = G.db().watch('competitions', cs => { COMPS = cs.sort((a, b) => String(a.name).localeCompare(String(b.name))); listeners.forEach(f => { try { f(COMPS); } catch (e) {} }); });
 }
-export function isModOf(compId) {
-  const u = G.user(), c = compById(compId); if (!u || !c) return false;
-  return u.verified !== false && (c.modEmails || []).includes(String(u.email || '').toLowerCase());
+// This person's own team records (organizer or moderator of which competitions). Called whenever sign-in changes.
+export function watchTeam() {
+  const u = G.user(), key = u ? u.uid + ':' + String(u.email || '').toLowerCase() : '';
+  if (key === mineFor) return; mineFor = key; mineUnsub?.(); mineUnsub = null; MINE = [];
+  if (u?.email) mineUnsub = G.db().watchWhere('members', 'email', String(u.email).toLowerCase(), l => { MINE = l || []; listeners.forEach(f => { try { f(COMPS); } catch (e) {} }); });
+  if (u?.admin) migrateOnce();
+  if (u && !tiersOn) { tiersOn = true; G.db().watch('config/tiers', d => { TIERS = d?.list?.length ? d.list : null; }); }
 }
-export const myComps = () => { const u = G.user(); return u?.admin ? COMPS : COMPS.filter(c => isModOf(c.id)); };
-// Staff of an event = admin, or moderator of the event's competition.
-export const isStaffOf = contest => !!G.user()?.admin || (!!contest?.compId && isModOf(contest.compId));
+let tiersOn = false;
+export const myMembers = () => MINE;
+// Organizer of a competition (admins count as organizers everywhere).
+export const isOrgOf = compId => isOrganizer(G.user(), MINE, compId);
+export const myComps = () => { const u = G.user(); return u?.admin ? COMPS : COMPS.filter(c => isOrgOf(c.id)); };
+// Competitions where this person helps as a moderator (in force for at least one event, or every event).
+export const myModComps = () => COMPS.filter(c => MINE.some(m => m.compId === c.id && m.role === 'moderator' && (!m.until || Date.now() < m.until)));
+// For an event: 'admin', 'organizer', 'moderator', 'none' or 'visitor'.
+export const roleOf = contest => roleAt(G.user(), MINE, contest);
+// Staff of an event = admin or organizer of its competition: everything, including setup.
+export const isStaffOf = contest => ['admin', 'organizer'].includes(roleOf(contest));
+// Anyone on the event's team, moderators included.
+export const onTeamOf = contest => ['admin', 'organizer', 'moderator'].includes(roleOf(contest));
+// One job (or any of a list) at an event. Organizers and admins can do them all.
+export const canDo = (contest, perm) => canRole(G.user(), MINE, contest, perm);
 
 const esc = s => G.esc(s);
 const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'comp';
@@ -70,13 +88,14 @@ async function sendApplication() {
 // ---------- admin page ----------
 export function adminPage(app, unsubs) {
   const u = G.user(); if (!u?.admin) { location.hash = '#/'; return; }
-  app.innerHTML = `<h1>Admin</h1><div class="tabs"><a class="tab on" href="#/admin">Applications</a><a class="tab" href="#/admin/comps">Competitions</a><a class="tab" href="#/bugs">Bugs</a></div><div id="adm">${G.sk(3)}</div>`;
-  if (location.hash.startsWith('#/admin/comps')) { app.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('on', i === 1)); return compsAdmin(); }
+  app.innerHTML = `<h1>Admin</h1><div class="tabs"><a class="tab on" href="#/admin">Applications</a><a class="tab" href="#/admin/comps">Competitions</a><a class="tab" href="#/admin/plans">Plans</a><a class="tab" href="#/bugs">Bugs</a></div><div id="adm">${G.sk(3)}</div>`;
+  if (location.hash.startsWith('#/admin/comps')) { app.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('on', i === 1)); return compsAdmin(unsubs); }
+  if (location.hash.startsWith('#/admin/plans')) { app.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('on', i === 2)); return plansAdmin(unsubs); }
   // If the live feed hasn't delivered in 6 s (Safari can leave it stalled), read the list straight from the server once.
   let got = false;
   const show = all => { APPS = all; const el = $('#adm'); if (!el) return;
     const rows = all.sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || b.ts - a.ts);
-    el.innerHTML = rows.length ? rows.map(a => `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(a.compName)}</h3><span class="pill ${a.status === 'approved' ? '' : 'w'}">${esc(a.status)}</span></div>
+    el.innerHTML = rows.length ? rows.map(a => a.kind === 'coorg' ? coorgCard(a) : `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(a.compName)}</h3><span class="pill ${a.status === 'approved' ? '' : 'w'}">${esc(a.status)}</span></div>
       <div class="sub">${esc(a.name)} · ${esc(a.email)} · ${new Date(a.ts).toLocaleDateString()}</div>
       <p>${esc(a.where)}${a.website ? ` · <a href="${esc(/^https?:/.test(a.website) ? a.website : 'https://' + a.website)}" target="_blank" rel="noopener">${esc(a.website)}</a>` : ''}</p>
       <p class="sub">Rules: ${esc(a.rules)} · ${esc(a.often)}</p><div class="rules">${esc(a.about)}</div>
@@ -92,17 +111,57 @@ export function adminPage(app, unsubs) {
   }, 6000);
   unsubs.push(() => clearTimeout(t));
 }
-function compsAdmin() {
+function compsAdmin(unsubs) {
+  let all = [];
   const draw = () => { const el = $('#adm'); if (!el) return;
-    el.innerHTML = `<button class="btn pri" data-o="newcomp">+ New competition</button>` + (COMPS.length ? COMPS.map(c => `<a class="card ev" href="#/k/${c.id}"><div class="in"><h3>${esc(c.name)}</h3><div class="sub">${(c.modEmails || []).map(esc).join(', ') || 'No moderators yet'}</div></div></a>`).join('') : '<div class="empty">No competitions yet.</div>'); };
+    el.innerHTML = `<button class="btn pri" data-o="newcomp">+ New competition</button>` + (COMPS.length ? COMPS.map(c => { const team = all.filter(m => m.compId === c.id), orgs = team.filter(m => m.role === 'organizer'), mods = team.filter(m => m.role === 'moderator');
+      return `<a class="card ev" href="#/k/${c.id}"><div class="in"><h3>${esc(c.name)}</h3><div class="sub">${orgs.map(m => esc(m.email)).join(', ') || 'No organizers yet'}${mods.length ? ` \u00b7 ${mods.length} moderator${mods.length > 1 ? 's' : ''}` : ''}</div></div></a>`; }).join('') : '<div class="empty">No competitions yet.</div>'); };
   draw(); const off = onComps(draw); G.addUnsub(off);
+  unsubs.push(G.db().watch('members', l => { all = l || []; draw(); }));
+}
+// A co-organizer request from an organizer: approving it makes the invited person an organizer.
+function coorgCard(a) {
+  return `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Co-organizer for ${esc(a.compName)}</h3><span class="pill ${a.status === 'approved' ? '' : 'w'}">${esc(a.status)}</span></div>
+    <div class="sub">Asked by ${esc(a.name || '')} ${esc(a.email)} \u00b7 ${new Date(a.ts).toLocaleDateString()}</div>
+    <p>Add <b>${esc(a.inviteEmail)}</b>${a.inviteName ? ` (${esc(a.inviteName)})` : ''} as an organizer.</p>${a.about ? `<div class="rules">${esc(a.about)}</div>` : ''}
+    ${a.status === 'pending' ? `<div class="row"><button class="btn pri" data-o="approve" data-id="${a.id}">Approve</button><button class="btn" data-o="decline" data-id="${a.id}">Decline</button></div>` : a.reason ? `<p class="sub">Reason: ${esc(a.reason)}</p>` : ''}</div>`;
+}
+// An organizer record for someone (admins only; the rules refuse anyone else).
+async function addOrganizer(compId, email, name = '') {
+  const r = memberRecord({email, compId, role: 'organizer', name, addedBy: G.user()?.email || ''}); if (typeof r === 'string') return G.toast(r);
+  await G.db().set('members/' + memberId(email, compId), r, false);
+  if (!(await G.db().get('plans/' + compId).catch(() => null))) await G.db().set('plans/' + compId, betaPlan(), false);
+}
+// One-time move from the old moderator list (competitions.modEmails) to organizer records, and a free beta plan for
+// every competition. Runs on an admin's device; safe to run again.
+let migrated = false;
+function migrateOnce() {
+  const go = async () => {
+    if (migrated || !COMPS.length || !G.user()?.admin) return; migrated = true; const db = G.db(); let moved = 0;
+    for (const c of COMPS) {
+      try {
+        for (const em of (c.modEmails || [])) { if (!(await db.get('members/' + memberId(em, c.id)))) { await addOrganizer(c.id, em); moved++; } }
+        if ((c.modEmails || []).length || (c.moderators || []).length) await db.set('competitions/' + c.id, {modEmails: [], moderators: []});
+        if (!(await db.get('plans/' + c.id))) await db.set('plans/' + c.id, betaPlan(c.ts || Date.now()), false);
+      } catch (e) { console.warn('team move', c.id, e); }
+    }
+    if (moved) G.toast(`Moved ${moved} organizer${moved > 1 ? 's' : ''} to the new team records.`);
+  };
+  if (COMPS.length) go(); else { const off = onComps(() => { off(); go(); }); }
 }
 async function approve(id, all) {
   const a = all.find(x => x.id === id); if (!a || a.status !== 'pending') return;
-  if (!confirm(`Approve ${a.compName}? ${a.name} (${a.email}) becomes its moderator.`)) return;
+  if (a.kind === 'coorg') {
+    if (!confirm(`Make ${a.inviteEmail} a co-organizer of ${a.compName}? They get full organizer access once they sign in with that email.`)) return;
+    await G.db().set('members/' + memberId(a.inviteEmail, a.compId), memberRecord({email: a.inviteEmail, compId: a.compId, role: 'organizer', name: a.inviteName || '', addedBy: G.user().email}), false);
+    await G.db().set('applications/' + id, {status: 'approved', decidedAt: Date.now(), decidedBy: G.user().email});
+    post('/api/decision', {appId: id}); G.toast(`${a.inviteEmail} is now a co-organizer. ${a.name || a.email} has been emailed.`); return;
+  }
+  if (!confirm(`Approve ${a.compName}? ${a.name} (${a.email}) becomes its organizer.`)) return;
   const compId = slug(a.compName) + '-' + rand();
   await G.db().set('competitions/' + compId, {name: a.compName, about: a.about || '', where: a.where || '', website: a.website || '', rules: a.rules || '', theme: '', status: 'active',
-    moderators: [a.uid], modEmails: [String(a.email).toLowerCase()], createdBy: G.user().uid, ts: Date.now(), fromApp: id}, false);
+    createdBy: G.user().uid, ts: Date.now(), fromApp: id}, false);
+  await addOrganizer(compId, a.email, a.name);
   await G.db().set('applications/' + id, {status: 'approved', compId, decidedAt: Date.now(), decidedBy: G.user().email});
   post('/api/decision', {appId: id}); G.toast(`Approved. ${a.name} has been emailed.`);
 }
@@ -118,7 +177,7 @@ async function decline(id, all) {
 const SEASON = {}, SEASONTAB = {}; let lastSeason = null;
 // Season awards (optional per competition): overall top 3 and each class leader. A moderator marks the season final.
 function seasonChamps(c, s) {
-  const nm = r => `${r.carNumber ? '#' + esc(r.carNumber) + ' ' : ''}${esc(r.name)}`, fin = !!c.seasonFinal, staff = isModOf(c.id) || !!G.user()?.admin;
+  const nm = r => `${r.carNumber ? '#' + esc(r.carNumber) + ' ' : ''}${esc(r.name)}`, fin = !!c.seasonFinal, staff = isOrgOf(c.id) || !!G.user()?.admin;
   return `<div class="card sschamps"><h3 style="margin-top:0">Season champions ${fin ? '<span class="pill">final</span>' : '<span class="pill w">so far</span>'}</h3>
     <div class="row wrap">${s.overall.filter(r => r.rank <= 3).map(r => `<div class="sschamp r${r.rank}"><b>${['', '1st', '2nd', '3rd'][r.rank]} overall</b><div>${nm(r)}</div><div class="sub">${r.points} pts</div></div>`).join('')}</div>
     ${s.byClass.length ? `<div class="sub" style="margin-top:8px">${s.byClass.map(k => k.rows[0] ? `<b>${esc(k.name)}:</b> ${nm(k.rows[0])}` : '').filter(Boolean).join(' \u00b7 ')}</div>` : ''}
@@ -149,7 +208,10 @@ async function loadSeason(c, evs) {
 }
 export function compPage(app, unsubs, compId) {
   const draw = () => {
-    const c = compById(compId), u = G.user(), staff = !!u?.admin || isModOf(compId);
+    const c = compById(compId), u = G.user(), staff = isOrgOf(compId);
+    if (staff && !TEAMSUB[compId]) { TEAMSUB[compId] = G.db().watchWhere('members', 'compId', compId, l => { TEAM[compId] = l || []; drawTeam(compId); });
+      PLANSUB[compId] = G.db().watch('plans/' + compId, p => { PLAN[compId] = p; drawTeam(compId); });
+      unsubs.push(() => { TEAMSUB[compId]?.(); PLANSUB[compId]?.(); delete TEAMSUB[compId]; delete PLANSUB[compId]; EDIT = null; }); }
     if (!c) { app.innerHTML = COMPS.length ? '<h1>Competition not found</h1><a href="#/">Back to events</a>' : G.sk(3); return; }
     G.theme(c.theme || '');
     const evs = (G.contests() || []).filter(e => e.compId === compId && (e.published || staff)).sort((a, b) => (eventStart(b) || '').localeCompare(eventStart(a) || ''));
@@ -159,7 +221,7 @@ export function compPage(app, unsubs, compId) {
     ${evs.map(e => `<a class="card ev" href="#/c/${e.id}/info"><div class="band"></div><div class="in"><h3>${esc(e.name)} ${e.published ? '' : '<span class="pill w">draft</span>'}${regState(e).open ? '<span class="pill">registration open</span>' : ''}</h3><div class="sub">${esc(G.dateStr(e) || 'Dates coming soon')}</div></div></a>`).join('') || '<div class="empty">No events yet.</div>'}
     ${sponsorStrip(compId)}${staff ? `<p><a class="btn" href="#/k/${esc(compId)}/sponsors">Sponsors and Sponsor access</a></p>` : ''}
     <h2>Season standings</h2><div id="season"></div>
-    ${staff ? compSettings(c) : ''}`;
+    ${staff ? `<h2>Team</h2><div id="team">${teamHTML(c)}</div>` + compSettings(c) : ''}`;
     loadSeason(c, evs);
   };
   draw(); unsubs.push(onComps(draw)); unsubs.push(G.onContests(draw)); unsubs.push(watchSponsors(compId)); unsubs.push(onSponsors(id => { if (id === compId) draw(); }));
@@ -167,7 +229,7 @@ export function compPage(app, unsubs, compId) {
 function compSettings(c) {
   const u = G.user();
   return `<div class="card"><h3>Sound pack</h3><p class="sub">The countdown, timer and call sounds for every event in this competition. Upload your own clips or design tones.</p><a class="btn" href="#/k/${c.id}/sounds">Edit sounds</a></div>
-  <div class="card"><h3>Competition settings</h3><p class="sub">Only you and the other moderators see this.</p>
+  <div class="card"><h3>Competition settings</h3><p class="sub">Only you and the other organizers see this.</p>
   <label class="f">Name</label><input type="text" id="cs-name" maxlength="80" value="${esc(c.name)}">
   <label class="f">Where</label><input type="text" id="cs-where" maxlength="120" value="${esc(c.where || '')}">
   <label class="f">Website</label><input type="text" id="cs-web" maxlength="200" value="${esc(c.website || '')}">
@@ -177,24 +239,163 @@ function compSettings(c) {
   <label class="f">Events that count</label><select id="cs-best"><option value="0" ${!Number(c.bestN) ? 'selected' : ''}>Every event</option>${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<option value="${n}" ${Number(c.bestN) === n ? 'selected' : ''}>Each driver's best ${n}</option>`).join('')}</select>
   <label class="f" style="font-weight:400"><input type="checkbox" id="cs-awards" ${c.seasonAwards ? 'checked' : ''}> Season awards: show the season champions (overall top 3 and each class winner) on this page</label>
   <button class="btn pri" data-o="savecomp" data-id="${c.id}">Save</button>
-  ${u?.admin ? `<p class="sub" style="margin-top:14px">Delete this competition: it must have no events left. Delete or move its events first.</p><button class="btn warn sm" data-o="delcomp" data-id="${c.id}">Delete competition\u2026</button>` : ''}
-  <h3>Moderators</h3><p class="sub">Moderators can create and run this competition’s events. Add someone by the email they sign in with.</p>
-  ${(c.modEmails || []).map(e => `<div class="row" style="justify-content:space-between"><span>${esc(e)}${e === String(u?.email || '').toLowerCase() ? ' <span class="sub">(you)</span>' : ''}</span>${(c.modEmails || []).length > 1 ? `<button class="rm" data-o="rmmod" data-id="${c.id}" data-e="${esc(e)}">remove</button>` : ''}</div>`).join('')}
-  <div class="row"><input type="email" id="cs-mod" class="grow" placeholder="name@example.com"><button class="btn" data-o="addmod" data-id="${c.id}">Add</button></div></div>`;
+  ${u?.admin ? `<p class="sub" style="margin-top:14px">Delete this competition: it must have no events left. Delete or move its events first.</p><button class="btn warn sm" data-o="delcomp" data-id="${c.id}">Delete competition\u2026</button>` : ''}</div>`;
 }
 async function saveComp(id) {
   const v = s => ($(s)?.value || '').trim(), name = v('#cs-name'); if (name.length < 2) return G.toast('Enter a name.');
   const points = v('#cs-points').split(/[,\s]+/).map(Number).filter(n => Number.isFinite(n) && n >= 0).slice(0, 50);
   await G.db().set('competitions/' + id, {name, where: v('#cs-where'), website: v('#cs-web'), about: v('#cs-about'), theme: $('#cs-theme').value, points: points.length ? points : DEFAULT_POINTS, bestN: Number($('#cs-best').value) || 0, seasonAwards: !!$('#cs-awards')?.checked}); Object.keys(SEASON).forEach(k => delete SEASON[k]); G.toast('Saved.');
 }
-// Moderators are matched by the verified email they sign in with.
-async function modEdit(id, fn) {
-  const c = compById(id); if (!c) return;
-  const emails = fn([...(c.modEmails || [])]); if (!emails.length) return G.toast('A competition needs at least one moderator.');
-  await G.db().set('competitions/' + id, {modEmails: emails});
+// ---------- team: organizers and moderators ----------
+// TEAM[compId] = the competition's member records; PLAN[compId] = its plan; EDIT = the moderator being edited.
+const TEAM = {}, TEAMSUB = {}, PLAN = {}, PLANSUB = {};
+let EDIT = null, TIERS = null;
+const fmtDay = ms => new Date(ms).toLocaleDateString([], {month: 'short', day: 'numeric', year: 'numeric'});
+function compEvents(compId) { return (G.contests() || []).filter(e => e.compId === compId).sort((a, b) => (eventStart(b) || '').localeCompare(eventStart(a) || '')); }
+function drawTeam(compId) { const el = document.getElementById('team'), c = compById(compId); if (el && c) el.innerHTML = teamHTML(c); }
+function modSummary(m, evs) {
+  const jobs = (m.perms || []).map(permLabel), now = Date.now();
+  const scope = m.events?.length ? m.events.map(id => evs.find(e => e.id === id)?.name || 'an event').join(', ') : 'All events';
+  const end = m.until ? (now >= m.until ? '<span class="pill w">access ended</span>' : `until ${fmtDay(m.until)}`) : '';
+  return `${jobs.length ? esc(jobs.slice(0, 4).join(', ')) + (jobs.length > 4 ? ` +${jobs.length - 4}` : '') : 'No jobs yet'}<br>${esc(scope)}${end ? ' \u00b7 ' + end : ''}`;
 }
+function teamHTML(c) {
+  const u = G.user(), me = String(u?.email || '').toLowerCase(), list = TEAM[c.id] || [], evs = compEvents(c.id);
+  const orgs = list.filter(m => m.role === 'organizer').sort((a, b) => a.email.localeCompare(b.email));
+  const mods = list.filter(m => m.role === 'moderator').sort((a, b) => a.email.localeCompare(b.email));
+  const plan = PLAN[c.id];
+  return `<div class="card"><h3>Organizers</h3><p class="sub">Organizers run everything for this competition: events, setup, scoring, prizes, money and the team.</p>
+    ${orgs.map(m => `<div class="row tmrow"><span class="grow">${esc(m.name ? m.name + ' \u00b7 ' : '')}${esc(m.email)}${m.email === me ? ' <span class="sub">(you)</span>' : ''}</span>${u?.admin ? `<button class="rm" data-o="rmorg" data-e="${esc(m.email)}" data-id="${c.id}">remove</button>` : ''}</div>`).join('') || '<p class="muted">No organizers yet.</p>'}
+    ${u?.admin ? `<div class="row"><input type="email" id="tm-org" class="grow" placeholder="name@example.com" aria-label="New organizer's email"><button class="btn" data-o="addorg" data-id="${c.id}">Add organizer</button></div>`
+      : `<details class="tmreq"><summary>Request a co-organizer</summary><p class="sub">An admin reviews the request. Once approved, they get full organizer access.</p>
+        <label class="f" for="tm-coemail">Their sign-in email</label><input type="email" id="tm-coemail" placeholder="name@example.com">
+        <label class="f" for="tm-coname">Their name</label><input type="text" id="tm-coname" maxlength="60">
+        <label class="f" for="tm-conote">Note for the admin <span class="muted">(optional)</span></label><textarea id="tm-conote" rows="2" maxlength="500"></textarea>
+        <button class="btn" data-o="coreq" data-id="${c.id}">Send request</button></details>`}</div>
+  <div class="card"><h3>Moderators</h3><p class="sub">Helpers for contest day. They only get the jobs you switch on, and can never change setup, classes, fees, scoring rules, prizes or sponsors, or add other moderators.</p>
+    ${mods.map(m => `<div class="row tmrow ${EDIT?.email === m.email ? 'on' : ''}"><div class="grow"><b>${esc(m.name || m.email)}</b>${m.name ? ` <span class="sub">${esc(m.email)}</span>` : ''}<div class="sub">${modSummary(m, evs)}</div></div><button class="btn sm" data-o="tmedit" data-e="${esc(m.email)}" data-id="${c.id}">Edit</button></div>`).join('') || '<p class="muted">No moderators yet.</p>'}
+    ${EDIT && EDIT.compId === c.id ? modEditor(c, evs) : `<button class="btn pri" data-o="tmnew" data-id="${c.id}">+ Add a moderator</button>`}</div>
+  ${plan ? planCard(c, plan, evs) : ''}`;
+}
+const sw = (on, label, attrs) => `<button type="button" class="sw ${on ? 'on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(label)}" ${attrs}><i></i></button>`;
+function modEditor(c, evs) {
+  const E = EDIT, pre = presetOf(E.perms), upcoming = evs.filter(e => (eventDays(e).end || eventStart(e) || '9999') >= new Date().toISOString().slice(0, 10) || E.events.includes(e.id));
+  return `<div class="tmedit"><h3>${E.existing ? 'Edit ' + esc(E.name || E.email) : 'Add a moderator'}</h3>
+    ${E.existing ? '' : `<label class="f" for="tm-email">Their sign-in email</label><input type="email" id="tm-email" data-tm="email" value="${esc(E.email)}" placeholder="name@example.com">`}
+    <label class="f" for="tm-name">Name <span class="muted">(shown to other organizers)</span></label><input type="text" id="tm-name" data-tm="name" maxlength="60" value="${esc(E.name)}">
+    <div class="sec">Start from a preset</div><div class="row wrap">${PRESETS.map(p => `<button type="button" class="chip ${pre === p.id ? 'on' : ''}" data-o="tmpreset" data-v="${p.id}">${esc(p.label)}</button>`).join('')}<button type="button" class="chip" data-o="tmpreset" data-v="">Clear all</button></div>
+    ${PERM_GROUPS.map(([g, ps]) => `<div class="sec">${esc(g)}</div>${ps.map(p => `<div class="row tmperm"><div class="grow"><b>${esc(p.label)}</b>${p.risky ? ' <span class="pill w">sensitive</span>' : ''}<div class="sub">${esc(p.desc)}</div></div>${sw(E.perms.includes(p.id), p.label, `data-o="tmperm" data-v="${p.id}"`)}</div>`).join('')}`).join('')}
+    <div class="sec">Which events</div>
+    <div class="row wrap"><button type="button" class="chip ${E.events.length ? '' : 'on'}" data-o="tmevall">All events</button>${upcoming.map(e => `<button type="button" class="chip ${E.events.includes(e.id) ? 'on' : ''}" data-o="tmev" data-v="${e.id}">${esc(e.name)}</button>`).join('')}</div>
+    <div class="sec">Access ends</div>
+    <select data-tm="end" aria-label="Access ends">${E.events.length ? `<option value="events" ${E.end === 'events' ? 'selected' : ''}>When the chosen events end</option>` : ''}<option value="date" ${E.end === 'date' ? 'selected' : ''}>On a date</option><option value="never" ${E.end === 'never' ? 'selected' : ''}>Never (until removed)</option></select>
+    ${E.end === 'date' ? `<input type="date" data-tm="date" value="${esc(E.date || '')}" aria-label="Last day of access">` : ''}
+    <div class="row" style="margin-top:12px"><button class="btn pri" data-o="tmsave" data-id="${c.id}">Save</button><button class="btn" data-o="tmcancel" data-id="${c.id}">Cancel</button>${E.existing ? `<button class="btn warn sm" style="margin-left:auto" data-o="tmrm" data-id="${c.id}">Remove</button>` : ''}</div></div>`;
+}
+function editFrom(c, m) {
+  const until = m?.until || 0, evs = m?.events || [];
+  EDIT = {compId: c.id, existing: !!m, email: m?.email || '', name: m?.name || '', perms: [...(m?.perms || [])], events: [...evs],
+    end: !until ? 'never' : evs.length && Math.abs(until - untilAfter(evs.map(id => eventDays(compEvents(c.id).find(e => e.id === id) || {}).end).filter(Boolean))) < 60e3 ? 'events' : 'date',
+    date: until ? new Date(until - 864e5).toISOString().slice(0, 10) : ''};
+}
+// Typing in the editor is kept, so a live update elsewhere doesn't wipe it.
+document.addEventListener('input', e => { const f = e.target.dataset?.tm; if (EDIT && f) { EDIT[f] = e.target.value; } });
+document.addEventListener('change', e => { const f = e.target.dataset?.tm; if (EDIT && (f === 'end' || f === 'date')) { EDIT[f] = e.target.value; drawTeam(EDIT.compId); } });
+async function teamClick(t, a) {
+  const db = G.db(), compId = t.dataset.id || EDIT?.compId, c = compById(compId), me = G.user();
+  if (a === 'addorg') { const em = ($('#tm-org')?.value || '').trim(); if (!validEmail(em)) return G.toast('Enter a valid email.'); await addOrganizer(compId, em); G.toast(`${em} is now an organizer once they sign in with that email.`); return; }
+  if (a === 'rmorg') { const em = t.dataset.e, n = (TEAM[compId] || []).filter(m => m.role === 'organizer').length;
+    if (n <= 1) return G.toast('A competition needs at least one organizer.'); if (!confirm(`Remove ${em} as an organizer?`)) return; await db.del('members/' + memberId(em, compId)); return; }
+  if (a === 'coreq') {
+    const em = ($('#tm-coemail')?.value || '').trim().toLowerCase(), nm = ($('#tm-coname')?.value || '').trim(), note = ($('#tm-conote')?.value || '').trim();
+    if (!validEmail(em)) return G.toast('Enter their sign-in email.');
+    const id = 'coorg-' + rand() + rand();
+    try { await db.set('applications/' + id, {kind: 'coorg', compId, compName: c?.name || '', inviteEmail: em, inviteName: nm.slice(0, 60), about: note.slice(0, 500), name: me.name || '', uid: me.uid, email: me.email, status: 'pending', ts: Date.now()}, false); }
+    catch (e) { return G.toast('Could not send: ' + (e.message || e)); }
+    post('/api/apply', {appId: id}); G.toast('Request sent. You\u2019ll get an email when it\u2019s reviewed.'); drawTeam(compId); return;
+  }
+  if (a === 'tmnew') { editFrom(c, null); drawTeam(compId); return; }
+  if (a === 'tmedit') { editFrom(c, (TEAM[compId] || []).find(m => m.email === t.dataset.e && m.role === 'moderator')); drawTeam(compId); return; }
+  if (!EDIT) return;
+  if (a === 'tmcancel') { EDIT = null; drawTeam(compId); return; }
+  if (a === 'tmpreset') { EDIT.perms = [...(PRESETS.find(p => p.id === t.dataset.v)?.perms || [])]; }
+  else if (a === 'tmperm') { const v = t.dataset.v; EDIT.perms = EDIT.perms.includes(v) ? EDIT.perms.filter(x => x !== v) : [...EDIT.perms, v]; }
+  else if (a === 'tmevall') { EDIT.events = []; if (EDIT.end === 'events') EDIT.end = 'never'; }
+  else if (a === 'tmev') { const v = t.dataset.v; EDIT.events = EDIT.events.includes(v) ? EDIT.events.filter(x => x !== v) : [...EDIT.events, v]; if (EDIT.events.length && EDIT.end === 'never' && !EDIT.existing) EDIT.end = 'events'; if (!EDIT.events.length && EDIT.end === 'events') EDIT.end = 'never'; }
+  else if (a === 'tmrm') { const em = EDIT.email; if (!confirm(`Remove ${EDIT.name || em} as a moderator? They lose access right away.`)) return; await db.del('members/' + memberId(em, compId)); EDIT = null; G.toast('Moderator removed.'); drawTeam(compId); return; }
+  else if (a === 'tmsave') {
+    const days = EDIT.events.map(id => eventDays(compEvents(compId).find(e => e.id === id) || {}).end).filter(Boolean);
+    const until = EDIT.end === 'events' ? untilAfter(days) : EDIT.end === 'date' && EDIT.date ? untilAfter([EDIT.date]) : 0;
+    if (EDIT.end === 'date' && !EDIT.date) return G.toast('Pick the last day of access.');
+    const em = String(EDIT.email || '').trim().toLowerCase();
+    if (!EDIT.existing && (TEAM[compId] || []).some(m => m.email === em)) return G.toast('That person is already on the team.');
+    const r = memberRecord({email: em, compId, role: 'moderator', perms: EDIT.perms, events: EDIT.events, until, name: EDIT.name, addedBy: me.email});
+    if (typeof r === 'string') return G.toast(r);
+    try { await db.set('members/' + memberId(em, compId), r, false); } catch (e) { return G.toast('Could not save: ' + (e.message || e)); }
+    G.toast(EDIT.existing ? 'Saved.' : `${em} can help once they sign in with that email.`); EDIT = null; drawTeam(compId); return;
+  }
+  else if (['plansave', 'tiersave', 'tieradd'].includes(a)) return planClick(t, a);
+  drawTeam(compId);
+}
+
+// ---------- plans ----------
+// Organizers see their plan and how big their events are; only admins change plans (Admin > Plans).
+function planCard(c, plan, evs) {
+  const lim = limitsOf(plan, TIERS), tier = (TIERS || DEFAULT_TIERS).find(t => t.id === plan.tier);
+  const recent = evs.slice(0, 3).map(e => `<div class="row tmrow"><span class="grow">${esc(e.name)}</span><span class="sub" data-usage="${e.id}">\u2026</span></div>`).join('');
+  setTimeout(() => evs.slice(0, 3).forEach(e => usageInto(e, lim)), 0);
+  return `<div class="card"><h3>Plan</h3><p><b>${esc(tier?.name || plan.tier || 'Beta (free)')}</b>${plan.status === 'lapsed' ? ' <span class="pill w">lapsed</span>' : ''}${plan.founding ? ' <span class="pill">founding organizer</span>' : ''}</p>
+    <p class="sub">${LIMIT_KEYS.map(k => `${esc(k.label)}: ${Number(lim[k.id]) ? Number(lim[k.id]) : 'no limit'}`).join(' \u00b7 ')}</p>${recent ? `<div class="sec">Recent events</div>${recent}` : ''}</div>`;
+}
+async function usageInto(e, lim) {
+  try {
+    const u = eventUsage(await G.db().list(`contests/${e.id}/entries`)), lv = usageLevel(u.drivers, Number(lim.drivers) || 0), el = document.querySelector(`[data-usage="${e.id}"]`); if (!el) return;
+    el.innerHTML = `${u.drivers} driver${u.drivers === 1 ? '' : 's'}${lim.drivers ? ` of ${lim.drivers}` : ''} \u00b7 ${u.checkedIn} checked in${lv.level !== 'ok' ? ` <span class="pill w">${lv.level === 'over' ? 'over the plan' : lv.pct + '%'}</span>` : ''}`;
+  } catch (x) {}
+}
+// Admin > Plans: tier presets (data, editable) and each competition's plan.
+function plansAdmin(unsubs) {
+  let plans = [];
+  const draw = () => { const el = $('#adm'); if (!el) return; const tiers = TIERS || DEFAULT_TIERS;
+    el.innerHTML = `<p class="sub">Nobody is charged yet. Every competition starts on the free beta plan. Limits are soft: going over warns the organizer and never turns a driver away. Blank or 0 means no limit.</p>
+    <h2>Tier presets</h2>${tiers.map((t, i) => `<div class="card"><div class="row wrap"><input type="text" data-tier="${i}" data-k="name" value="${esc(t.name)}" aria-label="Tier name" class="grow"><span class="sub">${esc(t.id)}</span></div>
+      <div class="row wrap">${LIMIT_KEYS.map(k => `<label class="sub">${esc(k.label)} <input type="number" min="0" style="width:90px" data-tier="${i}" data-k="${k.id}" value="${Number(t.limits?.[k.id]) || ''}"></label>`).join('')}</div>
+      <input type="text" data-tier="${i}" data-k="note" value="${esc(t.note || '')}" placeholder="Note" aria-label="Note"></div>`).join('')}
+    <div class="row"><button class="btn" data-o="tieradd">+ Add a tier</button><button class="btn pri" data-o="tiersave">Save tiers</button></div>
+    <h2>Competitions</h2>${COMPS.map(c => { const p = plans.find(x => x.id === c.id) || {};
+      return `<div class="card"><h3>${esc(c.name)}</h3><div class="row wrap">
+        <label class="sub">Tier <select data-plan="${c.id}" data-k="tier">${tiers.map(t => `<option value="${esc(t.id)}" ${p.tier === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
+        <label class="sub">Kind <select data-plan="${c.id}" data-k="kind">${[['beta', 'Beta (free)'], ['oneoff', 'One-off'], ['sub', 'Subscription'], ['custom', 'Custom']].map(([v, l]) => `<option value="${v}" ${(p.kind || 'beta') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="sub">Status <select data-plan="${c.id}" data-k="status">${['active', 'lapsed'].map(v => `<option ${(p.status || 'active') === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+        <label class="sub">One-off events left <input type="number" min="0" style="width:70px" data-plan="${c.id}" data-k="eventsLeft" value="${Number(p.eventsLeft) || 0}"></label></div>
+        <div class="row wrap"><span class="sub">Custom limits (override the tier):</span>${LIMIT_KEYS.map(k => `<label class="sub">${esc(k.label)} <input type="number" min="0" style="width:80px" data-plan="${c.id}" data-k="lim.${k.id}" value="${p.limits?.[k.id] ?? ''}"></label>`).join('')}</div>
+        <p class="sub">${p.founding ? 'Founding organizer \u00b7 ' : ''}${p.joinedAt ? 'joined ' + fmtDay(p.joinedAt) : 'no plan record yet'}</p>
+        <button class="btn sm pri" data-o="plansave" data-id="${c.id}">Save plan</button></div>`; }).join('')}`; };
+  unsubs.push(G.db().watch('plans', l => { plans = l || []; draw(); }));
+  unsubs.push(G.db().watch('config/tiers', d => { TIERS = d?.list?.length ? d.list : null; draw(); }));
+  const off = onComps(draw); G.addUnsub(off); draw();
+}
+async function planClick(t, a) {
+  const db = G.db();
+  if (a === 'tieradd') { const name = await ask({title: 'New tier', message: 'Tier name:', ok: 'Add'}); if (!name?.trim()) return; TIERS = [...(TIERS || DEFAULT_TIERS), {id: slug(name), name: name.trim(), limits: {}, note: ''}]; return db.set('config/tiers', {list: TIERS}, false); }
+  if (a === 'tiersave') {
+    const list = (TIERS || DEFAULT_TIERS).map((x, i) => { const v = k => document.querySelector(`[data-tier="${i}"][data-k="${k}"]`)?.value ?? '';
+      return {id: x.id, name: v('name').trim() || x.name, note: v('note').trim(), limits: Object.fromEntries(LIMIT_KEYS.map(k => [k.id, Math.max(0, Number(v(k.id)) || 0)]).filter(([, n]) => n))}; });
+    await db.set('config/tiers', {list}, false); G.toast('Tiers saved.'); return;
+  }
+  if (a === 'plansave') {
+    const id = t.dataset.id, v = k => document.querySelector(`[data-plan="${id}"][data-k="${k}"]`)?.value ?? '';
+    const limits = Object.fromEntries(LIMIT_KEYS.map(k => [k.id, v('lim.' + k.id)]).filter(([, n]) => n !== '').map(([k, n]) => [k, Math.max(0, Number(n) || 0)]));
+    const {id: _i, ...old} = (await db.get('plans/' + id)) || betaPlan();
+    await db.set('plans/' + id, {...old, tier: v('tier'), kind: v('kind'), status: v('status'), eventsLeft: Math.max(0, Number(v('eventsLeft')) || 0), limits}, false);
+    G.toast('Plan saved.');
+  }
+}
+
 // New event under a competition: copies classes, courses, scoring and rules from its latest event.
 async function newEvent(compId) {
+  const gate = canAddEvent(PLAN[compId] || null, TIERS, (G.contests() || []).filter(e => e.compId === compId));
+  if (!gate.ok && !G.user()?.admin) return G.toast(gate.why);
   const c = compById(compId), last = (G.contests() || []).filter(e => e.compId === compId).sort((a, b) => (eventStart(b) || '').localeCompare(eventStart(a) || ''))[0];
   const keep = ['tz', 'location', 'about', 'courses', 'classes', 'generalRules', 'timeLimitSec', 'timePenalty', 'pointOut', 'dnfScore', 'timeoutRule', 'scoreButtons', 'scoringSummary', 'ruleset', 'requireTech', 'deckSize', 'judgesPerRun', 'theme', 'accent', 'bannerUrl', 'playlistUrl', 'regForm'];
   const base = last ? Object.fromEntries(keep.filter(k => last[k] !== undefined).map(k => [k, last[k]])) : {};
@@ -209,14 +410,15 @@ export async function orgClick(e) {
   const a = t.dataset.o, db = G.db();
   if (a === 'apply') sendApplication();
   else if (a === 'approve' || a === 'decline') (a === 'approve' ? approve : decline)(t.dataset.id, APPS);
-  else if (a === 'newcomp') { const name = await ask({title: 'New competition', message: 'Competition name:', ok: 'Next'}); if (!name?.trim()) return; const email = await ask({title: 'New competition', message: 'Moderator\u2019s sign-in email (you can add more later):', value: G.user().email, ok: 'Create'}); if (!email?.trim()) return;
-    const id = slug(name) + '-' + rand(); await db.set('competitions/' + id, {name: name.trim(), about: '', where: '', website: '', theme: '', status: 'active', moderators: [], modEmails: [email.trim().toLowerCase()], createdBy: G.user().uid, ts: Date.now()}, false); location.hash = '#/k/' + id; }
+  else if (a === 'newcomp') { const name = await ask({title: 'New competition', message: 'Competition name:', ok: 'Next'}); if (!name?.trim()) return; const email = await ask({title: 'New competition', message: 'Organizer\u2019s sign-in email (you can add more later):', value: G.user().email, ok: 'Create'}); if (!email?.trim()) return;
+    if (!validEmail(email)) return G.toast('Enter a valid email.');
+    const id = slug(name) + '-' + rand(); await db.set('competitions/' + id, {name: name.trim(), about: '', where: '', website: '', theme: '', status: 'active', createdBy: G.user().uid, ts: Date.now()}, false);
+    await addOrganizer(id, email); location.hash = '#/k/' + id; }
   else if (a === 'newevent') newEvent(location.hash.split('/')[2]);
   else if (a === 'savecomp') saveComp(t.dataset.id);
   else if (a === 'delcomp') { const id = t.dataset.id, n = (G.contests() || []).filter(e => e.compId === id).length;
     if (n) return G.toast(`It still has ${n} event${n > 1 ? 's' : ''}. Delete or move them first.`);
-    if (!confirm(`Delete the competition "${compById(id)?.name}"? Its moderators lose access. This can\u2019t be undone.`)) return;
+    if (!confirm(`Delete the competition "${compById(id)?.name}"? Its team loses access. This can\u2019t be undone.`)) return;
     await db.del('competitions/' + id); location.hash = '#/admin/comps'; G.toast('Competition deleted.'); }
-  else if (a === 'addmod') { const em = ($('#cs-mod')?.value || '').trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return G.toast('Enter a valid email.'); await modEdit(t.dataset.id, l => l.includes(em) ? l : [...l, em]); G.toast(`${em} can now moderate this competition once they sign in.`); }
-  else if (a === 'rmmod') { const em = t.dataset.e; if (!confirm(`Remove ${em} as a moderator?`)) return; await modEdit(t.dataset.id, l => l.filter(x => x !== em)); }
+  else if (a.startsWith('tm') || ['addorg', 'rmorg', 'coreq', 'plansave', 'tiersave', 'tieradd'].includes(a)) teamClick(t, a);
 }

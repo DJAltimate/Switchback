@@ -100,6 +100,15 @@ async function firebase() {
     async list(p) { const s = await F.getDocs(F.collection(db, p)); return s.docs.map(d => ({id: d.id, ...d.data()})); },
     // A collection straight from the server, for when the normal read has stalled (Safari can leave the connection hanging).
     async listFresh(p) { const s = await F.getDocsFromServer(F.collection(db, p)); return s.docs.map(d => ({id: d.id, ...d.data()})); },
+    // Save one judge PIN try (rules: 5 tries, then a 15-minute wait). Returns 0 when saved, else about how many minutes to wait.
+    async pinTry(p, guess) {
+      return F.runTransaction(db, async tx => {
+        const s = await tx.get(F.doc(db, p)), d = s.exists() ? s.data() : null, at = d?.at?.toMillis?.() || 0, left = at + 15 * 60e3 - Date.now();
+        const n = !d || left < -5e3 ? 1 : (d.n || 0) + 1;
+        if (n > 5) return Math.max(1, Math.ceil(left / 60e3));
+        tx.set(F.doc(db, p), {n, guess, at: F.serverTimestamp()}); return 0;
+      });
+    },
     set: (p, d, merge = true) => soft(F.setDoc(F.doc(db, p), d, {merge}), p),
     del: p => soft(F.deleteDoc(F.doc(db, p)), p),
     // Waits for the server's answer (no 1.5 s shortcut) and throws if it refuses: for deletes that must be confirmed.
@@ -136,6 +145,7 @@ function demo() {
     async guarded(paths, fn) { const r = fn(paths.map(p => data[p] ? {id: p.split('/').pop(), ...data[p]} : null)); if (typeof r === 'string' || !r) return r || 'refused'; data[paths[0]] = {...(data[paths[0]] || {}), ...r}; save(); return true; },
     async set(p, d, merge = true) { data[p] = merge ? deepMerge(data[p] || {}, d) : d; save(); },
     async del(p) { delete data[p]; save(); },
+    async pinTry() { return 0; },
     async delNow(p) { delete data[p]; save(); },
     async setQuiet(p, d, merge = true) { data[p] = merge ? deepMerge(data[p] || {}, d) : d; save(); },
     async add(p, d) { const id = 'd' + Math.random().toString(36).slice(2, 9); data[p + '/' + id] = d; save(); return id; },

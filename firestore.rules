@@ -4,15 +4,32 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
     function compDoc(compId) { return get(/databases/$(database)/documents/competitions/$(compId)).data; }
-    // A moderator of a competition: matched by the verified email they sign in with.
-    function isMod(compId) {
-      return signedIn() && compId is string && compId != '' && request.auth.token.email_verified == true
-        && exists(/databases/$(database)/documents/competitions/$(compId))
-        && request.auth.token.email.lower() in compDoc(compId).get('modEmails', []);
+    // Team records: members/{email}__{compId} = {role: 'organizer'|'moderator', perms, events, until, ...}.
+    // Matched by the verified email people sign in with (they can be added before their first sign-in).
+    function myMember(compId) { return /databases/$(database)/documents/members/$(request.auth.token.email.lower() + '__' + compId); }
+    function onRecord(compId) {
+      return signedIn() && compId is string && compId != '' && request.auth.token.email_verified == true && exists(myMember(compId));
     }
+    // An organizer of a competition: everything for it and its events.
+    function isOrg(compId) { return onRecord(compId) && get(myMember(compId)).data.role == 'organizer'; }
     function compOf(cid) { return get(/databases/$(database)/documents/contests/$(cid)).data.get('compId', ''); }
-    // Staff of an event: any admin, or a moderator of the competition the event belongs to.
-    function isStaff(cid) { return isAdmin() || isMod(compOf(cid)); }
+    // Staff of an event: any admin, or an organizer of the competition the event belongs to.
+    function isStaff(cid) { return isAdmin() || isOrg(compOf(cid)); }
+    // A moderator in force for this event: not expired, and either every event or this one picked.
+    // The member record is read once and passed down (m), which keeps rules under Firestore's expression limit.
+    function modLive(cid, m) {
+      return m.role == 'moderator' && (m.get('until', 0) == 0 || request.time.toMillis() < m.get('until', 0))
+        && (m.get('events', []).size() == 0 || cid in m.get('events', []));
+    }
+    function has(m, p) { return p in m.get('perms', []); }
+    function modAnyIn(cid, compId) { return onRecord(compId) && modLive(cid, get(myMember(compId)).data); }
+    function modAny(cid) { return modAnyIn(cid, compOf(cid)); }
+    // A moderator with one of the jobs the organizer switched on (ids match public/lib/roles.js).
+    function modCanIn(cid, compId, p) { return onRecord(compId) && modLive(cid, get(myMember(compId)).data) && has(get(myMember(compId)).data, p); }
+    function modCan(cid, p) { return modCanIn(cid, compOf(cid), p); }
+    function can(cid, p) { return isStaff(cid) || modCan(cid, p); }
+    // Anyone on the event's team (admin, organizer, or a moderator in force).
+    function onTeam(cid) { return isStaff(cid) || modAny(cid); }
     function isSponsorFor(compId, sid) {
       return signedIn() && request.auth.token.email_verified == true && sid is string && sid != '' && compId != ''
         && exists(/databases/$(database)/documents/sponsorAccess/$(request.auth.token.email.lower() + '__' + compId))
@@ -28,6 +45,14 @@ service cloud.firestore {
         : (c.regMode != 'closed' && (c.get('regUntil', 0) == 0 || t < c.get('regUntil', 0))
            && (c.regMode == 'open' || (c.get('published', false) == true && t >= c.get('regFrom', 0))));
     }
+    // Youth drivers (COPPA): a first name or nickname only, as the app's form allows (20 characters).
+    function kidNameOk(l, i) { return l.size() <= i || (l[i] is string && l[i].size() <= 20); }
+    // Fields only organizers set on an entry (payments, donations, the discount-code email). A driver's own write keeps them as they are.
+    function keepsStaffFields(d) {
+      return d.get('payments', null) == (resource == null ? null : resource.data.get('payments', null))
+        && d.get('donations', null) == (resource == null ? null : resource.data.get('donations', null))
+        && d.get('perkMailed', null) == (resource == null ? null : resource.data.get('perkMailed', null));
+    }
     function validEntry(d) {
       return d.name is string && d.name.size() > 1 && d.name.size() <= 80
         && d.email == request.auth.token.email
@@ -35,7 +60,8 @@ service cloud.firestore {
         && d.adult is bool && d.ack == true
         && d.judge in ['confident', 'learn', 'no']
         && (!('answers' in d) || (d.answers is map && d.answers.size() <= 40))
-        && (!('kidNames' in d) || (d.kidNames is list && d.kidNames.size() <= 6))
+        && (!('kidNames' in d) || (d.kidNames is list && d.kidNames.size() <= 6 && kidNameOk(d.kidNames, 0) && kidNameOk(d.kidNames, 1)
+            && kidNameOk(d.kidNames, 2) && kidNameOk(d.kidNames, 3) && kidNameOk(d.kidNames, 4) && kidNameOk(d.kidNames, 5)))
         && (!('kidCounts' in d) || d.kidCounts is map) && (!('self' in d) || d.self is map);
     }
 
@@ -57,47 +83,77 @@ service cloud.firestore {
       allow read: if signedIn() && request.auth.uid == id;
       allow write: if false;            // add admins by hand in the Firebase console
     }
-    // Competitions (series such as Mini Rock Rumble). Public to read; admins create them (usually by approving an application);
-    // moderators edit their own, but can't change its status.
     // An organizer's payment codes (PayPal, Zelle, Venmo, Cash App), shown at check-in for people to pay them.
     match /payinfo/{uid} {
       allow read: if signedIn();
       allow write: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['paypal', 'zelle', 'venmo', 'cashapp']);
     }
+    // Competitions (series such as Mini Rock Rumble). Public to read; admins create them (usually by approving an application);
+    // organizers edit their own, but can't change its status.
     match /competitions/{compId} {
       allow read: if true;
       allow create, delete: if isAdmin();
-      allow update: if isAdmin() || (isMod(compId) && request.resource.data.get('status', '') == resource.data.get('status', '')
-        && request.resource.data.get('modEmails', []).size() > 0);
+      allow update: if isAdmin() || (isOrg(compId) && request.resource.data.get('status', '') == resource.data.get('status', '')
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['modEmails', 'moderators']));
+    }
+    // Team records (see myMember above). Only admins make or change organizers; organizers manage their moderators.
+    function validMember(id, d) {
+      return d.keys().hasOnly(['email', 'compId', 'role', 'perms', 'events', 'until', 'name', 'addedBy', 'at'])
+        && d.email is string && d.compId is string && id == d.email + '__' + d.compId && d.email == d.email.lower()
+        && d.role in ['organizer', 'moderator'] && d.perms is list && d.perms.size() <= 20
+        && d.events is list && d.events.size() <= 20 && d.until is int && d.get('name', '') is string && d.get('name', '').size() <= 60
+        && exists(/databases/$(database)/documents/competitions/$(d.compId));
+    }
+    match /members/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.email == request.auth.token.email.lower()) || isOrg(resource.data.compId);
+      allow create: if validMember(id, request.resource.data)
+        && (isAdmin() || (isOrg(request.resource.data.compId) && request.resource.data.role == 'moderator'));
+      allow update: if validMember(id, request.resource.data) && request.resource.data.compId == resource.data.compId
+        && (isAdmin() || (isOrg(resource.data.compId) && resource.data.role == 'moderator' && request.resource.data.role == 'moderator'));
+      allow delete: if isAdmin() || (isOrg(resource.data.compId) && resource.data.role == 'moderator');
+    }
+    // Each competition's plan (ready for paid tiers; everyone is on the free beta plan for now). Only admins set it.
+    match /plans/{compId} {
+      allow read: if isAdmin() || isOrg(compId);
+      allow write: if isAdmin();
+    }
+    // Site settings, such as the plan tier presets: admins write, anyone signed in reads.
+    match /config/{doc} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+    function planOk(compId) {
+      return !exists(/databases/$(database)/documents/plans/$(compId))
+        || get(/databases/$(database)/documents/plans/$(compId)).data.get('status', 'active') != 'lapsed';
     }
     // Sponsors (prizes): public profiles, managed by the competition's staff.
     match /competitions/{compId}/sponsors/{sid} {
       allow read: if true;
-      allow delete: if isAdmin() || isMod(compId);
-      allow create, update: if (isAdmin() || isMod(compId)) && request.resource.data.get('name', '') is string
+      allow delete: if isAdmin() || isOrg(compId);
+      allow create, update: if (isAdmin() || isOrg(compId)) && request.resource.data.get('name', '') is string
         && request.resource.data.get('name', '').size() > 0 && request.resource.data.get('logo', '').size() < 400000;
     }
     // Inventory of prizes on hand: the competition's staff only.
     match /competitions/{compId}/inventory/{item} {
-      allow read, write: if isAdmin() || isMod(compId);
+      allow read, write: if isAdmin() || isOrg(compId);
     }
     // Prize-plan templates: owned by a competition, shareable with all. Each prize is its own item (photos are large).
     match /prizeplans/{id} {
       allow read: if signedIn();
-      allow create: if (isAdmin() || isMod(request.resource.data.get('compId', ''))) && request.resource.data.name is string && request.resource.data.name.size() <= 60;
-      allow update: if (isAdmin() || isMod(resource.data.get('compId', ''))) && request.resource.data.get('compId', '') == resource.data.get('compId', '');
-      allow delete: if isAdmin() || isMod(resource.data.get('compId', ''));
+      allow create: if (isAdmin() || isOrg(request.resource.data.get('compId', ''))) && request.resource.data.name is string && request.resource.data.name.size() <= 60;
+      allow update: if (isAdmin() || isOrg(resource.data.get('compId', ''))) && request.resource.data.get('compId', '') == resource.data.get('compId', '');
+      allow delete: if isAdmin() || isOrg(resource.data.get('compId', ''));
       match /items/{n} {
         allow read: if signedIn();
-        allow write: if isAdmin() || isMod(get(/databases/$(database)/documents/prizeplans/$(id)).data.get('compId', ''));
+        allow write: if isAdmin() || isOrg(get(/databases/$(database)/documents/prizeplans/$(id)).data.get('compId', ''));
       }
     }
     // Sponsor access: {email}__{compId} -> which sponsor that person can act for. Read by them and the competition's staff.
     match /sponsorAccess/{id} {
-      allow read: if signedIn() && (resource.data.email == request.auth.token.email.lower() || isAdmin() || isMod(resource.data.compId));
-      allow create, update: if (isAdmin() || isMod(request.resource.data.compId)) && request.resource.data.email is string
+      allow read: if signedIn() && (resource.data.email == request.auth.token.email.lower() || isAdmin() || isOrg(resource.data.compId));
+      allow create, update: if (isAdmin() || isOrg(request.resource.data.compId)) && request.resource.data.email is string
         && id == request.resource.data.email + '__' + request.resource.data.compId;
-      allow delete: if isAdmin() || isMod(resource.data.compId);
+      allow delete: if isAdmin() || isOrg(resource.data.compId);
     }
     // A competition's sound pack: replacement countdown and timer sounds, read by every event's devices.
     function validSound(slot, d) {
@@ -107,28 +163,32 @@ service cloud.firestore {
     }
     match /competitions/{compId}/sounds/{slot} {
       allow read: if true;
-      allow delete: if isAdmin() || isMod(compId);
-      allow create, update: if (isAdmin() || isMod(compId)) && validSound(slot, request.resource.data);
+      allow delete: if isAdmin() || isOrg(compId);
+      allow create, update: if (isAdmin() || isOrg(compId)) && validSound(slot, request.resource.data);
     }
     // Saved sets of sounds. Owned by one competition; its moderators manage them. Anyone can read, so every device
     // at an event that picked a set can play it.
     function setComp(id) { return get(/databases/$(database)/documents/soundsets/$(id)).data.get('compId', ''); }
     match /soundsets/{id} {
       allow read: if true;
-      allow create: if (isAdmin() || isMod(request.resource.data.get('compId', ''))) && request.resource.data.name is string
+      allow create: if (isAdmin() || isOrg(request.resource.data.get('compId', ''))) && request.resource.data.name is string
         && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60;
-      allow update: if (isAdmin() || isMod(resource.data.get('compId', ''))) && request.resource.data.get('compId', '') == resource.data.get('compId', '');
-      allow delete: if isAdmin() || isMod(resource.data.get('compId', ''));
+      allow update: if (isAdmin() || isOrg(resource.data.get('compId', ''))) && request.resource.data.get('compId', '') == resource.data.get('compId', '');
+      allow delete: if isAdmin() || isOrg(resource.data.get('compId', ''));
       match /sounds/{slot} {
         allow read: if true;
-        allow delete: if isAdmin() || isMod(setComp(id));
-        allow create, update: if (isAdmin() || isMod(setComp(id))) && validSound(slot, request.resource.data);
+        allow delete: if isAdmin() || isOrg(setComp(id));
+        allow create, update: if (isAdmin() || isOrg(setComp(id))) && validSound(slot, request.resource.data);
       }
     }
-    // Applications from organizers who want their competition set up. The applicant sees their own; admins decide.
+    // Applications from organizers who want their competition set up, and organizers' requests for a co-organizer
+    // (kind 'coorg', for a competition they organize). The applicant sees their own; admins decide.
     match /applications/{id} {
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'pending'
         && request.resource.data.email == request.auth.token.email
+        && (request.resource.data.get('kind', 'comp') == 'comp'
+            || (request.resource.data.kind == 'coorg' && isOrg(request.resource.data.get('compId', ''))
+                && request.resource.data.get('inviteEmail', '') is string && request.resource.data.get('inviteEmail', '').size() <= 120))
         && request.resource.data.compName is string && request.resource.data.compName.size() > 1 && request.resource.data.compName.size() <= 80;
       allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
       allow update, delete: if isAdmin();
@@ -136,14 +196,14 @@ service cloud.firestore {
     // Saved registration form templates. Admins can save any; moderators save them for their own competition.
     match /forms/{id} {
       allow read: if signedIn();
-      allow create: if isAdmin() || isMod(request.resource.data.get('compId', ''));
-      allow update, delete: if isAdmin() || isMod(resource.data.get('compId', ''));
+      allow create: if isAdmin() || isOrg(request.resource.data.get('compId', ''));
+      allow update, delete: if isAdmin() || isOrg(resource.data.get('compId', ''));
     }
     // Saved scoring rulesets. Admins can save any; moderators save them for their own competition.
     match /rulesets/{id} {
       allow read: if signedIn();
-      allow create: if isAdmin() || isMod(request.resource.data.get('compId', ''));
-      allow update, delete: if isAdmin() || isMod(resource.data.get('compId', ''));
+      allow create: if isAdmin() || isOrg(request.resource.data.get('compId', ''));
+      allow update, delete: if isAdmin() || isOrg(resource.data.get('compId', ''));
     }
     // Each device writes a server timestamp here to measure its clock offset.
     match /clocks/{uid} {
@@ -173,21 +233,23 @@ service cloud.firestore {
     }
     match /contests/{cid} {
       allow read: if true;
-      allow create: if isAdmin() || isMod(request.resource.data.get('compId', ''));
-      // Moderators can't move an event to another competition; admins can.
-      allow update: if isAdmin() || (isMod(resource.data.get('compId', '')) && request.resource.data.get('compId', '') == resource.data.get('compId', ''));
-      allow delete: if isAdmin() || isMod(resource.data.get('compId', ''));
+      // Organizers add events while their competition's plan is in force (see planOk).
+      allow create: if isAdmin() || (isOrg(request.resource.data.get('compId', '')) && planOk(request.resource.data.get('compId', '')));
+      // Organizers can't move an event to another competition; admins can. Moderators with the voting job open and close voting.
+      allow update: if isAdmin() || (isOrg(resource.data.get('compId', '')) && request.resource.data.get('compId', '') == resource.data.get('compId', ''))
+        || (modCan(cid, 'vote') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['vote']));
+      allow delete: if isAdmin() || isOrg(resource.data.get('compId', ''));
 
       match /entries/{uid} {
-        allow read: if isStaff(cid) || (signedIn() && request.auth.uid == uid);
-        allow create: if isStaff(cid)
+        allow read: if onTeam(cid) || (signedIn() && request.auth.uid == uid);
+        allow create: if isStaff(cid) || (modCan(cid, 'walkin') && uid.matches('walk-[a-z0-9]{4,16}'))
           || (signedIn() && request.auth.uid == uid && request.auth.token.email_verified == true
-              && regOpen(cid) && validEntry(request.resource.data)
+              && regOpen(cid) && validEntry(request.resource.data) && keepsStaffFields(request.resource.data)
               && request.resource.data.present == false && request.resource.data.free == 0);
         // Drivers: change anything while registration is open; after it closes, only details (classes, drivers and fee
         // group stay as they are); and withdraw any time before check-in.
-        allow update: if isStaff(cid)
-          || (signedIn() && request.auth.uid == uid && validEntry(request.resource.data)
+        allow update: if isStaff(cid) || modEntryOk(cid)
+          || (signedIn() && request.auth.uid == uid && validEntry(request.resource.data) && keepsStaffFields(request.resource.data)
               && request.resource.data.present == resource.data.present
               && request.resource.data.free == resource.data.free
               && (regOpen(cid)
@@ -201,32 +263,88 @@ service cloud.firestore {
               && request.resource.data.counts.size() == 0 && request.resource.data.withdrawn == true);
         allow delete: if isStaff(cid);
       }
+      // What a moderator may change on a registration, by the jobs they have.
+      function modEntryOk(cid) { return onRecord(compOf(cid)) && modEntryJobs(cid, get(myMember(compOf(cid))).data, request.resource.data.diff(resource.data).affectedKeys()); }
+      function modEntryJobs(cid, m, k) {
+        return modLive(cid, m) && k.hasOnly(['present', 'perkMailed', 'payments', 'donations', 'free', 'counts', 'carsFor', 'kidNames', 'wait'])
+          && (!k.hasAny(['present', 'perkMailed']) || has(m, 'present'))
+          && (!k.hasAny(['free']) || has(m, 'free'))
+          && (!k.hasAny(['counts', 'carsFor', 'kidNames', 'wait']) || has(m, 'walkin'))
+          && (!k.hasAny(['payments']) || has(m, 'undopay') || (has(m, 'pay') && addsOnly('payments')))
+          && (!k.hasAny(['donations']) || has(m, 'undopay') || (has(m, 'pay') && addsOnly('donations')));
+      }
+      // A list field that only gained items at the end (taking a payment, not changing or removing one).
+      function addsOnly(f) { return addsTo(resource.data.get(f, null) == null ? [] : resource.data.get(f, []), request.resource.data.get(f, null)); }
+      function addsTo(before, after) { return after is list && after.size() > before.size() && (before.size() == 0 || after[0:before.size()] == before); }
+      // What a moderator may do to a run. Check-in jobs tick present, paid and tech; walk-up edits change who and which
+      // truck; moving runs along (state, order, times) needs run order, calling, or score editing.
+      function modRunOk(cid) {
+        return onRecord(compOf(cid)) && modRunJobs(cid, get(myMember(compOf(cid))).data, resource == null,
+          request.resource.data.diff(resource == null ? {} : resource.data).affectedKeys());
+      }
+      function modRunJobs(cid, m, fresh, k) {
+        return modLive(cid, m)
+          && (!k.hasAny(['present']) || fresh || has(m, 'present'))
+          && (!k.hasAny(['tech']) || (fresh && request.resource.data.tech == false) || has(m, 'tech'))
+          && (!k.hasAny(['paid']) || (fresh && request.resource.data.paid == false)
+              || (request.resource.data.paid == true ? has(m, 'pay') : has(m, 'undopay')))
+          && (!k.hasAny(['free']) || has(m, 'free'))
+          && (!k.hasAny(['uid', 'classId', 'courseId', 'k', 'kid', 'young', 'display', 'carNumber', 'carId', 'carName']) || has(m, 'walkin') || (fresh && has(m, 'present')))
+          && ((k.hasOnly(['uid', 'classId', 'courseId', 'k', 'kid', 'young', 'display', 'carNumber', 'carId', 'carName', 'present', 'paid', 'tech', 'free', 'seq', 'state'])
+                && request.resource.data.get('state', 'waiting') == (fresh ? 'waiting' : resource.data.get('state', 'waiting')))
+              || has(m, 'order') || has(m, 'calls') || has(m, 'editscore'));
+      }
+      // A judge's score: for a run that exists and has been started, live or final, without the organizer's edit fields.
+      function judgeScore(d, sid) {
+        return d.get('runId', '') == sid && d.get('status', '') in ['live', 'final']
+          && exists(/databases/$(database)/documents/contests/$(cid)/runs/$(sid))
+          && get(/databases/$(database)/documents/contests/$(cid)/runs/$(sid)).data.get('state', 'waiting') in ['called', 'running', 'done']
+          && !d.keys().hasAny(['edited', 'editedBy', 'editedAt', 'history']);
+      }
       match /runs/{rid} {
         allow read: if true;
-        allow create, delete: if isStaff(cid);
-        allow update: if isStaff(cid) || isJudge(cid);
+        allow create: if isStaff(cid) || modRunOk(cid);
+        allow delete: if can(cid, 'walkin') || can(cid, 'order');
+        // Judges move a run along (called, running, done, times, order) but can't touch who it is or check-in ticks.
+        allow update: if isStaff(cid) || modRunOk(cid) || (isJudge(cid)
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid', 'classId', 'k', 'kid', 'young', 'display', 'present', 'paid', 'tech', 'free']));
       }
       match /scores/{sid} {
         allow read: if true;
-        allow create: if isStaff(cid) || isJudge(cid);
-        allow update, delete: if isStaff(cid) || (isJudge(cid) && resource.data.status == 'live');
+        allow create: if can(cid, 'editscore') || (isJudge(cid) && judgeScore(request.resource.data, sid));
+        allow update: if can(cid, 'editscore') || (isJudge(cid) && resource.data.status == 'live' && judgeScore(request.resource.data, sid));
+        allow delete: if can(cid, 'editscore') || (isJudge(cid) && resource.data.status == 'live');
       }
-      // A judge doc can only be created by someone who typed the right PIN (rules compare it to the private doc).
+      // Judge PIN tries. Each guess is first saved here (at most 5, then a 15-minute wait), so a wrong PIN can't be retried endlessly.
+      match /pinTries/{uid} {
+        allow read: if can(cid, 'judges') || (signedIn() && request.auth.uid == uid);
+        allow delete: if can(cid, 'judges');
+        allow create: if signedIn() && request.auth.uid == uid && validTry(request.resource.data) && request.resource.data.n == 1;
+        allow update: if signedIn() && request.auth.uid == uid && validTry(request.resource.data)
+          && ((resource.data.n < 5 && request.resource.data.n == resource.data.n + 1)
+              || (request.time > resource.data.at + duration.value(15, 'm') && request.resource.data.n == 1));
+      }
+      function validTry(d) {
+        return d.keys().hasOnly(['n', 'guess', 'at']) && d.n is int && d.at == request.time && d.guess is string && d.guess.size() <= 20;
+      }
+      // A judge doc can only be created by someone whose last saved PIN try (above) matches the event's PIN.
       match /judges/{uid} {
-        allow read: if isStaff(cid) || (signedIn() && request.auth.uid == uid);
+        allow read: if onTeam(cid) || (signedIn() && request.auth.uid == uid);
         allow create: if signedIn() && request.auth.uid == uid
-          && request.resource.data.pin == get(/databases/$(database)/documents/contests/$(cid)/private/judging).data.pin;
-        allow update, delete: if isStaff(cid);
+          && request.resource.data.keys().hasOnly(['pin', 'name', 'email', 'ts', 'off'])
+          && request.resource.data.pin == get(/databases/$(database)/documents/contests/$(cid)/private/judging).data.pin
+          && get(/databases/$(database)/documents/contests/$(cid)/pinTries/$(uid)).data.guess == request.resource.data.pin;
+        allow update, delete: if can(cid, 'judges');
         // A judge can mark themselves off or back on duty (the schedule then skips or uses them).
         allow update: if signedIn() && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['off']) && request.resource.data.off is bool;
       }
       // Score change history: anyone who scores can add an entry; nobody can change or delete one.
       match /audit/{id} {
-        allow read: if isStaff(cid);
-        allow create: if (isStaff(cid) || isJudge(cid)) && request.resource.data.by == request.auth.uid && request.resource.data.keys().hasOnly(['runId', 'display', 'classId', 'action', 'before', 'after', 'reason', 'by', 'byName', 'at']);
+        allow read: if can(cid, 'editscore');
+        allow create: if (can(cid, 'editscore') || isJudge(cid)) && request.resource.data.by == request.auth.uid && request.resource.data.keys().hasOnly(['runId', 'display', 'classId', 'action', 'before', 'after', 'reason', 'by', 'byName', 'at']);
       }
       match /disputes/{id} {
-        allow read, write: if isStaff(cid);
+        allow read, write: if can(cid, 'disputes');
       }
       // Prizes: public (they attract drivers), managed by staff. Photos are shrunk in the browser to about 100 KB.
       // E-gift codes: the organizers, the prize's sponsor, and the winner.
@@ -263,7 +381,7 @@ service cloud.firestore {
       }
       // Best in Show ballots: anyone may add one while voting is open (no sign-in); only organizers read them.
       match /ballots/{bid} {
-        allow read, delete: if isStaff(cid);
+        allow read, delete: if can(cid, 'vote');
         allow create: if get(/databases/$(database)/documents/contests/$(cid)).data.get('vote', {}).get('state', 'closed') == 'open'
           && request.resource.data.keys().hasOnly(['round', 'device', 'voter', 'withUids', 'votes', 'at'])
           && request.resource.data.round == get(/databases/$(database)/documents/contests/$(cid)).data.get('vote', {}).get('round', 1)
@@ -273,7 +391,7 @@ service cloud.firestore {
       }
       // Discount codes for everyone who entered: drivers see them once they're checked in.
       match /perks/{id} {
-        allow read: if isStaff(cid) || (signedIn() && get(/databases/$(database)/documents/contests/$(cid)/entries/$(request.auth.uid)).data.get('present', false) == true);
+        allow read: if can(cid, 'present') || (signedIn() && get(/databases/$(database)/documents/contests/$(cid)/entries/$(request.auth.uid)).data.get('present', false) == true);
         allow write: if isStaff(cid);
       }
       // Common prizes: one prize given to many class places (staff only; the class prizes made from it are public).
@@ -304,45 +422,64 @@ service cloud.firestore {
           && request.resource.data.make.get('status', 'todo') in ['todo', 'progress', 'made', 'delivered']
           && request.resource.data.make.get('how', '') in [null, '', 'handoff', 'hq', 'shipped']
           && request.resource.data.make.get('received', null) == resource.data.make.get('received', null);
+        // Moderators with the prizes job record who won a prize and when it was handed over.
+        allow update: if modCan(cid, 'prizes') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['winner', 'handoff', 'handoffAt']);
         allow create, update: if isStaff(cid) && request.resource.data.get('photo', '').size() < 400000
           && request.resource.data.get('title', '') is string && request.resource.data.get('title', '').size() <= 120;
       }
       // Phone alert addresses for one person's devices. Only organizers (who send the alerts) and the person can read them.
       match /push/{uid} {
-        allow read: if isStaff(cid) || (signedIn() && request.auth.uid == uid);
+        allow read: if can(cid, 'announce') || can(cid, 'calls') || (signedIn() && request.auth.uid == uid);
         allow write: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['subs', 'email']) && request.resource.data.subs is map && request.resource.data.subs.size() <= 10
           && request.resource.data.get('email', request.auth.token.email) == request.auth.token.email;
       }
       // Two-judge scoring: which judge holds the lead and second seat on each course.
       match /seats/{course} {
-        allow read, write: if isStaff(cid) || isJudge(cid);
+        allow read, write: if can(cid, 'judges') || isJudge(cid);
       }
       // Each judge's own scorecard for a run ({runId}_{uid}). A judge can only write their own card.
       match /cards/{id} {
-        allow read: if isStaff(cid) || isJudge(cid);
-        allow create, update: if isStaff(cid)
+        allow read: if can(cid, 'editscore') || can(cid, 'judges') || isJudge(cid);
+        allow create, update: if can(cid, 'editscore')
           || (isJudge(cid) && request.resource.data.uid == request.auth.uid && id == request.resource.data.runId + '_' + request.auth.uid);
-        allow delete: if isStaff(cid) || isJudge(cid);
+        // A judge may clear cards only while the run's score isn't final (voiding a run); finished runs keep both cards.
+        allow delete: if can(cid, 'editscore') || (isJudge(cid)
+          && (!exists(/databases/$(database)/documents/contests/$(cid)/scores/$(resource.data.get('runId', '_')))
+              || get(/databases/$(database)/documents/contests/$(cid)/scores/$(resource.data.get('runId', '_'))).data.get('status', '') != 'final'));
       }
       // Pre-event device check results, one per person and device; organizers see them in Run control.
       match /checks/{id} {
-        allow read: if isStaff(cid);
+        allow read: if onTeam(cid);
         allow create, update: if signedIn() && request.resource.data.uid == request.auth.uid && id.matches(request.auth.uid + '_[a-z0-9]{1,12}')
           && request.resource.data.keys().hasOnly(['uid', 'name', 'device', 'ok', 'items', 'offsetMs', 'at']);
       }
       // Driver (or parent/guardian) signatures for each run. Private: only judges and organizers can see them.
       match /sigs/{runId} {
-        allow read: if isStaff(cid) || isJudge(cid);
+        allow read: if can(cid, 'editscore') || isJudge(cid);
         allow create, update: if isStaff(cid) || (isJudge(cid) && request.resource.data.img is string && request.resource.data.img.size() < 300000);
         allow delete: if isStaff(cid);
       }
       // Judge break requests and who is covering them.
       match /breaks/{id} {
-        allow read, create, update: if isStaff(cid) || isJudge(cid);
+        allow read, create, update: if can(cid, 'judges') || isJudge(cid);
         allow delete: if isStaff(cid);
       }
-      match /private/{doc} { allow read, write: if isStaff(cid); }
-      match /live/{doc}  { allow read: if true; allow write: if isStaff(cid); }
+      // Private event data: the judge PIN (moderators who assign judges can see it) and the raffle (prizes job).
+      match /private/{doc} {
+        allow read, write: if isStaff(cid);
+        allow read: if (doc == 'judging' && modCan(cid, 'judges')) || (doc == 'raffle' && modCan(cid, 'prizes'));
+        allow write: if doc == 'raffle' && modCan(cid, 'prizes');
+      }
+      // Public live boards (on deck, spots left): kept up to date by whoever on the team has the screen open.
+      match /live/{doc}  { allow read: if true; allow write: if onTeam(cid); }
+      // Activity log: every staff action, by name. Anyone on the team adds their own lines; nobody edits or deletes them.
+      match /activity/{id} {
+        allow read: if isStaff(cid);
+        allow create: if onTeam(cid) && request.resource.data.by == request.auth.uid
+          && request.resource.data.keys().hasOnly(['by', 'byName', 'act', 'what', 'at'])
+          && request.resource.data.act is string && request.resource.data.act.size() <= 40
+          && request.resource.data.what is string && request.resource.data.what.size() <= 300;
+      }
     }
   }
 }

@@ -1,0 +1,689 @@
+// Firestore security rules tests. Runs against the Firestore emulator:
+//   npm ci --prefix test/rules
+//   npx --prefix test/rules firebase emulators:exec --only firestore --project demo-switchback "node --test test/rules/"
+// (or `npm test` inside test/rules). Needs Java for the emulator.
+//
+// A test marked { todo: 'FINDING ...' } describes safer behavior the rules don't enforce yet. It is reported but doesn't
+// fail the run; flip it to a normal test once the rule is tightened.
+import { test, before, after, beforeEach } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, serverTimestamp, Timestamp, writeBatch } from 'firebase/firestore';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':');
+let env;
+
+const NOW = Date.now();
+const PIN = '4821';
+const ALL_PERMS = ['present', 'tech', 'pay', 'undopay', 'free', 'walkin', 'judges', 'order', 'calls', 'editscore', 'disputes', 'vote', 'prizes', 'announce', 'money', 'contacts'];
+const users = {
+  admin: { uid: 'admin1', email: 'admin@example.com' },
+  mod: { uid: 'mod1', email: 'mod@example.com' },
+  otherMod: { uid: 'mod2', email: 'othermod@example.com' },
+  judge: { uid: 'judge1', email: 'judge@example.com' },
+  judge2: { uid: 'judge2', email: 'judge2@example.com' },
+  driver: { uid: 'driver1', email: 'driver@example.com' },
+  driver2: { uid: 'driver2', email: 'driver2@example.com' },
+  sponsor: { uid: 'sponsor1', email: 'sponsor@example.com' },
+  // Moderators (contest-day helpers) with different jobs switched on.
+  desk: { uid: 'desk1', email: 'desk@example.com' },        // check-in desk: present, tech, pay, walkin
+  marshal: { uid: 'marsh1', email: 'marshal@example.com' }, // judges, order, calls
+  head: { uid: 'head1', email: 'head@example.com' },        // editscore, disputes, undopay, free, vote, prizes, announce
+  expired: { uid: 'exp1', email: 'expired@example.com' },   // every job, but access ended
+  scoped: { uid: 'scope1', email: 'scoped@example.com' },   // every job, only the 'closed' event
+  stranger: { uid: 'stranger1', email: 'stranger@example.com' },
+};
+const as = (u, verified = true) => env.authenticatedContext(u.uid, { email: u.email, email_verified: verified }).firestore();
+const anon = () => env.unauthenticatedContext().firestore();
+const d = (db, path) => doc(db, path);
+
+// A registration that passes validEntry() for the given user.
+function entry(u, extra = {}) {
+  return { name: 'Pat Driver', email: u.email, counts: { c18: 1 }, young: 0, adult: true, ack: true, judge: 'no',
+    present: false, free: 0, ts: NOW, ...extra };
+}
+const parentEntry = (u, extra = {}) => entry(u, { young: 2, kidNames: ['Sam', 'Jo'], kidCounts: { k0: { c18: 1 }, k1: { c24: 1 } }, ...extra });
+
+async function seed() {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    const put = (p, v) => setDoc(doc(db, p), v);
+    await put('admins/admin1', { name: 'Admin' });
+    await put('competitions/comp1', { name: 'Mini Rock Rumble', status: 'active' });
+    await put('competitions/comp2', { name: 'Other Series', status: 'active' });
+    const member = (email, compId, role, perms = [], extra = {}) => put(`members/${email}__${compId}`, { email, compId, role, perms, events: [], until: 0, name: '', addedBy: 'admin@example.com', at: NOW, ...extra });
+    await member('mod@example.com', 'comp1', 'organizer');
+    await member('othermod@example.com', 'comp2', 'organizer');
+    await member('desk@example.com', 'comp1', 'moderator', ['present', 'tech', 'pay', 'walkin']);
+    await member('marshal@example.com', 'comp1', 'moderator', ['judges', 'order', 'calls']);
+    await member('head@example.com', 'comp1', 'moderator', ['editscore', 'disputes', 'undopay', 'free', 'vote', 'prizes', 'announce']);
+    await member('expired@example.com', 'comp1', 'moderator', ALL_PERMS, { until: NOW - 60e3 });
+    await member('scoped@example.com', 'comp1', 'moderator', ALL_PERMS, { events: ['closed'] });
+    await put('contests/open', { compId: 'comp1', name: 'Open event', regMode: 'open', published: true });
+    await put('contests/closed', { compId: 'comp1', name: 'Closed event', regMode: 'closed' });
+    await put('contests/legacy', { compId: 'comp1', regOpen: true });
+    await put('contests/past', { compId: 'comp1', regMode: 'open', regUntil: NOW - 60e3 });
+    await put('contests/auto', { compId: 'comp1', regMode: 'auto', published: false, regFrom: NOW - 60e3 });
+    await put('contests/other', { compId: 'comp2', regMode: 'open', published: true });
+    for (const cid of ['open', 'closed']) {
+      await put(`contests/${cid}/private/judging`, { pin: PIN });
+      await put(`contests/${cid}/judges/judge1`, { pin: PIN, name: 'Jamie Judge' });
+      await put(`contests/${cid}/judges/judge2`, { pin: PIN, name: 'Jo Judge' });
+      await put(`contests/${cid}/entries/driver1`, parentEntry(users.driver));
+      // r1 is being run (live score), r2 is finished (final score), r3 is still waiting in line.
+      const run = { uid: 'driver1', classId: 'c18', k: 0, display: 'Pat D.', present: true, tech: true, paid: true };
+      await put(`contests/${cid}/runs/r1`, { ...run, state: 'running', startedAt: NOW });
+      await put(`contests/${cid}/runs/r2`, { ...run, state: 'done', finishedAt: NOW });
+      await put(`contests/${cid}/runs/r3`, { ...run, present: false, tech: false, paid: false, state: 'waiting' });
+      await put(`contests/${cid}/scores/r1`, { runId: 'r1', status: 'live', total: 3 });
+      await put(`contests/${cid}/scores/r2`, { runId: 'r2', status: 'final', total: 3 });
+      for (const r of ['r1', 'r2']) for (const j of ['judge1', 'judge2']) await put(`contests/${cid}/cards/${r}_${j}`, { uid: j, runId: r, counts: {} });
+      await put(`contests/${cid}/sigs/r1`, { img: 'data:image/png;base64,AAAA', by: 'Parent' });
+      await put(`contests/${cid}/prizes/p1`, { title: 'Gift card', sponsorId: 'sp1', winner: { uid: 'driver1' },
+        make: { needed: true, by: '2026-12-01', status: 'todo', how: '', received: null } });
+      await put(`contests/${cid}/prizes/p2`, { title: 'Other prize', sponsorId: 'sp2' });
+      await put(`contests/${cid}/prizeCodes/p1`, { code: 'ABC-123', terms: '' });
+      await put(`contests/${cid}/prizeCodes/p2`, { code: 'XYZ-999', terms: '' });
+      await put(`contests/${cid}/prizeCosts/p1`, { cost: 25 });
+      await put(`contests/${cid}/shipping/driver1`, { name: 'Pat', line1: '1 Main St', city: 'Town', state: 'TX', zip: '75001' });
+      await put(`contests/${cid}/push/driver1`, { subs: {}, email: users.driver.email });
+      await put(`contests/${cid}/perks/x`, { code: 'SAVE10' });
+      await put(`contests/${cid}/audit/a1`, { runId: 'r1', by: 'admin1', action: 'edit' });
+    }
+    await put('sponsorAccess/sponsor@example.com__comp1', { email: 'sponsor@example.com', compId: 'comp1', sid: 'sp1' });
+    await put('payinfo/mod1', { venmo: { handle: '@mod', qr: '' } });
+    await put('profiles/driver1', { first: 'Pat', last: 'Driver', carNumber: '12' });
+    await put('profiles/driver1/private/address', { line1: '1 Main St' });
+    await put('profiles/driver1/cars/t1', { name: 'Blue truck', number: '12', scale: '1/24', ts: NOW });
+    await put('bugs/b1', { msg: 'Something broke', status: 'new' });
+  });
+}
+
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-switchback',
+    firestore: { host, port: Number(port), rules: readFileSync(join(here, '../../firestore.rules'), 'utf8') },
+  });
+});
+after(async () => { await env?.cleanup(); });
+beforeEach(async () => { await env.clearFirestore(); await seed(); });
+
+// ---------------------------------------------------------------- roles
+test('admins: only you can read your own admin doc; nobody can write one', async () => {
+  await assertSucceeds(getDoc(d(as(users.admin), 'admins/admin1')));
+  await assertFails(getDoc(d(as(users.mod), 'admins/admin1')));
+  await assertFails(setDoc(d(as(users.stranger), 'admins/stranger1'), { name: 'me' }));
+  await assertFails(setDoc(d(as(users.admin), 'admins/mod1'), { name: 'promote' }));
+});
+
+// ---------------------------------------------------------------- organizers (user 'mod')
+test('organizers: edit their own competition but not its status, and not another competition', async () => {
+  const mod = as(users.mod);
+  await assertSucceeds(updateDoc(d(mod, 'competitions/comp1'), { name: 'MRR 2027' }));
+  await assertFails(updateDoc(d(mod, 'competitions/comp1'), { status: 'approved-by-me' }));
+  await assertFails(updateDoc(d(mod, 'competitions/comp1'), { modEmails: [] }));
+  await assertFails(updateDoc(d(mod, 'competitions/comp2'), { name: 'hijack' }));
+  await assertFails(setDoc(d(mod, 'competitions/comp3'), { name: 'new', modEmails: ['mod@example.com'] }));
+  await assertFails(deleteDoc(d(mod, 'competitions/comp1')));
+});
+
+test('organizers: need a verified email to count as a moderator', async () => {
+  await assertFails(updateDoc(d(as(users.mod, false), 'competitions/comp1'), { name: 'x' }));
+  await assertFails(getDoc(d(as(users.mod, false), 'contests/open/entries/driver1')));
+});
+
+test('organizers: create, edit and delete events only in their own competition', async () => {
+  const mod = as(users.mod);
+  await assertSucceeds(setDoc(d(mod, 'contests/new1'), { compId: 'comp1', name: 'New' }));
+  await assertFails(setDoc(d(mod, 'contests/new2'), { compId: 'comp2', name: 'New' }));
+  await assertFails(updateDoc(d(mod, 'contests/open'), { compId: 'comp2' }));
+  await assertFails(updateDoc(d(mod, 'contests/other'), { name: 'x' }));
+  await assertSucceeds(updateDoc(d(as(users.admin), 'contests/open'), { compId: 'comp2' }));
+  await assertSucceeds(deleteDoc(d(mod, 'contests/closed')));
+  await assertFails(deleteDoc(d(mod, 'contests/other')));
+});
+
+test('organizers: are staff only for their own competition\'s events', async () => {
+  const other = as(users.otherMod);
+  await assertFails(getDoc(d(other, 'contests/open/entries/driver1')));
+  await assertFails(getDoc(d(other, 'contests/open/private/judging')));
+  await assertFails(setDoc(d(other, 'contests/open/runs/r9'), { uid: 'x' }));
+  await assertSucceeds(getDoc(d(as(users.mod), 'contests/open/private/judging')));
+});
+
+test('organizers: manage sponsors, inventory and sponsor access for their own competition only', async () => {
+  const mod = as(users.mod);
+  await assertSucceeds(setDoc(d(mod, 'competitions/comp1/sponsors/sp1'), { name: 'Acme' }));
+  await assertFails(setDoc(d(mod, 'competitions/comp2/sponsors/sp1'), { name: 'Acme' }));
+  await assertSucceeds(setDoc(d(mod, 'competitions/comp1/inventory/i1'), { n: 3 }));
+  await assertFails(getDoc(d(as(users.driver), 'competitions/comp1/inventory/i1')));
+  await assertSucceeds(setDoc(d(mod, 'sponsorAccess/new@example.com__comp1'), { email: 'new@example.com', compId: 'comp1', sid: 'sp1' }));
+  await assertFails(setDoc(d(mod, 'sponsorAccess/new@example.com__comp2'), { email: 'new@example.com', compId: 'comp2', sid: 'sp1' }));
+  await assertFails(setDoc(d(mod, 'sponsorAccess/wrong-id'), { email: 'new@example.com', compId: 'comp1', sid: 'sp1' }));
+});
+
+// ---------------------------------------------------------------- registrations, youth/COPPA data
+test('entries: a driver registers themselves while registration is open', async () => {
+  const db = as(users.driver2);
+  await assertSucceeds(setDoc(d(db, 'contests/open/entries/driver2'), entry(users.driver2)));
+  await assertSucceeds(setDoc(d(db, 'contests/legacy/entries/driver2'), entry(users.driver2)));
+});
+
+test('entries: registration is refused when closed, past regUntil, or auto mode before publishing', async () => {
+  const db = as(users.driver2);
+  for (const cid of ['closed', 'past', 'auto']) await assertFails(setDoc(d(db, `contests/${cid}/entries/driver2`), entry(users.driver2)));
+});
+
+test('entries: you can only register as yourself, with a verified email that matches', async () => {
+  await assertFails(setDoc(d(as(users.driver2), 'contests/open/entries/driver1'), entry(users.driver2)));
+  await assertFails(setDoc(d(as(users.driver2), 'contests/open/entries/driver2'), entry(users.driver2, { email: 'someone@else.com' })));
+  await assertFails(setDoc(d(as(users.driver2, false), 'contests/open/entries/driver2'), entry(users.driver2)));
+  await assertFails(setDoc(d(anon(), 'contests/open/entries/driver2'), entry(users.driver2)));
+});
+
+test('entries: a driver cannot check themselves in or give themselves free entries', async () => {
+  const db = as(users.driver2);
+  await assertFails(setDoc(d(db, 'contests/open/entries/driver2'), entry(users.driver2, { present: true })));
+  await assertFails(setDoc(d(db, 'contests/open/entries/driver2'), entry(users.driver2, { free: 1 })));
+  await assertFails(updateDoc(d(as(users.driver), 'contests/open/entries/driver1'), { present: true }));
+  await assertFails(updateDoc(d(as(users.driver), 'contests/open/entries/driver1'), { free: 2 }));
+});
+
+test('entries: youth limits (at most 6 youth, at most 6 kid names, form answers capped)', async () => {
+  const db = as(users.driver2);
+  const p = 'contests/open/entries/driver2';
+  await assertSucceeds(setDoc(d(db, p), parentEntry(users.driver2)));
+  await assertFails(setDoc(d(db, p), entry(users.driver2, { young: 7 })));
+  await assertFails(setDoc(d(db, p), entry(users.driver2, { young: -1 })));
+  await assertFails(setDoc(d(db, p), entry(users.driver2, { young: 1.5 })));
+  await assertFails(setDoc(d(db, p), entry(users.driver2, { young: 1, kidNames: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] })));
+  await assertFails(setDoc(d(db, p), entry(users.driver2, { kidNames: 'Sam' })));
+  const answers = Object.fromEntries(Array.from({ length: 41 }, (_, i) => ['q' + i, 'x']));
+  await assertFails(setDoc(d(db, p), entry(users.driver2, { answers })));
+  await assertFails(setDoc(d(db, p), entry(users.driver2, { ack: false })));
+  await assertFails(setDoc(d(db, p), entry(users.driver2, { judge: 'maybe' })));
+});
+
+test('entries (youth/COPPA): only the parent and staff can read a registration with kids on it', async () => {
+  const p = 'contests/open/entries/driver1';
+  await assertSucceeds(getDoc(d(as(users.driver), p)));
+  await assertSucceeds(getDoc(d(as(users.mod), p)));
+  await assertSucceeds(getDoc(d(as(users.admin), p)));
+  await assertFails(getDoc(d(as(users.driver2), p)));
+  await assertFails(getDoc(d(as(users.judge), p)));
+  await assertFails(getDoc(d(as(users.sponsor), p)));
+  await assertFails(getDoc(d(anon(), p)));
+  await assertFails(getDocs(collection(as(users.driver2), 'contests/open/entries')));
+  await assertSucceeds(getDocs(collection(as(users.mod), 'contests/open/entries')));
+});
+
+test('entries: after registration closes a driver may edit details but not classes, youth count or kids\' classes', async () => {
+  const db = as(users.driver);
+  const p = 'contests/closed/entries/driver1';
+  await assertSucceeds(updateDoc(d(db, p), { name: 'Pat D.' }));
+  await assertFails(updateDoc(d(db, p), { counts: { c18: 2 } }));
+  await assertFails(updateDoc(d(db, p), { young: 3 }));
+  await assertFails(updateDoc(d(db, p), { adult: false }));
+  await assertFails(updateDoc(d(db, p), { kidCounts: { k0: { c30: 1 } } }));
+  // Withdraw is still allowed before check-in.
+  await assertSucceeds(updateDoc(d(db, p), { counts: {}, withdrawn: true, ts: NOW }));
+});
+
+test('entries: a driver cannot withdraw once checked in; only staff delete entries', async () => {
+  await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), 'contests/closed/entries/driver1'), { present: true }));
+  await assertFails(updateDoc(d(as(users.driver), 'contests/closed/entries/driver1'), { counts: {}, withdrawn: true, ts: NOW }));
+  await assertFails(deleteDoc(d(as(users.driver), 'contests/open/entries/driver1')));
+  await assertSucceeds(deleteDoc(d(as(users.mod), 'contests/open/entries/driver1')));
+});
+
+test('entries: staff can check people in and record payments', async () => {
+  const mod = as(users.mod);
+  await assertSucceeds(updateDoc(d(mod, 'contests/open/entries/driver1'), { present: true, free: 1,
+    payments: [{ method: 'cash', amount: 10, at: NOW, by: 'mod1' }] }));
+});
+
+test('entries: a driver cannot add or change payments, donations or the discount-email mark', async () => {
+  const db = as(users.driver), p = 'contests/open/entries/driver1';
+  await assertFails(updateDoc(d(db, p), { payments: [{ method: 'cash', amount: 50, at: NOW, by: 'driver1' }] }));
+  await assertFails(updateDoc(d(db, p), { donations: [{ amount: 5 }] }));
+  await assertFails(updateDoc(d(db, p), { perkMailed: NOW }));
+  await assertFails(setDoc(d(as(users.driver2), 'contests/open/entries/driver2'), entry(users.driver2, { payments: [{ method: 'cash', amount: 10 }] })));
+});
+
+test('entries: after paying, a driver can still edit their registration (the app re-sends the payment records unchanged)', async () => {
+  const payments = [{ method: 'venmo', amount: 10, at: NOW, by: 'mod@example.com' }], donations = [{ amount: 5, method: 'cash', at: NOW, by: 'mod@example.com' }];
+  await assertSucceeds(updateDoc(d(as(users.mod), 'contests/open/entries/driver1'), { payments, donations, perkMailed: NOW }));
+  // The registration form saves the whole entry (no merge), carrying the organizer's fields along.
+  await assertSucceeds(setDoc(d(as(users.driver), 'contests/open/entries/driver1'), parentEntry(users.driver, { name: 'Pat Driver Jr', payments, donations, perkMailed: NOW })));
+  // An older app that drops them is refused rather than silently erasing the payment.
+  await assertFails(setDoc(d(as(users.driver), 'contests/open/entries/driver1'), parentEntry(users.driver)));
+  // Withdrawing (the app copies the whole entry) still works.
+  let snap; await env.withSecurityRulesDisabled(async ctx => { snap = (await getDoc(doc(ctx.firestore(), 'contests/open/entries/driver1'))).data(); });
+  await assertSucceeds(setDoc(d(as(users.driver), 'contests/open/entries/driver1'), { ...snap, counts: {}, wait: {}, withdrawn: true, ts: NOW }));
+});
+
+test('entries (youth/COPPA): kid names are short first names or nicknames only', async () => {
+  const db = as(users.driver2), p = 'contests/open/entries/driver2';
+  await assertFails(setDoc(d(db, p), entry(users.driver2, { young: 1, kidNames: ['Samuel Alexander Smith, born 2018-04-02, Lincoln Elementary'] })));
+  await assertFails(setDoc(d(db, p), entry(users.driver2, { young: 6, kidNames: ['A', 'B', 'C', 'D', 'E', 'x'.repeat(21)] })));
+  await assertFails(setDoc(d(db, p), entry(users.driver2, { young: 1, kidNames: [{ first: 'Sam', dob: '2018' }] })));
+  await assertSucceeds(setDoc(d(db, p), entry(users.driver2, { young: 6, kidNames: ['Sam', 'Jo', '', 'Turbo', 'Lil Rock', 'x'.repeat(20)] })));
+  await assertSucceeds(setDoc(d(db, p), entry(users.driver2, { young: 0, kidNames: [] })));
+});
+
+// ---------------------------------------------------------------- payments
+test('payinfo: an organizer writes only their own payment codes, with only known methods', async () => {
+  await assertSucceeds(setDoc(d(as(users.mod), 'payinfo/mod1'), { venmo: { handle: '@mod2' }, zelle: { handle: 'x' } }));
+  await assertFails(setDoc(d(as(users.mod), 'payinfo/mod1'), { bitcoin: 'x' }));
+  await assertFails(setDoc(d(as(users.stranger), 'payinfo/mod1'), { venmo: { handle: '@thief' } }));
+  await assertSucceeds(getDoc(d(as(users.driver), 'payinfo/mod1')));
+  await assertFails(getDoc(d(anon(), 'payinfo/mod1')));
+});
+
+test('runs: paid and tech ticks are set by staff; drivers and the public cannot', async () => {
+  await assertSucceeds(updateDoc(d(as(users.mod), 'contests/open/runs/r1'), { paid: true, tech: true, present: true }));
+  await assertFails(updateDoc(d(as(users.driver), 'contests/open/runs/r1'), { paid: true }));
+  await assertFails(updateDoc(d(anon(), 'contests/open/runs/r1'), { paid: true }));
+  await assertFails(setDoc(d(as(users.judge), 'contests/open/runs/r9'), { uid: 'driver1' }));
+  await assertFails(deleteDoc(d(as(users.judge), 'contests/open/runs/r1')));
+  await assertSucceeds(getDoc(d(anon(), 'contests/open/runs/r1')));
+});
+
+test('runs: judges move runs along but cannot change check-in ticks or who the run is', async () => {
+  const j = as(users.judge), p = 'contests/open/runs/r3';
+  for (const bad of [{ paid: true }, { tech: true }, { present: true }, { uid: 'driver2' }, { classId: 'c24' }, { display: 'Someone else' }, { kid: 0 }, { young: true }])
+    await assertFails(updateDoc(d(j, p), bad));
+  // What the judge screens write: call, start (countdown), stop, finish, send to the back, cancel a countdown.
+  await assertSucceeds(updateDoc(d(j, p), { state: 'called', calledAt: NOW }));
+  await assertSucceeds(updateDoc(d(j, p), { state: 'running', startedAt: NOW + 3000, stoppedMs: null, startedBy: 'judge1' }));
+  await assertSucceeds(updateDoc(d(j, p), { stoppedMs: 61234 }));
+  await assertSucceeds(updateDoc(d(j, p), { state: 'done', finishedAt: NOW }));
+  await assertSucceeds(updateDoc(d(j, p), { state: 'waiting', seq: NOW, skips: 1 }));
+  await assertSucceeds(updateDoc(d(j, p), { state: 'called', startedAt: null }));
+  // Writing the same values back (an undo restoring a snapshot) is fine.
+  await assertSucceeds(setDoc(d(j, p), { paid: false, tech: false, state: 'waiting' }, { merge: true }));
+});
+
+// ---------------------------------------------------------------- judges
+test('judges: joining needs the event PIN', async () => {
+  const db = as(users.stranger), p = 'contests/open/judges/stranger1', tp = 'contests/open/pinTries/stranger1';
+  // The app saves the try first, then creates the judge doc.
+  await assertSucceeds(setDoc(d(db, tp), { n: 1, guess: '0000', at: serverTimestamp() }));
+  await assertFails(setDoc(d(db, p), { pin: '0000', name: 'Guess' }));
+  await assertFails(setDoc(d(db, p), { pin: PIN, name: 'Guess' }));   // right PIN, but it wasn't the saved try
+  await assertSucceeds(updateDoc(d(db, tp), { n: 2, guess: PIN, at: serverTimestamp() }));
+  await assertSucceeds(setDoc(d(db, p), { pin: PIN, name: 'Helper', email: users.stranger.email, ts: NOW }));
+  await assertFails(setDoc(d(db, 'contests/open/judges/driver2'), { pin: PIN }));
+  await assertFails(setDoc(d(anon(), 'contests/open/judges/x'), { pin: PIN }));
+});
+
+test("judges: the PIN can't be guessed endlessly (5 tries, then a 15-minute wait)", async () => {
+  const db = as(users.stranger), tp = 'contests/open/pinTries/stranger1', p = 'contests/open/judges/stranger1';
+  for (let n = 1; n <= 5; n++) await assertSucceeds(setDoc(d(db, tp), { n, guess: String(1000 + n), at: serverTimestamp() }));
+  await assertFails(setDoc(d(db, tp), { n: 6, guess: PIN, at: serverTimestamp() }));
+  await assertFails(setDoc(d(db, tp), { n: 1, guess: PIN, at: serverTimestamp() }));   // can't start over early
+  await assertFails(setDoc(d(db, p), { pin: PIN }));
+  await assertFails(deleteDoc(d(db, tp)));
+  // Tries must count up by one, stamped with the server's time, from the person themselves.
+  await assertFails(setDoc(d(as(users.driver2), 'contests/open/pinTries/driver2'), { n: 3, guess: '1', at: serverTimestamp() }));
+  await assertFails(setDoc(d(as(users.driver2), 'contests/open/pinTries/driver2'), { n: 1, guess: '1', at: Timestamp.fromMillis(NOW) }));
+  await assertFails(setDoc(d(as(users.driver2), 'contests/open/pinTries/stranger1'), { n: 1, guess: '1', at: serverTimestamp() }));
+  await assertFails(getDoc(d(as(users.driver2), tp)));
+  // Both writes in one batch don't get around it: the judge doc checks the try saved before.
+  const db2 = as(users.driver2), b = writeBatch(db2);
+  b.set(d(db2, 'contests/open/pinTries/driver2'), { n: 1, guess: PIN, at: serverTimestamp() });
+  b.set(d(db2, 'contests/open/judges/driver2'), { pin: PIN });
+  await assertFails(b.commit());
+  // After 15 minutes the count starts over; an organizer can also clear it.
+  await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), tp), { at: Timestamp.fromMillis(Date.now() - 16 * 60e3) }));
+  await assertSucceeds(setDoc(d(db, tp), { n: 1, guess: PIN, at: serverTimestamp() }));
+  await assertSucceeds(setDoc(d(db, p), { pin: PIN, name: 'Helper' }));
+  await assertSucceeds(deleteDoc(d(as(users.mod), tp)));
+});
+
+test('judges: the PIN itself is staff-only', async () => {
+  await assertFails(getDoc(d(as(users.judge), 'contests/open/private/judging')));
+  await assertFails(getDoc(d(as(users.driver), 'contests/open/private/judging')));
+  await assertFails(getDoc(d(anon(), 'contests/open/private/judging')));
+  await assertFails(setDoc(d(as(users.judge), 'contests/open/private/judging'), { pin: '1111' }));
+});
+
+test('judges: a judge can only toggle their own off-duty flag', async () => {
+  const db = as(users.judge);
+  await assertSucceeds(updateDoc(d(db, 'contests/open/judges/judge1'), { off: true }));
+  await assertFails(updateDoc(d(db, 'contests/open/judges/judge1'), { name: 'Head Judge' }));
+  await assertFails(updateDoc(d(db, 'contests/open/judges/judge1'), { off: 'yes' }));
+  await assertFails(updateDoc(d(db, 'contests/open/judges/judge2'), { off: true }));
+  await assertFails(getDoc(d(db, 'contests/open/judges/judge2')));
+  await assertFails(deleteDoc(d(db, 'contests/open/judges/judge2')));
+  await assertSucceeds(deleteDoc(d(as(users.mod), 'contests/open/judges/judge2')));
+});
+
+test('judges: a judge of one event has no judge rights at another', async () => {
+  await env.withSecurityRulesDisabled(ctx => deleteDoc(doc(ctx.firestore(), 'contests/closed/judges/judge1')));
+  await assertFails(setDoc(d(as(users.judge), 'contests/closed/scores/r3'), { runId: 'r3', status: 'live' }));
+  await assertFails(getDoc(d(as(users.judge), 'contests/closed/sigs/r1')));
+});
+
+test('scores: judges create and change live scores; only staff change final ones', async () => {
+  const j = as(users.judge);
+  await assertSucceeds(updateDoc(d(j, 'contests/open/scores/r1'), { total: 5 }));
+  await assertSucceeds(setDoc(d(j, 'contests/open/scores/r1'), { runId: 'r1', status: 'final', total: 5, judgeUid: 'judge1' }, { merge: true }));
+  await assertFails(updateDoc(d(j, 'contests/open/scores/r2'), { total: -50 }));
+  await assertFails(deleteDoc(d(j, 'contests/open/scores/r2')));
+  await assertSucceeds(updateDoc(d(as(users.mod), 'contests/open/scores/r2'), { total: 4, edited: true, history: [] }));
+  await assertFails(setDoc(d(as(users.driver), 'contests/open/scores/r3'), { runId: 'r3', status: 'live' }));
+  await assertSucceeds(getDoc(d(anon(), 'contests/open/scores/r2')));
+});
+
+test('scores: a judge only scores a run that has been called or started, under its own id, without organizer edit fields', async () => {
+  const j = as(users.judge);
+  await env.withSecurityRulesDisabled(ctx => deleteDoc(doc(ctx.firestore(), 'contests/open/scores/r1')));
+  await assertFails(setDoc(d(j, 'contests/open/scores/r3'), { runId: 'r3', status: 'final', total: -99 }));   // still waiting in line
+  await assertFails(setDoc(d(j, 'contests/open/scores/r9'), { runId: 'r9', status: 'final', total: -99 }));   // no such run
+  await assertFails(setDoc(d(j, 'contests/open/scores/r1'), { runId: 'r3', status: 'live' }));
+  await assertFails(setDoc(d(j, 'contests/open/scores/r1'), { runId: 'r1', status: 'approved' }));
+  await assertFails(setDoc(d(j, 'contests/open/scores/r1'), { runId: 'r1', status: 'live', edited: true, history: [] }));
+  await assertSucceeds(setDoc(d(j, 'contests/open/scores/r1'), { runId: 'r1', status: 'live', total: 0 }));
+  // Single-judge submit straight to final (no live save got through) still works, as does the second judge finalizing.
+  await env.withSecurityRulesDisabled(ctx => deleteDoc(doc(ctx.firestore(), 'contests/open/scores/r1')));
+  await assertSucceeds(setDoc(d(as(users.judge2), 'contests/open/scores/r1'), { runId: 'r1', status: 'final', twoJudge: true, judgeUid: 'judge1', total: 2 }));
+});
+
+test('cards: a judge writes only their own scorecard', async () => {
+  const j = as(users.judge);
+  await assertSucceeds(setDoc(d(j, 'contests/open/cards/r1_judge1'), { uid: 'judge1', runId: 'r1', counts: { touch: 1 } }));
+  await assertFails(setDoc(d(j, 'contests/open/cards/r1_judge2'), { uid: 'judge2', runId: 'r1', counts: {} }));
+  await assertFails(setDoc(d(j, 'contests/open/cards/r1_judge2'), { uid: 'judge1', runId: 'r1', counts: {} }));
+  await assertSucceeds(getDoc(d(as(users.judge2), 'contests/open/cards/r1_judge1')));
+  await assertFails(getDoc(d(as(users.driver), 'contests/open/cards/r1_judge1')));
+});
+
+test("cards: once a run's score is final, judges can't delete its cards; voiding a live run still clears both", async () => {
+  const j = as(users.judge2);
+  await assertFails(deleteDoc(d(j, 'contests/open/cards/r2_judge1')));
+  await assertFails(deleteDoc(d(j, 'contests/open/cards/r2_judge2')));
+  await assertSucceeds(deleteDoc(d(as(users.mod), 'contests/open/cards/r2_judge1')));
+  // Void (the app's order): delete the live score, then both cards, then send the run back to the line.
+  await assertSucceeds(deleteDoc(d(j, 'contests/open/scores/r1')));
+  await assertSucceeds(deleteDoc(d(j, 'contests/open/cards/r1_judge1')));
+  await assertSucceeds(deleteDoc(d(j, 'contests/open/cards/r1_judge2')));
+  await assertSucceeds(updateDoc(d(j, 'contests/open/runs/r1'), { state: 'called', startedAt: null }));
+});
+
+test('audit: judges and staff add history as themselves; nobody edits or deletes it', async () => {
+  const entryA = { runId: 'r1', action: 'edit', by: 'judge1', at: NOW, before: {}, after: {}, reason: 'fix' };
+  await assertSucceeds(setDoc(d(as(users.judge), 'contests/open/audit/a2'), entryA));
+  await assertFails(setDoc(d(as(users.judge), 'contests/open/audit/a3'), { ...entryA, by: 'admin1' }));
+  await assertFails(setDoc(d(as(users.judge), 'contests/open/audit/a4'), { ...entryA, sneaky: 1 }));
+  await assertFails(updateDoc(d(as(users.admin), 'contests/open/audit/a1'), { action: 'none' }));
+  await assertFails(deleteDoc(d(as(users.admin), 'contests/open/audit/a1')));
+  await assertFails(getDoc(d(as(users.judge), 'contests/open/audit/a1')));
+  await assertFails(setDoc(d(as(users.driver), 'contests/open/audit/a5'), { ...entryA, by: 'driver1' }));
+});
+
+test('signatures (includes parents signing for kids): judges and staff only', async () => {
+  await assertSucceeds(getDoc(d(as(users.judge), 'contests/open/sigs/r1')));
+  await assertSucceeds(getDoc(d(as(users.mod), 'contests/open/sigs/r1')));
+  await assertFails(getDoc(d(as(users.driver), 'contests/open/sigs/r1')));
+  await assertFails(getDoc(d(anon(), 'contests/open/sigs/r1')));
+  await assertSucceeds(setDoc(d(as(users.judge), 'contests/open/sigs/r2'), { img: 'data:image/png;base64,AA' }));
+  await assertFails(setDoc(d(as(users.judge), 'contests/open/sigs/r2'), { img: 'x'.repeat(300001) }));
+  await assertFails(deleteDoc(d(as(users.judge), 'contests/open/sigs/r1')));
+});
+
+test('seats and breaks: judges and staff only', async () => {
+  await assertSucceeds(setDoc(d(as(users.judge), 'contests/open/seats/A'), { lead: { uid: 'judge1' } }));
+  await assertFails(setDoc(d(as(users.driver), 'contests/open/seats/A'), { lead: { uid: 'driver1' } }));
+  await assertSucceeds(setDoc(d(as(users.judge), 'contests/open/breaks/b1'), { uid: 'judge1' }));
+  await assertFails(deleteDoc(d(as(users.judge), 'contests/open/breaks/b1')));
+  await assertFails(getDoc(d(as(users.driver), 'contests/open/breaks/b1')));
+});
+
+test('disputes, prize costs, private and common prizes: staff only', async () => {
+  for (const p of ['contests/open/disputes/x', 'contests/open/prizeCosts/p1', 'contests/open/private/judging', 'contests/open/commonPrizes/g1']) {
+    await assertFails(getDoc(d(as(users.judge), p)));
+    await assertFails(getDoc(d(as(users.driver), p)));
+    await assertSucceeds(getDoc(d(as(users.mod), p)));
+  }
+});
+
+// ---------------------------------------------------------------- sponsors and prizes
+test('prize codes: staff, that prize\'s sponsor and the winner can read; nobody else', async () => {
+  await assertSucceeds(getDoc(d(as(users.sponsor), 'contests/open/prizeCodes/p1')));
+  await assertFails(getDoc(d(as(users.sponsor), 'contests/open/prizeCodes/p2')));
+  await assertSucceeds(getDoc(d(as(users.driver), 'contests/open/prizeCodes/p1')));
+  await assertFails(getDoc(d(as(users.driver2), 'contests/open/prizeCodes/p1')));
+  await assertFails(getDoc(d(as(users.judge), 'contests/open/prizeCodes/p1')));
+  await assertSucceeds(getDoc(d(as(users.mod), 'contests/open/prizeCodes/p2')));
+  await assertFails(getDoc(d(as(users.sponsor, false), 'contests/open/prizeCodes/p1')));
+});
+
+test('prizes: a sponsor can only move the make/deliver status of their own prize', async () => {
+  const s = as(users.sponsor);
+  const make = { needed: true, by: '2026-12-01', status: 'made', how: 'handoff', received: null };
+  await assertSucceeds(updateDoc(d(s, 'contests/open/prizes/p1'), { make }));
+  await assertFails(updateDoc(d(s, 'contests/open/prizes/p1'), { make: { ...make, by: '2027-01-01' } }));
+  await assertFails(updateDoc(d(s, 'contests/open/prizes/p1'), { make: { ...make, received: NOW } }));
+  await assertFails(updateDoc(d(s, 'contests/open/prizes/p1'), { make: { ...make, status: 'lost' } }));
+  await assertFails(updateDoc(d(s, 'contests/open/prizes/p1'), { title: 'Better prize' }));
+  await assertFails(updateDoc(d(s, 'contests/open/prizes/p2'), { make }));
+  await assertFails(updateDoc(d(as(users.driver), 'contests/open/prizes/p1'), { winner: { uid: 'driver2' } }));
+});
+
+test('shipping: the winner writes their own address; staff read it', async () => {
+  const addr = { name: 'Pat', line1: '1 Main St', city: 'Town', state: 'TX', zip: '75001', at: NOW };
+  await assertSucceeds(setDoc(d(as(users.driver), 'contests/open/shipping/driver1'), addr));
+  await assertFails(setDoc(d(as(users.driver), 'contests/open/shipping/driver1'), { ...addr, phone: '555' }));
+  await assertFails(setDoc(d(as(users.driver2), 'contests/open/shipping/driver1'), addr));
+  await assertFails(getDoc(d(as(users.driver2), 'contests/open/shipping/driver1')));
+  await assertFails(getDoc(d(as(users.sponsor), 'contests/open/shipping/driver1')));
+  await assertSucceeds(getDoc(d(as(users.mod), 'contests/open/shipping/driver1')));
+});
+
+test('perks: only checked-in drivers and staff see discount codes', async () => {
+  await assertFails(getDoc(d(as(users.driver), 'contests/open/perks/x')));
+  await assertFails(getDoc(d(as(users.driver2), 'contests/open/perks/x')));
+  await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), 'contests/open/entries/driver1'), { present: true }));
+  await assertSucceeds(getDoc(d(as(users.driver), 'contests/open/perks/x')));
+  await assertFails(setDoc(d(as(users.driver), 'contests/open/perks/y'), { code: 'FREE' }));
+});
+
+test('push: only you and staff can read your phone alert addresses', async () => {
+  await assertSucceeds(setDoc(d(as(users.driver), 'contests/open/push/driver1'), { subs: { a: {} }, email: users.driver.email }));
+  await assertFails(setDoc(d(as(users.driver), 'contests/open/push/driver1'), { subs: {}, email: 'other@example.com' }));
+  await assertFails(getDoc(d(as(users.driver2), 'contests/open/push/driver1')));
+  await assertFails(setDoc(d(as(users.driver2), 'contests/open/push/driver1'), { subs: {} }));
+});
+
+// ---------------------------------------------------------------- garage and profiles
+test('garage: profiles, trucks and saved addresses belong to their owner only', async () => {
+  const me = as(users.driver), them = as(users.driver2);
+  for (const p of ['profiles/driver1', 'profiles/driver1/cars/t1', 'profiles/driver1/private/address']) {
+    await assertSucceeds(getDoc(d(me, p)));
+    await assertFails(getDoc(d(them, p)));
+    await assertFails(getDoc(d(as(users.admin), p)));
+    await assertFails(getDoc(d(anon(), p)));
+  }
+  await assertFails(setDoc(d(them, 'profiles/driver1/cars/t2'), { name: 'Mine now', ts: NOW }));
+  await assertFails(deleteDoc(d(them, 'profiles/driver1/cars/t1')));
+  await assertFails(setDoc(d(them, 'profiles/driver1/private/address'), { line1: 'x' }));
+});
+
+test('garage: profile and truck fields are limited', async () => {
+  const me = as(users.driver);
+  await assertSucceeds(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', last: 'D', carNumber: '7', updatedAt: NOW }));
+  await assertFails(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', carNumber: '12345' }));
+  await assertFails(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', birthday: '2015-01-01' }));
+  const car = { name: 'Red truck', number: '7', scale: '1/18', model: 'TRX-4M', ts: NOW };
+  await assertSucceeds(setDoc(d(me, 'profiles/driver1/cars/t2'), car));
+  await assertFails(setDoc(d(me, 'profiles/driver1/cars/t3'), { ...car, name: 'x'.repeat(41) }));
+  await assertFails(setDoc(d(me, 'profiles/driver1/cars/t3'), { ...car, number: '12345' }));
+  await assertFails(setDoc(d(me, 'profiles/driver1/cars/t3'), { ...car, owner: 'driver2' }));
+  await assertFails(setDoc(d(me, 'profiles/driver1/cars/t3'), { ...car, photo: 'x'.repeat(300001) }));
+});
+
+test('show and shine: a registered driver adds their own truck, not while voting is open', async () => {
+  const ss = { uid: 'driver1', display: 'Pat', carName: 'Blue', scale: '1/24', at: NOW };
+  await assertSucceeds(setDoc(d(as(users.driver), 'contests/open/ssEntries/driver1'), ss));
+  await assertFails(setDoc(d(as(users.driver2), 'contests/open/ssEntries/driver2'), { ...ss, uid: 'driver2' }));
+  await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), 'contests/open'), { vote: { state: 'open', round: 1 } }));
+  await assertFails(setDoc(d(as(users.driver), 'contests/open/ssEntries/driver1'), { ...ss, carName: 'Changed' }));
+  const ballot = { round: 1, device: 'dev1', voter: 'Kid', withUids: [], votes: { '1/24': 'driver1' }, at: NOW };
+  await assertSucceeds(setDoc(d(anon(), 'contests/open/ballots/b1'), ballot));
+  await assertFails(setDoc(d(anon(), 'contests/open/ballots/b2'), { ...ballot, round: 2 }));
+  await assertFails(getDoc(d(anon(), 'contests/open/ballots/b1')));
+});
+
+// ---------------------------------------------------------------- team records
+const rec = (email, compId, role, perms = [], extra = {}) => ({ email, compId, role, perms, events: [], until: 0, name: '', addedBy: 'x', at: NOW, ...extra });
+test('team: only admins make or change organizers; organizers manage their own moderators', async () => {
+  const org = as(users.mod), admin = as(users.admin);
+  await assertSucceeds(setDoc(d(admin, 'members/new@example.com__comp1'), rec('new@example.com', 'comp1', 'organizer')));
+  await assertFails(setDoc(d(org, 'members/pal@example.com__comp1'), rec('pal@example.com', 'comp1', 'organizer')));
+  await assertSucceeds(setDoc(d(org, 'members/pal@example.com__comp1'), rec('pal@example.com', 'comp1', 'moderator', ['present'])));
+  await assertFails(updateDoc(d(org, 'members/pal@example.com__comp1'), { role: 'organizer' }), 'no promoting');
+  await assertFails(updateDoc(d(org, 'members/mod@example.com__comp1'), { name: 'me' }), 'organizer records are admin-only');
+  await assertFails(deleteDoc(d(org, 'members/othermod@example.com__comp2')));
+  await assertFails(setDoc(d(org, 'members/pal@example.com__comp2'), rec('pal@example.com', 'comp2', 'moderator')), 'other competition');
+  await assertFails(setDoc(d(org, 'members/x@example.com__comp1'), rec('y@example.com', 'comp1', 'moderator')), 'id must match');
+  await assertFails(setDoc(d(org, 'members/z@example.com__comp1'), { ...rec('z@example.com', 'comp1', 'moderator'), bonus: 1 }));
+  // A moderator can read their own record but not change it or anyone else's.
+  await assertSucceeds(getDoc(d(as(users.desk), 'members/desk@example.com__comp1')));
+  await assertFails(updateDoc(d(as(users.desk), 'members/desk@example.com__comp1'), { perms: ALL_PERMS }));
+  await assertFails(getDoc(d(as(users.desk), 'members/marshal@example.com__comp1')));
+  await assertFails(getDoc(d(as(users.stranger), 'members/desk@example.com__comp1')));
+  await assertSucceeds(deleteDoc(d(org, 'members/desk@example.com__comp1')));
+});
+
+test('team: moderators never get organizer powers', async () => {
+  for (const u of [users.desk, users.head]) {
+    const m = as(u);
+    await assertFails(setDoc(d(m, 'contests/new9'), { compId: 'comp1', name: 'New' }));
+    await assertFails(updateDoc(d(m, 'contests/open'), { name: 'Renamed' }));
+    await assertFails(deleteDoc(d(m, 'contests/closed')));
+    await assertFails(updateDoc(d(m, 'competitions/comp1'), { name: 'x' }));
+    await assertFails(setDoc(d(m, 'competitions/comp1/sponsors/s9'), { name: 'Acme' }));
+    await assertFails(getDoc(d(m, 'contests/open/prizeCosts/p1')));
+    await assertFails(getDoc(d(m, 'contests/open/shipping/driver1')));
+    await assertFails(deleteDoc(d(m, 'contests/open/entries/driver1')));
+    await assertFails(getDoc(d(m, 'plans/comp1')));
+  }
+});
+
+test('team: check-in desk marks present, ticks tech, takes payments and adds walk-ups', async () => {
+  const m = as(users.desk), e = 'contests/open/entries/driver1';
+  await assertSucceeds(getDoc(d(m, e)));
+  await assertSucceeds(updateDoc(d(m, e), { present: true, perkMailed: NOW }));
+  const pay = { method: 'Cash', amount: 10, at: NOW, by: 'desk@example.com' };
+  await assertSucceeds(updateDoc(d(m, e), { payments: [pay] }));
+  await assertSucceeds(updateDoc(d(m, e), { payments: [pay, { ...pay, amount: 5 }] }), 'adding a second payment');
+  await assertFails(updateDoc(d(m, e), { payments: [{ ...pay, amount: 1 }] }), 'changing a payment needs undo');
+  await assertFails(updateDoc(d(m, e), { payments: null }), 'clearing payments needs undo');
+  await assertFails(updateDoc(d(m, e), { free: 1 }), 'free entries are a separate job');
+  await assertFails(updateDoc(d(m, e), { name: 'Someone Else' }));
+  await assertSucceeds(updateDoc(d(m, e), { counts: { c18: 2 } }), 'walk-up job edits classes');
+  await assertSucceeds(updateDoc(d(m, 'contests/open/runs/r3'), { present: true, tech: true, paid: true, seq: NOW }));
+  await assertFails(updateDoc(d(m, 'contests/open/runs/r1'), { paid: false }), 'unticking paid needs undo');
+  await assertFails(updateDoc(d(m, 'contests/open/runs/r3'), { state: 'called' }), 'moving runs along is not check-in');
+  await assertSucceeds(setDoc(d(m, 'contests/open/runs/r9'), { uid: 'driver1', classId: 'c18', k: 1, display: 'Pat D.', present: true, tech: false, paid: false, state: 'waiting', seq: NOW }));
+  await assertFails(setDoc(d(m, 'contests/open/runs/r8'), { uid: 'driver1', classId: 'c18', k: 2, display: 'Pat D.', present: true, tech: false, paid: false, state: 'done', seq: NOW }));
+  const walk = { uid: 'walk-abc123', name: 'Jamie Smith', email: '', heard: 'Walk-in', judge: 'no', adult: true, young: 0, counts: {}, ack: true, ts: NOW, present: false, free: 0 };
+  await assertSucceeds(setDoc(d(m, 'contests/open/entries/walk-abc123'), walk));
+  await assertFails(setDoc(d(m, 'contests/open/entries/driver2'), walk), 'only walk-up ids');
+  await assertFails(getDoc(d(m, 'contests/open/private/judging')), 'no judge PIN');
+  await assertFails(updateDoc(d(m, 'contests/open/scores/r2'), { total: 1 }));
+});
+
+test('team: course marshal seats judges, sees the PIN and runs the line, but not check-in or money', async () => {
+  const m = as(users.marshal);
+  await assertSucceeds(getDoc(d(m, 'contests/open/private/judging')));
+  await assertFails(setDoc(d(m, 'contests/open/private/judging'), { pin: '0000' }));
+  await assertSucceeds(setDoc(d(m, 'contests/open/seats/c1'), { lead: 'judge1', second: 'judge2' }));
+  await assertSucceeds(updateDoc(d(m, 'contests/open/judges/judge2'), { off: true }));
+  await assertSucceeds(updateDoc(d(m, 'contests/open/runs/r3'), { state: 'called', seq: NOW }));
+  await assertSucceeds(deleteDoc(d(m, 'contests/open/runs/r3')));
+  await assertFails(updateDoc(d(m, 'contests/open/runs/r1'), { paid: false }));
+  await assertFails(updateDoc(d(m, 'contests/open/runs/r1'), { tech: false }));
+  await assertFails(updateDoc(d(m, 'contests/open/entries/driver1'), { present: true }));
+  await assertSucceeds(getDoc(d(m, 'contests/open/push/driver1')), 'calling drivers sends alerts');
+  await assertFails(updateDoc(d(m, 'contests/open/scores/r2'), { total: 1 }));
+});
+
+test('team: head judge edits finished scores and settles disputes; prizes, voting and announcements by switch', async () => {
+  const m = as(users.head);
+  await assertSucceeds(updateDoc(d(m, 'contests/open/scores/r2'), { total: 4, edited: true, history: [] }));
+  await assertSucceeds(getDoc(d(m, 'contests/open/audit/a1')));
+  await assertSucceeds(setDoc(d(m, 'contests/open/disputes/x1'), { runId: 'r2', note: 'gate' }));
+  await assertSucceeds(updateDoc(d(m, 'contests/open/entries/driver1'), { payments: null }), 'undo payments');
+  await assertSucceeds(updateDoc(d(m, 'contests/open/entries/driver1'), { free: 1 }));
+  await assertSucceeds(updateDoc(d(m, 'contests/open'), { vote: { state: 'open', round: 1 } }));
+  await assertFails(updateDoc(d(m, 'contests/open'), { vote: { state: 'open', round: 1 }, name: 'x' }));
+  await assertSucceeds(updateDoc(d(m, 'contests/open/prizes/p2'), { winner: { uid: 'driver1' }, handoff: 'given', handoffAt: NOW }));
+  await assertFails(updateDoc(d(m, 'contests/open/prizes/p2'), { title: 'Bigger prize' }));
+  await assertSucceeds(setDoc(d(m, 'contests/open/private/raffle'), { tickets: [], draws: [] }));
+  await assertSucceeds(getDoc(d(m, 'contests/open/push/driver1')));
+  await assertFails(getDoc(d(m, 'contests/open/private/judging')));
+  await assertFails(setDoc(d(m, 'contests/open/seats/c1'), { lead: 'judge1' }));
+});
+
+test('team: access ends on its date and can be limited to chosen events', async () => {
+  await assertFails(getDoc(d(as(users.expired), 'contests/open/entries/driver1')));
+  await assertFails(updateDoc(d(as(users.expired), 'contests/open/entries/driver1'), { present: true }));
+  await assertFails(getDoc(d(as(users.scoped), 'contests/open/entries/driver1')), 'not picked');
+  await assertSucceeds(getDoc(d(as(users.scoped), 'contests/closed/entries/driver1')));
+  await assertSucceeds(updateDoc(d(as(users.scoped), 'contests/closed/entries/driver1'), { present: true }));
+  await assertFails(getDoc(d(as(users.desk, false), 'contests/open/entries/driver1')), 'needs a verified email');
+});
+
+test('team: activity log is add-only, in your own name', async () => {
+  const line = { by: 'desk1', byName: 'Desk', act: 'present', what: 'Pat Driver marked present', at: NOW };
+  await assertSucceeds(setDoc(d(as(users.desk), 'contests/open/activity/l1'), line));
+  await assertFails(setDoc(d(as(users.desk), 'contests/open/activity/l2'), { ...line, by: 'mod1' }));
+  await assertFails(setDoc(d(as(users.driver), 'contests/open/activity/l3'), { ...line, by: 'driver1' }));
+  await assertFails(getDoc(d(as(users.desk), 'contests/open/activity/l1')), 'organizers read it');
+  await assertSucceeds(getDoc(d(as(users.mod), 'contests/open/activity/l1')));
+  await assertFails(updateDoc(d(as(users.mod), 'contests/open/activity/l1'), { what: 'edited' }));
+  await assertFails(deleteDoc(d(as(users.admin), 'contests/open/activity/l1')));
+});
+
+test('plans: admins set them; organizers read their own; a lapsed plan blocks new events only', async () => {
+  await assertSucceeds(setDoc(d(as(users.admin), 'plans/comp1'), { tier: 'beta', kind: 'beta', status: 'active' }));
+  await assertFails(setDoc(d(as(users.mod), 'plans/comp1'), { tier: 'major', status: 'active' }));
+  await assertSucceeds(getDoc(d(as(users.mod), 'plans/comp1')));
+  await assertFails(getDoc(d(as(users.mod), 'plans/comp2')));
+  await assertSucceeds(setDoc(d(as(users.mod), 'contests/n1'), { compId: 'comp1', name: 'New' }));
+  await assertSucceeds(updateDoc(d(as(users.admin), 'plans/comp1'), { status: 'lapsed' }));
+  await assertFails(setDoc(d(as(users.mod), 'contests/n2'), { compId: 'comp1', name: 'New' }));
+  await assertSucceeds(updateDoc(d(as(users.mod), 'contests/open'), { name: 'Still editable' }));
+  await assertSucceeds(getDoc(d(as(users.stranger), 'config/tiers')));
+  await assertFails(getDoc(d(anon(), 'config/tiers')));
+  await assertFails(setDoc(d(as(users.mod), 'config/tiers'), { list: [] }));
+});
+
+test('applications: an organizer can ask for a co-organizer for their own competition', async () => {
+  const req = { kind: 'coorg', compId: 'comp1', compName: 'Mini Rock Rumble', inviteEmail: 'pal@example.com', uid: 'mod1', email: users.mod.email, status: 'pending' };
+  await assertSucceeds(setDoc(d(as(users.mod), 'applications/c1'), req));
+  await assertFails(setDoc(d(as(users.mod), 'applications/c2'), { ...req, compId: 'comp2' }));
+  await assertFails(setDoc(d(as(users.desk), 'applications/c3'), { ...req, uid: 'desk1', email: users.desk.email }));
+});
+
+// ---------------------------------------------------------------- misc
+test('bugs: anyone files one; only admins read them', async () => {
+  const bug = { msg: 'Timer froze', expected: 'It runs', severity: 'broken', email: '', ctx: {}, ts: NOW, status: 'new', uid: '' };
+  await assertSucceeds(setDoc(d(anon(), 'bugs/b2'), bug));
+  await assertFails(setDoc(d(anon(), 'bugs/b3'), { ...bug, status: 'fixed' }));
+  await assertFails(getDoc(d(as(users.mod), 'bugs/b1')));
+  await assertSucceeds(getDoc(d(as(users.admin), 'bugs/b1')));
+});
+
+test('applications: you create your own as pending; only admins decide', async () => {
+  const app = { uid: 'stranger1', email: users.stranger.email, status: 'pending', compName: 'New Series' };
+  await assertSucceeds(setDoc(d(as(users.stranger), 'applications/a1'), app));
+  await assertFails(setDoc(d(as(users.stranger), 'applications/a2'), { ...app, status: 'approved' }));
+  await assertFails(updateDoc(d(as(users.stranger), 'applications/a1'), { status: 'approved' }));
+  await assertSucceeds(updateDoc(d(as(users.admin), 'applications/a1'), { status: 'approved' }));
+});
