@@ -31,7 +31,8 @@ const uid8 = () => Math.random().toString(36).slice(2, 8);
 const slug = n => n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
 let db, user = null, unsubs = [], ST = {}, tmr = null, wt = null, tvt = null, tvi = 0, J = {}, actx = null; // ST = live data for the current contest
 
-function clearSubs() { stopPack(); unsubs.forEach(u => u()); unsubs = []; ST = {}; clearInterval(tmr); clearTimeout(wt); clearInterval(tvt); tvt = null; }
+// Leaving a contest also hides its judge banners: a left-over "Take the lead seat" button would write to no contest.
+function clearSubs() { stopPack(); unsubs.forEach(u => u()); unsubs = []; ST = {}; for (const id of ['#brk', '#swp']) { const el = $(id); if (el) { el.hidden = true; el.innerHTML = ''; } } clearInterval(tmr); clearTimeout(wt); clearInterval(tvt); tvt = null; }
 function disp(name) { const p = String(name).trim().split(/\s+/); return p.length > 1 ? p[0] + ' ' + p[p.length - 1][0] + '.' : p[0]; }
 
 async function main() {
@@ -865,7 +866,7 @@ function swapBanner() {
     if (!r) return; const sd = seatDoc(co.id);
     (r.judges || []).forEach((u, s) => {
       const k = s ? 'second' : 'lead', label = TWO() ? (s ? 'second seat' : 'lead seat') : 'judge seat';
-      if (u === user.uid && sd[k]?.uid !== user.uid) items.push({key: r.id + k, take: true, html: `You’re scheduled to judge <b>${esc(r.display)}</b> on ${esc(co.name)} (${label}). <button class="btn pri sm" data-a="swtake" data-c="${co.id}" data-k="${k}">Take the ${label}</button>`});
+      if (u === user.uid && sd[k]?.uid !== user.uid) items.push({key: r.id + k, take: true, html: `You’re scheduled to judge <b>${esc(r.display)}</b> on ${esc(co.name)} (${label}). <button class="btn pri sm" data-a="swtake" data-cid="${ST.cid}" data-c="${co.id}" data-k="${k}">Take the ${label}</button>`});
       else if (u && u !== user.uid && sd[k]?.uid === user.uid) items.push({key: r.id + k + 'o', html: `<b>${esc(judgeLabel(u))}</b> is scheduled to judge <b>${esc(r.display)}</b> in your ${label}. Hand it over when they get there.`});
     });
   });
@@ -2446,7 +2447,7 @@ document.addEventListener('click', async e => {
   else if (a === 'smove') nudgeRun(t.dataset.r, Number(t.dataset.d));
   else if (a === 'joff' || a === 'jon') await db.set(`contests/${ST.cid}/judges/${t.dataset.u}`, {off: a === 'joff'});
   else if (a === 'duty') { await db.set(`contests/${ST.cid}/judges/${user.uid}`, {off: t.dataset.v === 'off'}); toast(t.dataset.v === 'off' ? 'You\u2019re off duty. The schedule won\u2019t give you runs until you\u2019re back.' : 'You\u2019re back on duty.'); }
-  else if (a === 'swtake') { await takeSeat(t.dataset.c, t.dataset.k, true); jPick = t.dataset.c; ST.drawn = null; swapBanner(); if (ST.tab === 'judge') judge(); else location.hash = `#/c/${ST.cid}/judge`; }
+  else if (a === 'swtake') { if (t.dataset.cid !== ST.cid) { location.hash = `#/c/${t.dataset.cid}/judge`; return; } await takeSeat(t.dataset.c, t.dataset.k, true); jPick = t.dataset.c; ST.drawn = null; swapBanner(); if (ST.tab === 'judge') judge(); else location.hash = `#/c/${ST.cid}/judge`; }
   else if (a === 'pushon') pushOn();
   else if (a === 'pushoff') pushOff();
   else if (a === 'pushtest') pushTest();
