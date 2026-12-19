@@ -8,10 +8,10 @@ const ua = await S.generateKey({name: 'ECDH', namedCurve: 'P-256'}, true, ['deri
 const sub = {endpoint: 'https://push.example/abc', keys: {p256dh: b64(await S.exportKey('raw', ua.publicKey)), auth: b64(crypto.getRandomValues(new Uint8Array(16)))}};
 const tok = uid => 'x.' + b64(JSON.stringify({user_id: uid})) + '.y';
 
-function setup({judge = true, seat = null, state = 'called', upSent = 0} = {}) {
+function setup({judge = true, seat = null, state = 'called', upSent = 0, kid = null} = {}) {
   const docs = {
     'contests/c1': {courses: [{id: 'k1', name: 'Course 1'}]},
-    'contests/c1/runs/r1': {state, upSent, uid: 'drv', display: 'Taylor M.', courseId: 'k1', _updateTime: 't1'},
+    'contests/c1/runs/r1': {state, upSent, kid, uid: 'drv', display: kid === null ? 'Taylor M.' : 'Zed (Taylor M.)', courseId: 'k1', _updateTime: 't1'},
     'contests/c1/push/drv': {subs: {a: sub}},
     'contests/c1/seats/k1': seat || {}
   };
@@ -40,4 +40,15 @@ const body = {cid: 'c1', idToken: tok('j1'), runId: 'r1'};
 { const {fs, log} = setup({judge: false, seat: {lead: {uid: 'j1'}}}); const j = await (await call(fs, body)).json(); assert.equal(j.sent, 1); }
 // Bad requests.
 { const {fs} = setup(); assert.equal((await call(fs, {cid: 'c1', idToken: tok('j1')})).status, 400); assert.equal((await call(fs, {...body, idToken: 'junk'})).status, 401); }
+// The alert text is checked through the shared wording helpers (the pushed body itself is encrypted).
+import {upAlert, soonAlert, runKid} from '../public/lib/youth.js';
+assert.deepEqual(upAlert({display: 'Taylor M.', kid: null}, 'Course 1'), {title: 'You\u2019re up!', body: 'Taylor M.: go to Course 1 now.'});
+assert.deepEqual(upAlert({display: 'Zed (Taylor M.)', kid: 0}, 'Standard Tile'), {title: 'Zed is up!', body: 'Your youth driver Zed is up on Standard Tile. Bring them to the line now.'});
+assert.equal(runKid({display: 'Youth Driver 2 (Taylor M.)', kid: 1}), 'Youth Driver 2');
+assert.equal(runKid({display: 'Taylor M.'}), '');
+assert.equal(soonAlert({display: 'Zed (Taylor M.)', kid: 0}, 0, 'C1').title, 'Zed is next');
+assert.equal(soonAlert({display: 'Zed (Taylor M.)', kid: 0}, 2, 'C1').title, 'Zed: 2 runs ahead');
+assert.equal(soonAlert({display: 'Taylor M.', kid: null}, 1, 'C1').title, '1 run ahead of you');
+// A youth run's alert still goes out through the route.
+{ const {fs, log} = setup({kid: 0}); const j = await (await call(fs, body)).json(); assert.equal(j.sent, 1); assert.equal(log.pushed.length, 1); }
 console.log('pushcalled: all passed');

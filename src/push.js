@@ -5,6 +5,7 @@
 // caller's own sign-in, and Firestore's rules only let organizers read them.
 // Needs VAPID_PUBLIC_KEY (variable) and VAPID_PRIVATE_KEY (secret); Admin > Bugs > Phone alerts makes a pair.
 import {fromFirestore} from './confirm.js';
+import {upAlert} from '../public/lib/youth.js';
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
 const enc = new TextEncoder();
 export const b64u = {
@@ -125,7 +126,7 @@ export async function onPushCalled({request, env}, fs) {
   const [c, push] = await Promise.all([fs.getDoc(env, `contests/${cid}`), fs.getDoc(env, `contests/${cid}/push/${run.uid}`)]);
   const course = (c?.courses || []).find(x => x.id === run.courseId)?.name || 'the course';
   const subs = Object.values(push?.subs || {}).filter(s => s?.endpoint && s.keys?.p256dh && s.keys?.auth && /^https:\/\//.test(s.endpoint));
-  const url = `${new URL(request.url).origin}/#/c/${cid}/schedule`, msg = {title: 'You\u2019re up!', body: `${String(run.display || 'Your run').slice(0, 80)}: go to ${course} now.`, tag: 'run-' + runId, url};
+  const url = `${new URL(request.url).origin}/#/c/${cid}/schedule`, msg = {...upAlert({...run, display: String(run.display || '').slice(0, 80)}, course), tag: 'run-' + runId, url};
   let sent = 0, failed = 0;
   for (const s of subs.slice(0, 5)) { try { const st = await sendOne(env, s, msg); if (st >= 200 && st < 300) sent++; else failed++; } catch (e) { failed++; } }
   return json({sent, failed});
