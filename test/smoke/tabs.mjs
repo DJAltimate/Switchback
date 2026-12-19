@@ -1,6 +1,6 @@
 // Browser smoke test: runs the app in demo mode (no Firebase) in headless Chromium, signs in as the demo
 // admin and opens every contest tab, failing on any uncaught error. Run: node test/smoke/tabs.mjs
-// Needs Playwright with Chromium installed (npx playwright install chromium if it isn't).
+// Needs Playwright with Chromium installed; CI installs it outside the repo and points NODE_PATH at it.
 import {createRequire} from 'module';
 import {createServer} from 'http';
 import {readFile} from 'fs/promises';
@@ -57,7 +57,7 @@ await other.route(/^https?:\/\/(?!localhost)/, r => r.abort());
 await other.goto(base + 'favicon.svg');
 const bump = () => other.evaluate(cid => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'), k = `contests/${cid}/live/state`;
   d[k] = {...(d[k] || {}), smokeTick: (d[k]?.smokeTick || 0) + 1}; localStorage.setItem('rcc_demo', JSON.stringify(d)); }, cid);
-for (const t of ['info', 'live', 'schedule', 'results', 'dash', 'run', 'judge']) {
+for (const t of ['info', 'live', 'schedule', 'results', 'dash', 'run', 'judge', 'checkin', 'prizes', 'media']) {
   await page.goto(`${base}#/c/${cid}/${t}`); await page.waitForTimeout(400);
   const marked = await page.evaluate(() => { const b = document.querySelector('#tabbody button, #tabbody a.btn') || document.querySelector('#tabbody > *'); if (b) b.__smoke = 1;
     const d = document.querySelector('#tabbody details'); if (d) { d.open = !d.open; d.__smoke = d.open; } return {b: !!b, d: !!d}; });

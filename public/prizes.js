@@ -3,6 +3,7 @@
 // contests/{cid}/prizes/{id} = {award: {type:'place', classId, place} | {type:'special', title}, kind, title, about,
 //   value, sponsor, sponsorUrl, photo, order, winner: {scoreId, uid, display, carNumber, source, at, reason} | {tie}, handoff, ts}
 // The event keeps prizeFinal {classId: time}, prizeSkip {classId: [score ids]} and prizeShowValue.
+import {paint} from './lib/paint.js';
 import {PLACES, KINDS, kindName, HANDOFF, placeWinners, matchPrizes, typeOrder, prizeSort} from './lib/prizes.js';
 import {rankClass} from './lib/scoring.js';
 import {shrinkPhoto} from './profile.js';
@@ -113,11 +114,11 @@ export function prizesTab() {
   // Moderators with the prizes or voting job get the contest-day parts only: winners, handing prizes over, the raffle
   // and Best in Show. Planning prizes, costs, stock, templates and sponsors stays with organizers.
   if (G.full && !G.full()) {
-    G.$tb().innerHTML = `<div class="card"><h3>Prizes</h3><p class="sub">Record winners and hand prizes over. Prize planning is done by the organizers.</p></div>` + (G.can('prizes') ? raffleCard() + body : '') + (G.can('vote') ? bisSection() : '') + (G.can('prizes') && sp ? `<h2 style="margin-top:22px">Special awards</h2>${sp}` : '');
+    paint(G.$tb(), `<div class="card"><h3>Prizes</h3><p class="sub">Record winners and hand prizes over. Prize planning is done by the organizers.</p></div>` + (G.can('prizes') ? raffleCard() + body : '') + (G.can('vote') ? bisSection() : '') + (G.can('prizes') && sp ? `<h2 style="margin-top:22px">Special awards</h2>${sp}` : ''));
     G.$tb().querySelectorAll('[data-pz]').forEach(el => { if (ORG_ONLY.includes(el.dataset.pz)) el.hidden = true; });
     return;
   }
-  G.$tb().innerHTML = head + commonsCard() + orderCard() + makeBoard() + templatesCard() + inventoryCard() + numbersCard() + raffleCard() + perksCard() + body + bisSection() + `<h2 style="margin-top:22px">Special awards</h2><p class="sub">Awards not tied to a class place, such as hard luck or a judge's pick. You choose the winner.</p>${sp}<button class="btn" data-pz="newspecial">+ Special award</button>`;
+  paint(G.$tb(), head + commonsCard() + orderCard() + makeBoard() + templatesCard() + inventoryCard() + numbersCard() + raffleCard() + perksCard() + body + bisSection() + `<h2 style="margin-top:22px">Special awards</h2><p class="sub">Awards not tied to a class place, such as hard luck or a judge's pick. You choose the winner.</p>${sp}<button class="btn" data-pz="newspecial">+ Special award</button>`);
 }
 // ---------- common prizes ----------
 const commons = () => ST().commons || [];
