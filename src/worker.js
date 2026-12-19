@@ -5,7 +5,8 @@ import {onPerkEmail} from './perkemail.js';
 import {onCalendar} from './calendar.js';
 import {onSigninLink, onSigninCode} from './signinlink.js';
 import {onSponsorUpdate, onSponsorNudge} from './sponsorupdate.js';
-import {onPushPost, onPushKey, onPushTest} from './push.js';
+import {onPushPost, onPushKey, onPushTest, onPushCalled} from './push.js';
+import * as gfs from './gfs.js';
 import {onRegSync, onBackups, scheduled} from './jobs.js';
 import {onResultsEmail} from './results.js';
 import {onPrizeNotify} from './prizenotify.js';
@@ -23,6 +24,7 @@ export default {
     if (url.pathname === '/api/decision' && request.method === 'POST') return onDecisionPost({request, env});
     if (url.pathname === '/api/push/key' && request.method === 'GET') return onPushKey({request, env});
     if (url.pathname === '/api/push/test' && request.method === 'POST') return onPushTest({request, env});
+    if (url.pathname === '/api/push/called' && request.method === 'POST') return onPushCalled({request, env}, gfs);
     if (url.pathname === '/api/push' && request.method === 'POST') return onPushPost({request, env});
     if (url.pathname === '/api/reg-sync' && request.method === 'POST') return onRegSync({request, env});
     if (url.pathname.startsWith('/api/backups')) return onBackups({request, env});

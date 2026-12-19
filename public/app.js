@@ -735,9 +735,19 @@ function tickNoShow() {
 setInterval(tickNoShow, 1000);
 async function setState(rid, v) {
   const r = ST.runs.find(x => x.id === rid), p = `contests/${ST.cid}/runs/${rid}`;
-  if (v === 'back') return db.set(p, {state: 'waiting', seq: Date.now(), skips: (r.skips || 0) + 1});
+  if (v === 'back') return db.set(p, {state: 'waiting', seq: Date.now(), skips: (r.skips || 0) + 1, upSent: null});
   const ts = {called: 'calledAt', running: 'startedAt', done: 'finishedAt'}[v];
-  return db.set(p, {state: v, [ts]: Date.now()});
+  return db.set(p, {state: v, [ts]: Date.now(), ...(v === 'called' ? {upSent: null} : {})});
+}
+// A judge just called a driver: ask the server to send their "You're up!" alert now. Judges can't read drivers'
+// phone addresses themselves, and an organizer's screen (which otherwise sends it) may not be open.
+async function pushCalled(rid, again = true) {
+  if (DEMO || !user) return;
+  try {
+    const r = await fetch('/api/push/called', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, idToken: await db.idToken(), runId: rid})});
+    if (r.status === 409 && again) setTimeout(() => pushCalled(rid, false), 2500);
+    else if (r.ok) { const j = await r.json().catch(() => ({})); if (j.sent) blog(`phone alert: You're up (run ${rid.slice(-6)})`); }
+  } catch (e) {}
 }
 async function judgeEdit(cid, fn) { const j = JSON.parse(JSON.stringify(ST.live?.judges || {})); fn(j); await db.set(`contests/${ST.cid}/live/state`, {judges: j}, false); }
 
@@ -823,7 +833,7 @@ function alertsFor(prev, next, sent) {
   const msgs = [], t = now(), course = id => (ST.c.courses || []).find(x => x.id === id)?.name || 'the course';
   next.forEach((r, i) => {
     if (!r.uid) return;
-    if (r.state === 'called') { if (!sent[r.id + ':up']) { sent[r.id + ':up'] = t; msgs.push({uid: r.uid, title: 'You’re up!', body: `${r.display}: go to ${course(r.courseId)} now.`, tag: 'run-' + r.id}); } return; }
+    if (r.state === 'called') { if ((ST.runs || []).find(x => x.id === r.id)?.upSent) sent[r.id + ':up'] = sent[r.id + ':up'] || t; if (!sent[r.id + ':up']) { sent[r.id + ':up'] = t; msgs.push({uid: r.uid, title: 'You’re up!', body: `${r.display}: go to ${course(r.courseId)} now.`, tag: 'run-' + r.id}); } return; }
     if (r.state !== 'waiting') return;
     const ahead = next.slice(0, i).filter(x => x.courseId === r.courseId).length;
     if (r.present && ahead <= 2 && !sent[r.id + ':soon']) { sent[r.id + ':soon'] = t; msgs.push({uid: r.uid, title: ahead ? `${ahead} run${ahead > 1 ? 's' : ''} ahead of you` : 'You’re next', body: `${r.display} on ${course(r.courseId)}. Head to the start area.`, tag: 'run-' + r.id}); return; }
@@ -1837,7 +1847,7 @@ function judge() {
   }
   if (!run) {
     const nx = o.onDeck[0];
-    paint(body, head + `<div class="course"><div class="muted">No one is at the line.</div>${nx ? `<p>Next up: <b>${esc(nx.display)}</b> <span class="sub">${esc(cls(nx.classId))}</span></p>${canRunClock(J.courseId) ? `<button class="btn pri big" data-a="st" data-r="${nx.id}" data-v="called">Call ${esc(nx.display)}</button>` : `<p class="note">Waiting on ${esc(leadFirst(J.courseId))} to call the next driver.</p>`}` : '<p class="muted">Nobody is ready. Check-in and tech must be done first.</p>'}</div>`); return;
+    paint(body, head + `<div class="course"><div class="muted">No one is at the line.</div>${nx ? `<p>Next up: <b>${esc(nx.display)}</b> <span class="sub">${esc(cls(nx.classId))}</span></p><button class="btn pri big" data-a="st" data-r="${nx.id}" data-v="called">Call ${esc(nx.display)}</button>` : '<p class="muted">Nobody is ready. Check-in and tech must be done first.</p>'}</div>`); return;
   }
   if (run.state === 'called') {
     paint(body, head + `<div class="course"><div class="sub">At the line</div><div class="now">${esc(run.display)}</div><div class="sub">${esc(cls(run.classId))}</div>${canRunClock(run.courseId) ? `<p><button class="btn ok big" data-a="jstart" data-r="${run.id}">Start run and timer</button> <button class="btn warn" data-a="st" data-r="${run.id}" data-v="back">No-show</button></p>` : `<p class="note">Waiting on ${esc(leadFirst(run.courseId))} to start the run. Your screen will count down with theirs.</p>`}</div>`); return;
@@ -2380,7 +2390,7 @@ document.addEventListener('click', async e => {
   }
   else if (a === 'delentry') { const snap = snapDocs([`contests/${ST.cid}/entries/${id}`, ...slotsFor(en).map(s => `contests/${ST.cid}/runs/${s.id}`)]); for (const s of slotsFor(en)) await db.del(`contests/${ST.cid}/runs/${s.id}`); await db.del(`contests/${ST.cid}/entries/${id}`); toast(`Deleted ${en.name}\u2019s registration.`, () => restoreDocs(snap), 10000); }
   else if (a === 'walkin') walkIn();
-  else if (a === 'st') { const rid = t.dataset.r, v = t.dataset.v, snap = snapDocs([`contests/${ST.cid}/runs/${rid}`]); await setState(rid, v);
+  else if (a === 'st') { const rid = t.dataset.r, v = t.dataset.v, snap = snapDocs([`contests/${ST.cid}/runs/${rid}`]); await setState(rid, v); if (v === 'called') pushCalled(rid);
     const r = snap[0][1], msg = {back: `${r?.display || 'Driver'} sent to the back of the line.`, done: `Run ended for ${r?.display || 'driver'} (no score).`}[v];
     if (msg) toast(msg, () => restoreDocs(snap)); }
   else if (a === 'pin') pinSubmit();
