@@ -1,2 +1,2 @@
 # Switchback
-An RC Crawling Contest Event Management Tool
+A feaking badass RC Crawling Contest Event Management Tool
