@@ -3,6 +3,7 @@
 //
 // Rules, in order of strength:
 //  - A judge never scores someone who shares their last name (family), and never their own run.
+//    personOf(uid) ties accounts of one person together (Google and email-code sign-ins with the same email).
 //  - A driver gets at least `minGap` other runs' worth of time between their own runs, across all courses.
 //    Each youth driver a parent brings is their own driver here, though they share the parent's account (uid).
 //  - Judges stay on their course; standby judges rotate in to keep the number of runs per judge even.
@@ -35,7 +36,7 @@ const overlaps = (list, s, e) => (list || []).some(([a, b]) => a < e && s < b);
 // Who is driving a run: the registrant, or one of the youth drivers on their registration (run.kid).
 export const driverKey = r => r.kid == null ? r.uid : `${r.uid}#k${r.kid}`;
 
-export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle = {}, nameOf = () => '', onDuty = [], seats = {}, loads = {}, balance = 4}) {
+export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle = {}, nameOf = () => '', personOf = u => u, onDuty = [], seats = {}, loads = {}, balance = 4}) {
   const cyc = id => cycle[id] || 360e3, rows = [], lastEnd = {}, T = {}, lists = {};
   // Drivers who just finished a run need their rest too, counted from when that run really ended.
   const lastDone = {};
@@ -76,10 +77,10 @@ export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle =
   // 2. Which judges score each run.
   const duty = new Set(onDuty), cur = {}, busy = {}, drive = {}, load = {...loads}, home = {};
   courses.forEach(c => { cur[c.id] = Array.from({length: slots}, (_, s) => { const u = (seats[c.id] || [])[s] || null; if (u) home[u] = c.id; return u; }); });
-  rows.forEach(x => { const pad = cyc(x.r.courseId) / 2; (drive[x.r.uid] = drive[x.r.uid] || []).push([x.start - pad, x.end + pad]); });
+  rows.forEach(x => { const pad = cyc(x.r.courseId) / 2, d = personOf(x.r.uid); (drive[d] = drive[d] || []).push([x.start - pad, x.end + pad]); });
   const seatedNow = () => new Set(Object.values(cur).flat().filter(Boolean));
-  const free = (j, x) => !overlaps(busy[j], x.start, x.end) && !overlaps(drive[j], x.start, x.end);
-  const fits = (j, x, used) => j && duty.has(j) && j !== x.r.uid && !used.has(j) && !sameFamily(nameOf(j), nameOf(x.r.uid)) && free(j, x);
+  const free = (j, x) => !overlaps(busy[j], x.start, x.end) && !overlaps(drive[personOf(j)], x.start, x.end);
+  const fits = (j, x, used) => j && duty.has(j) && personOf(j) !== personOf(x.r.uid) && !used.has(j) && !sameFamily(nameOf(j), nameOf(x.r.uid)) && free(j, x);
   const best = (list, co) => list.sort((a, b) => ((home[b] === co) - (home[a] === co)) || ((load[a] || 0) - (load[b] || 0)) || String(nameOf(a)).localeCompare(String(nameOf(b))))[0] || null;
   const standby = (x, used) => onDuty.filter(j => !seatedNow().has(j) && fits(j, x, used));
   rows.forEach(x => {
