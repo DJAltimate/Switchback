@@ -242,10 +242,12 @@ service cloud.firestore {
     }
     // Anyone can file a bug report (create only); only admins can read, triage or delete them.
     // Driver profile and garage: each person's own.
+    // Car numbers are 1 to 999 (or blank).
+    function carNumOk(n) { return n is string && (n == '' || n.matches('[1-9][0-9]{0,2}')); }
     match /profiles/{uid} {
       allow read, delete: if signedIn() && request.auth.uid == uid;
       allow create, update: if signedIn() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['first', 'last', 'carNumber', 'updatedAt', 'notifyReg', 'kids']) && request.resource.data.get('carNumber', '') is string && request.resource.data.get('carNumber', '').size() <= 4
+        && request.resource.data.keys().hasOnly(['first', 'last', 'carNumber', 'updatedAt', 'notifyReg', 'kids']) && carNumOk(request.resource.data.get('carNumber', ''))
         && request.resource.data.get('kids', []) is list && request.resource.data.get('kids', []).size() <= 12;
       // The driver's saved shipping address: only they can see it.
       match /private/{doc} {
@@ -254,10 +256,22 @@ service cloud.firestore {
       match /cars/{car} {
         allow read, delete: if signedIn() && request.auth.uid == uid;
         allow create, update: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['name', 'number', 'model', 'notes', 'photo', 'ts', 'scale'])
-          && request.resource.data.get('number', '') is string && request.resource.data.get('number', '').size() <= 4
+          && carNumOk(request.resource.data.get('number', ''))
           && request.resource.data.get('scale', '') is string && request.resource.data.get('scale', '').size() <= 8
           && request.resource.data.name is string && request.resource.data.name.size() <= 40 && request.resource.data.get('photo', '') is string && request.resource.data.get('photo', '').size() <= 300000;
       }
+    }
+    // Reserved car numbers: numbers/{compId}~{classId}~{num}. Anyone can see who holds a number. A driver claims a free
+    // number for themselves (or their youth driver); the holder can update or give it up; organizers manage them all.
+    match /numbers/{id} {
+      allow read: if true;
+      allow create: if (signedIn() && request.resource.data.uid == request.auth.uid || isAdmin() || isOrg(request.resource.data.get('compId', '')))
+        && id == request.resource.data.compId + '~' + request.resource.data.classId + '~' + request.resource.data.num
+        && carNumOk(request.resource.data.num) && request.resource.data.num != '' && request.resource.data.holder is string
+        && request.resource.data.holder.matches(request.resource.data.uid + '#.*');
+      allow update: if ((signedIn() && resource.data.uid == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastAt', 'name']))
+        || isAdmin() || isOrg(resource.data.compId)) && request.resource.data.compId == resource.data.compId && request.resource.data.num == resource.data.num && request.resource.data.classId == resource.data.classId;
+      allow delete: if (signedIn() && resource.data.uid == request.auth.uid) || isAdmin() || isOrg(resource.data.compId);
     }
     match /bugs/{id} {
       allow create: if validBug(request.resource.data);

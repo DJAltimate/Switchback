@@ -1,6 +1,7 @@
 import {init, DEMO} from './lib/store.js';
 import {initBugs, bugsPage, watchBugCount, blog, feedSeen} from './bugs.js';
 import {classRows, eventClassFrom, eventOnly, compClassOf} from './lib/classes.js';
+import {normNumber, numberDocId, wanted, clashes} from './lib/numbers.js';
 import {initOrgs, watchComps, watchTeam, onComps, compById, myComps, myModComps, isStaffOf, onTeamOf, canDo, roleOf, isOrgOf, applyPage, adminPage, compPage, orgClick, comps, contestSeasonId, seasonById, seasonsOf, seasonGroups, seasonPicker, seasonHead, seasonBody, SEASONVIEW, contestSeriesId, seriesById} from './orgs.js';
 import {seasonsOn as seasonsOnDate, rangeText} from './lib/seasons.js';
 import {usageLevel, eventUsage, limitsOf} from './lib/plans.js';
@@ -492,6 +493,36 @@ function spotsPill(k) {
 function radio(name, opts) {
   return '<div class="radio">' + opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<label><input type="radio" name="${name}" value="${esc(v)}" ${reg[name] === v ? 'checked' : ''}> ${esc(l)}</label>`; }).join('') + '</div>';
 }
+// The numbers this registration races with in competition classes: [{classId, num, holder, name, id, doc}], or a
+// string saying what's wrong (a bad number, two of the family on one number, or a number another driver holds).
+async function numberCheck(c, counts, self, kidCounts, carsFor, kidIds, kidNames, name) {
+  const comp = compById(c.compId || ''), se = seasonById(contestSeasonId(c)), slots = [], dflt = ST.profile?.carNumber || '';
+  for (const k of c.classes || []) {
+    if (!Number(counts[k.id])) continue;
+    const cc = comp?.classes?.length && !eventOnly(k, comp.classes, se) ? compClassOf(k, comp.classes) : null;
+    const one = (key, holder, who) => { const car = carsFor[k.id]?.[key], num = car ? car.number : key === 's0' ? dflt : '';
+      if (num && normNumber(num) === null) throw `${car ? `${car.name}\u2019s number` : 'Your default car number'} "${num}" isn\u2019t a car number any more. Numbers are 1 to 999, digits only. Change it in My garage, then register.`;
+      slots.push({compClassId: cc?.id || '', num, holder, name: who, cls: k.name}); };
+    try {
+      for (let t = 0; t < (Number(self[k.id]) || 0); t++) one(`s${t}`, `${user.uid}#self`, name);
+      (kidCounts[k.id] || []).forEach((n, j) => { for (let t = 0; t < (Number(n) || 0); t++) if (kidIds[j]) one(`k${j}_${t}`, `${user.uid}#kid:${kidIds[j]}`, `${kidNames[j] || 'Youth driver'} (${name})`); });
+    } catch (e) { return String(e); }
+  }
+  if (!c.compId) return [];
+  const list = wanted(slots), clash = clashes(list);
+  if (clash.length) { const [cid, num] = clash[0].split('~'); return `Two of your drivers would both race #${num} in ${comp.classes.find(x => x.id === cid)?.name || 'one class'}. Each driver in a class needs their own number.`; }
+  for (const s of list) {
+    s.id = numberDocId(c.compId, s.classId, s.num);
+    try { s.doc = await db.get('numbers/' + s.id); } catch (e) { s.doc = null; }
+    if (s.doc && s.doc.holder !== s.holder) return `#${s.num} in ${comp.classes.find(x => x.id === s.classId)?.name || 'this class'} belongs to ${s.doc.name || 'another driver'}. Pick a truck with another number, or change the number in My garage.`;
+  }
+  return list;
+}
+// Claims new numbers and marks held ones as still in use.
+async function claimNumbers(c, list) {
+  for (const s of list || []) await (s.doc ? db.set('numbers/' + s.id, {lastAt: Date.now(), name: s.name})
+    : db.set('numbers/' + s.id, {compId: c.compId, classId: s.classId, num: s.num, uid: user.uid, holder: s.holder, name: s.name, at: Date.now(), lastAt: Date.now()}, false));
+}
 async function submitReg(form) {
   const c = ST.c, msg = $('#rmsg'), r = reg;
   // The message sits under the form, below the fold on a phone, so bring it into view.
@@ -516,6 +547,8 @@ async function submitReg(form) {
   Object.keys(counts).forEach(k => { const keys = [...Array.from({length: Number(self[k]) || 0}, (_, t) => `s${t}`), ...(kidCounts[k] || []).flatMap((n, j) => Array.from({length: Number(n) || 0}, (_, t) => `k${j}_${t}`))];
     keys.forEach(key => { const id = r.carsFor?.[k]?.[key] || (key === 's0' ? r.cars?.[k] : ''), c = id && carOf(id); if (c) carsFor[k] = {...(carsFor[k] || {}), [key]: c}; }); });
   if (!r.ack) return bad('Please confirm you read the rules.');
+  // Car numbers: 1 to 999, and one driver per number in each competition class (first claim wins).
+  const nums = await numberCheck(c, counts, self, kidCounts, carsFor, kidIds, kidNames, `${r.first.trim()} ${r.last.trim()}`); if (typeof nums === 'string') return bad(nums);
   { const ssErr = ssCheck(); if (ssErr) return bad(ssErr); }
   const ssSnap = ssSnapshot();
   const answers = cleanAnswers(F, r.answers);
@@ -534,6 +567,7 @@ async function submitReg(form) {
   try {
     await db.set(`contests/${ST.cid}/entries/${user.uid}`, entry, false);
     await ssSaveFromForm(user.uid, entry, ssSnap).catch(e => toast('Show and Shine entry not saved: ' + e.message));
+    claimNumbers(c, nums).catch(() => {});
     if (ST.newKids?.length) { const kids = [...(ST.profile?.kids || []), ...ST.newKids].slice(-12); ST.newKids = []; saveProfile(user.uid, {kids}).catch(() => {}); ST.profile = {...(ST.profile || {}), kids}; }
     if (!ST.profile?.first || ST.profile.first !== r.first.trim() || ST.profile.last !== r.last.trim()) { saveProfile(user.uid, {first: r.first.trim(), last: r.last.trim()}).catch(() => {}); ST.profile = {...(ST.profile || {}), first: r.first.trim(), last: r.last.trim()}; }
     let emailed = false;

@@ -1,4 +1,5 @@
 import {eventStart} from './lib/regwindow.js';
+import {normNumber, numberError} from './lib/numbers.js';
 import {renderMyPrizes} from './myprizes.js';
 import {payCodesHTML, renderPayCodes} from './payments.js';
 // Driver profile and garage (#/me): name and car number that carry over between events, a garage of cars
@@ -54,13 +55,16 @@ function carCard(c) {
 function carForm(c) {
   return `<div class="card carform" id="${c?.id ? 'carf_' + esc(c.id) : 'carf_new'}"><h3>${c?.id ? 'Edit car' : 'Add a car'}</h3>
     <div class="row wrap"><div class="grow"><label class="f">Name</label><input id="cf_name" maxlength="40" value="${esc(c?.name || '')}" placeholder="e.g. Blue Bronco or Turbo\u2019s TRX-4M"></div>
-    <div><label class="f">Car number</label><input id="cf_num" maxlength="4" inputmode="numeric" style="width:90px" value="${esc(c?.number ?? (c?.id || GAR?.cars?.length ? '' : dflt()))}" placeholder="${esc(dflt())}"></div></div>
+    <div><label class="f">Car number</label><input id="cf_num" maxlength="3" inputmode="numeric" style="width:90px" value="${esc(c?.number ?? (c?.id || GAR?.cars?.length ? '' : dflt()))}" placeholder="${esc(dflt())}"></div></div>
     <label class="f">Make and model</label><input id="cf_model" maxlength="60" value="${esc(c?.model || '')}" placeholder="e.g. Axial SCX24 Bronco">
     <label class="f">Scale <span class="muted">(for the Show and Shine)</span></label><select id="cf_scale"><option value="">Not set</option>${['1/18', '1/24', '1/30'].map(x => `<option ${c?.scale === x ? 'selected' : ''}>${x}</option>`).join('')}</select>
     <label class="f">Build details</label><textarea id="cf_notes" rows="3" maxlength="600" placeholder="Motor, tires, weights, upgrades…">${esc(c?.notes || '')}</textarea>
     <label class="f">Photo</label>${c?.photo ? `<img class="carphoto" src="${esc(c.photo)}" alt="">` : ''}<input type="file" id="cf_photo" accept="image/*">
     <p><button class="btn pri" data-a="carsave" data-id="${esc(c?.id || '')}">Save car</button> <button class="btn" data-a="carcancel" data-id="${esc(c?.id || '')}">Cancel</button>${c?.id ? ` <button class="btn warn" data-a="cardel" data-id="${esc(c.id)}">Remove</button>` : ''}</p></div>`;
 }
+// Car numbers are 1 to 999 now: older trucks with letters, a 0 or 4 digits are asked to change.
+const badNote = () => { const bad = [...(GAR?.pr && normNumber(GAR.pr.carNumber) === null ? [`your default number (${GAR.pr.carNumber})`] : []), ...(GAR?.cars || []).filter(c => normNumber(c.number) === null).map(c => `${c.name} (${c.number})`)];
+  return bad.length ? `<div class="note warnline"><b>Please pick a new car number</b> for ${bad.map(esc).join(', ')}. Car numbers are 1 to 999, digits only (04 becomes 4). Registration asks for this too.</div>` : ''; };
 const dupNote = () => (d => d.length ? `<div class="note">Two trucks have the same number: ${d.map(esc).join(', ')}. Give each truck its own number so judges and the scoreboard can tell them apart.</div>` : '')(dupNumbers(GAR?.cars || [], dflt()));
 // Swap one element for new HTML, keeping whatever is on screen where it is.
 function swap(el, html) { if (!el) return null; const t = document.createElement('div'); t.innerHTML = html.trim(); const n = t.firstElementChild; el.replaceWith(n); return n; }
@@ -77,14 +81,14 @@ export async function profilePage(app) {
   app.innerHTML = `<h1>My garage</h1>
   <div class="card"><h2>Driver</h2><p class="sub">Filled in for you when you register for an event.</p>
     <div class="row wrap"><div><label class="f">First name</label><input id="pf_first" maxlength="40" value="${esc(pr.first)}"></div><div><label class="f">Last name</label><input id="pf_last" maxlength="40" value="${esc(pr.last)}"></div>
-    <div><label class="f">Default car number</label><input id="pf_num" maxlength="4" inputmode="numeric" style="width:90px" value="${esc(pr.carNumber)}"></div></div>
+    <div><label class="f">Default car number</label><input id="pf_num" maxlength="3" inputmode="numeric" style="width:90px" value="${esc(pr.carNumber)}"></div></div>
     <p class="sub">Each truck below can have its own number. This one is used for a truck without a number, or when no truck is picked.</p>
     <label class="f"><input type="checkbox" id="pf_notify" ${pr.notifyReg ? 'checked' : ''}> Tell me when registration opens for competitions I’ve entered before (email, and a phone alert if alerts are on)</label>
     <p><button class="btn pri" data-a="pfsave">Save</button></p></div>
   <h2>My prizes</h2><div id="myprizes"><p class="muted">Loading…</p></div>
   ${G.isOrg?.() ? payCodesHTML() : ''}
   <h2>Cars</h2>
-  <div id="dupnote">${dupNote()}</div>
+  <div id="badnote">${badNote()}</div><div id="dupnote">${dupNote()}</div>
   <div class="cars">${cars.map(carCard).join('') || '<p class="muted" id="nocars">No cars yet.</p>'}</div>
   <p id="addcar"><button class="btn" data-a="caradd">+ Add a car</button></p>
   <h2>My events</h2><div id="hist"><p class="muted">Loading your results…</p></div>`;
@@ -111,7 +115,7 @@ function dupNumbers(cars, dflt) {
 export async function profileClick(a, t, app) {
   const user = G.user(); if (!user) return false;
   if (a === 'pfsave') {
-    const num = $('#pf_num').value.trim().replace(/[^\w-]/g, '').slice(0, 4);
+    const num = normNumber($('#pf_num').value); if (num === null) { G.toast(numberError($('#pf_num').value)); return true; }
     G.hello?.($('#pf_first').value, $('#pf_last').value);
     await saveProfile(user.uid, {first: $('#pf_first').value.trim().slice(0, 40), last: $('#pf_last').value.trim().slice(0, 40), carNumber: num, notifyReg: !!$('#pf_notify')?.checked});
     G.toast('Saved. It will be filled in next time you register.'); return true;
@@ -124,7 +128,8 @@ export async function profileClick(a, t, app) {
     const dn = $('#dupnote'); if (dn) dn.innerHTML = dupNote(); G.toast('Car removed.'); return true; }
   if (a === 'carsave') {
     const name = $('#cf_name').value.trim(); if (!name) { G.toast('Give the car a name.'); return true; }
-    const old = t.dataset.id, id = old || 'car' + Date.now().toString(36), f = $('#cf_photo').files[0], d = {name: name.slice(0, 40), number: $('#cf_num').value.trim().replace(/[^\w-]/g, '').slice(0, 4), model: $('#cf_model').value.trim().slice(0, 60), notes: $('#cf_notes').value.trim().slice(0, 600), scale: $('#cf_scale').value, ...(old ? {} : {ts: Date.now()})};
+    const old = t.dataset.id, id = old || 'car' + Date.now().toString(36), f = $('#cf_photo').files[0], d = {name: name.slice(0, 40), number: normNumber($('#cf_num').value), model: $('#cf_model').value.trim().slice(0, 60), notes: $('#cf_notes').value.trim().slice(0, 600), scale: $('#cf_scale').value, ...(old ? {} : {ts: Date.now()})};
+    if (d.number === null) { G.toast(numberError($('#cf_num').value)); return true; }
     if (f) { try { d.photo = await shrinkPhoto(f); } catch (e) { G.toast(e.message); return true; } }
     t.disabled = true; t.textContent = 'Saving\u2026';
     try { await G.db().set(`profiles/${user.uid}/cars/${id}`, d); } catch (e) { t.disabled = false; t.textContent = 'Save car'; throw e; }
