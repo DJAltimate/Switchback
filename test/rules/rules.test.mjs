@@ -577,6 +577,11 @@ test('garage: profile and truck fields are limited', async () => {
   const me = as(users.driver);
   await assertSucceeds(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', last: 'D', carNumber: '7', updatedAt: NOW }));
   await assertFails(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', carNumber: '12345' }));
+  await assertFails(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', carNumber: '0' }), 'no 0');
+  await assertFails(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', carNumber: '07' }), 'no leading zero');
+  await assertFails(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', carNumber: 'A1' }), 'digits only');
+  await assertFails(setDoc(d(me, 'profiles/driver1/cars/t3'), { name: 'Big', number: '1000', ts: NOW }));
+  await assertSucceeds(setDoc(d(me, 'profiles/driver1/cars/t3'), { name: 'Big', number: '999', ts: NOW }));
   await assertFails(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', birthday: '2015-01-01' }));
   // Youth drivers' permanent ids: nickname only, at most 12.
   await assertSucceeds(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', kids: [{ id: 'yabc', nick: 'Mia' }] }));
@@ -767,4 +772,22 @@ test('competition hours: moderators reach phone alerts only inside the event\'s 
   await assertSucceeds(getDoc(d(as(users.marshal), 'contests/open/push/driver1')), 'inside the 2nd window');
   await setWins(null);   // no dates: no limit
   await assertSucceeds(getDoc(d(as(users.marshal), 'contests/open/push/driver1')));
+});
+
+test('car numbers: drivers claim a free number for themselves; holders and organizers manage it', async () => {
+  const me = as(users.driver), them = as(users.driver2), org = as(users.mod), rec = (extra = {}) => ({ compId: 'comp1', classId: 'cc-a', num: '7', uid: 'driver1', holder: 'driver1#self', name: 'Pat D.', at: NOW, lastAt: NOW, ...extra });
+  await assertSucceeds(setDoc(d(me, 'numbers/comp1~cc-a~7'), rec()));
+  await assertSucceeds(getDoc(d(anon(), 'numbers/comp1~cc-a~7')));
+  await assertSucceeds(setDoc(d(me, 'numbers/comp1~cc-a~8'), rec({ num: '8', holder: 'driver1#kid:abc' })), 'for their youth driver');
+  await assertFails(setDoc(d(them, 'numbers/comp1~cc-a~9'), rec({ num: '9' })), 'not for someone else');
+  await assertFails(setDoc(d(me, 'numbers/comp1~cc-a~10'), rec({ num: '11' })), 'id must match');
+  await assertFails(setDoc(d(me, 'numbers/comp1~cc-a~0'), rec({ num: '0' })));
+  await assertFails(setDoc(d(me, 'numbers/comp1~cc-a~12'), rec({ num: '12', holder: 'driver2#self' })), 'holder must be theirs');
+  await assertSucceeds(updateDoc(d(me, 'numbers/comp1~cc-a~7'), { lastAt: NOW + 1 }));
+  await assertFails(updateDoc(d(me, 'numbers/comp1~cc-a~7'), { holder: 'driver1#kid:x' }), 'holders only touch lastAt and name');
+  await assertFails(updateDoc(d(them, 'numbers/comp1~cc-a~7'), { lastAt: 1 }), 'not the holder');
+  await assertFails(deleteDoc(d(them, 'numbers/comp1~cc-a~7')));
+  await assertSucceeds(setDoc(d(org, 'numbers/comp1~cc-a~20'), rec({ num: '20', uid: 'driver2', holder: 'driver2#self' })), 'organizers seed claims');
+  await assertSucceeds(deleteDoc(d(org, 'numbers/comp1~cc-a~7')), 'organizers release');
+  await assertSucceeds(deleteDoc(d(me, 'numbers/comp1~cc-a~8')), 'holders give up');
 });

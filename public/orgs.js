@@ -3,7 +3,8 @@ import {seasonStatus, seasonIdOf, bucketSeasons, suggestName, defaultRange, firs
 import {ask} from './lib/ask.js';
 import {watchSponsors, onSponsors, sponsorStrip} from './sponsors.js';
 import {RULESETS} from './lib/rulesets.js';
-import {seasonStandings, titleOf, DEFAULT_POINTS} from './lib/season.js';
+import {seasonStandings, titleOf, driverOf, DEFAULT_POINTS} from './lib/season.js';
+import {seedClaims, lapsed} from './lib/numbers.js';
 import {SCALES, classCounts, compClassesFrom, compClassList, normName} from './lib/classes.js';
 import {roleAt, can as canRole, isOrganizer, memberId, memberRecord, validEmail, PERM_GROUPS, PRESETS, presetOf, permLabel, untilAfter, modActive} from './lib/roles.js';
 import {betaPlan, DEFAULT_TIERS, LIMIT_KEYS, limitsOf, canAddEvent, eventUsage, usageLevel} from './lib/plans.js';
@@ -294,6 +295,7 @@ async function loadSeason(c, se, evs) {
     SEASON[key] = {at: Date.now(), min, held, s: seasonStandings(events.filter(e => e.scores.some(s => s.status === 'final')), {points: sc.points, bestN: sc.bestN, minEvents: min})};
   }
   const {s, min, held} = SEASON[key], el = document.getElementById('season'); if (!el) return;
+  if (staff && !sc.x) releaseNumbers(c, se, s);
   if (!s.byClass.length) { el.innerHTML = chips + `<p class="muted">No results yet ${sc.x ? 'in this series' : 'this season'}.</p>`; return; }
   const champs = sc.awards ? seasonChamps(sc, s) : '';
   const evh = s.events.map(e => `<th title="${esc(e.name)}">${esc(e.date ? e.date.slice(5) : e.name.slice(0, 6))}</th>`).join('');
@@ -400,7 +402,7 @@ export function compPage(app, unsubs, compId) {
       PLANSUB[compId] = G.db().watch('plans/' + compId, p => { PLAN[compId] = p; drawTeam(compId); });
       unsubs.push(() => { TEAMSUB[compId]?.(); PLANSUB[compId]?.(); delete TEAMSUB[compId]; delete PLANSUB[compId]; EDIT = null; }); }
     if (!c) { app.innerHTML = COMPS.length ? '<h1>Competition not found</h1><a href="#/">Back to events</a>' : G.sk(3); return; }
-    if (staff) { migrateSeasons(c); migrateClasses(c); }
+    if (staff) { migrateSeasons(c); migrateClasses(c); seedNumbers(c); watchNumbers(c.id); }
     G.theme(c.theme || '');
     const vis = e => {const s = seasonById(contestSeasonId(e)); return staff || (e.published && (!s || s.published)); };
     const evs = (G.contests() || []).filter(e => e.compId === compId && vis(e)).sort((a, b) => (eventStart(a) || '').localeCompare(eventStart(b) || ''));
@@ -415,7 +417,7 @@ export function compPage(app, unsubs, compId) {
     ${groups.map(g => seasonHead(g.season) + (seasonBody('k:' + compId, g, card) || '<p class="muted">No events in this season yet.</p>')).join('') || `<div class="empty">No ${when} events.</div>`}
     ${sponsorStrip(compId)}${staff ? `<p><a class="btn" href="#/k/${esc(compId)}/sponsors">Sponsors and Sponsor access</a></p>` : ''}
     <h2 id="standings">Season standings</h2>${standList.length > 1 ? `<label class="f2"><select data-ochg="seasonsel" aria-label="Season for standings">${standList.map(x => `<option value="${esc(x.id)}" ${se?.id === x.id ? 'selected' : ''}>${esc(x.name)} (${seasonStatus(x, today())})</option>`).join('')}</select></label>` : se ? `<p class="sub">${esc(se.name)} \u00b7 ${esc(rangeText(se))}</p>` : ''}<div id="season"></div>
-    ${staff ? classesCard(c) + seasonsCard(c) + `<h2>Team</h2><div id="team">${teamHTML(c)}</div>` + compSettings(c) : ''}`;
+    ${staff ? classesCard(c) + numbersCard(c) + seasonsCard(c) + `<h2>Team</h2><div id="team">${teamHTML(c)}</div>` + compSettings(c) : ''}`;
     loadSeason(c, se, (G.contests() || []).filter(e => e.compId === compId));
     if (want && !scrolled) { scrolled = true; setTimeout(() => document.getElementById('standings')?.scrollIntoView(), 50); }
   };
@@ -450,6 +452,39 @@ function classesCard(c) {
 // Reads the class form back into the draft (so adding or removing a row keeps what was typed).
 const readClassForm = () => { if (!CLDRAFT) return; const v = (cls, i) => document.querySelector(`.${cls}[data-i="${i}"]`)?.value ?? '';
   CLDRAFT[1] = CLDRAFT[1].map((k, i) => ({...k, name: v('cl-name', i), scale: v('cl-scale', i), feeAdult: Number(v('cl-fa', i)) || 0, feeYoung: Number(v('cl-fy', i)) || 0, rules: v('cl-rules', i)})); };
+
+// ---- car numbers (organizers) ----
+// The first claims come from past results (first driver with each number in each class); after that drivers claim
+// numbers as they register. A holder who stops racing a class is quietly released when an organizer views standings.
+const NUMS = {}, NUMSUB = {};
+function watchNumbers(compId) { if (NUMSUB[compId]) return; NUMSUB[compId] = G.db().watchWhere('numbers', 'compId', compId, l => { NUMS[compId] = l || []; const el = document.getElementById('numbersadmin'); if (el) el.outerHTML = numbersCard(compById(compId)); }); }
+let seeding = new Set();
+async function seedNumbers(c) {
+  if (seeding.has(c.id) || c.numbersSeeded || !(c.classes || []).length) return;
+  const evs = (G.contests() || []).filter(e => e.compId === c.id && (e.classes || []).some(k => k.compClassId)); if (!evs.length) return;
+  seeding.add(c.id); const db = G.db();
+  try {
+    const events = [];
+    for (const e of evs) { const runs = await db.list(`contests/${e.id}/runs`).catch(() => []); events.push({date: eventStart(e) || '', classes: e.classes, runs: runs.map(r => ({...r, driver: driverOf(r)}))}); }
+    for (const x of seedClaims(events)) { const id = `${c.id}~${x.classId}~${x.num}`; if (!(await db.get('numbers/' + id).catch(() => null))) await db.set('numbers/' + id, {compId: c.id, classId: x.classId, num: x.num, uid: x.uid, holder: x.holder, name: x.name, at: x.date ? Date.parse(x.date + 'T12:00:00Z') : Date.now(), lastAt: Date.now()}, false); }
+    await db.set('competitions/' + c.id, {numbersSeeded: true});
+  } catch (e) { seeding.delete(c.id); console.warn('numbers', e); }
+}
+// Releases holders below the keep minimum in this season's results (the season's tables, by class name).
+function releaseNumbers(c, se, s) {
+  const list = NUMS[c.id]; if (!list?.length || seasonStatus(se, today()) === 'future') return;
+  const nameOf = id => (c.classes || []).find(k => k.id === id)?.name || '', table = id => s.byClass.find(k => k.name.trim().toLowerCase() === nameOf(id).trim().toLowerCase());
+  const evDates = id => { const t = table(id); return t ? s.events.filter(e => t.rows.some(r => r.perEvent[e.id])).map(e => e.date) : []; };
+  const out = lapsed(list, se.start, (id, holder, since) => { const r = table(id)?.rows.find(x => x.driver === holder); return r ? s.events.filter(e => r.perEvent[e.id] && e.date >= since).length : 0; },
+    (id, since) => evDates(id).filter(d => d >= since).length);
+  out.forEach(x => G.db().del('numbers/' + x.id));
+}
+function numbersCard(c) {
+  const list = (NUMS[c.id] || []).slice().sort((a, b) => String(a.classId).localeCompare(String(b.classId)) || Number(a.num) - Number(b.num));
+  const byClass = (c.classes || []).map(k => ({k, l: list.filter(x => x.classId === k.id)})).filter(g => g.l.length);
+  return `<div class="card" id="numbersadmin"><h3>Car numbers</h3><p class="sub">Numbers are 1 to 999 and belong to a driver in each class. The first driver to race a number claims it, and keeps it while they race that class (half the season\u2019s events once two are in, 60% after that). Numbers of drivers who stop are released by themselves.</p>
+    ${byClass.map(g => `<details><summary><b>${esc(g.k.name)}</b> <span class="sub">${g.l.length} taken</span></summary>${g.l.map(x => `<div class="row seasonrow"><div class="grow"><b>#${esc(x.num)}</b> ${esc(x.name || '')}</div><button class="btn sm" data-o="numfree" data-id="${esc(x.id)}">Release</button></div>`).join('')}</details>`).join('') || '<p class="muted">No numbers claimed yet.</p>'}</div>`;
+}
 
 function compSettings(c) {
   const u = G.user();
@@ -641,6 +676,7 @@ export async function orgClick(e) {
   if (t.dataset.o === 'seasonfinal') { await G.db().set('seasons/' + t.dataset.id, {final: !!t.dataset.v, finalAt: t.dataset.v ? Date.now() : 0}); return; }
   if (t.dataset.o === 'season') { SEASONTAB.v = t.dataset.v; if (lastSeason) loadSeason(...lastSeason); return; }
   if (t.dataset.o === 'seasonedit') { SEDIT = t.dataset.id || null; compRedraw?.(); if (SEDIT) setTimeout(() => document.querySelector('.seasonform')?.scrollIntoView({block: 'nearest'}), 30); return; }
+  if (t.dataset.o === 'numfree') { if (confirm('Release this number? Its driver can claim it again by registering, unless someone else does first.')) await G.db().del('numbers/' + t.dataset.id); return; }
   if (t.dataset.o === 'cledit') { CLDRAFT = [t.dataset.c, JSON.parse(JSON.stringify(compById(t.dataset.c)?.classes || []))]; compRedraw?.(); return; }
   if (t.dataset.o === 'clcancel') { CLDRAFT = null; compRedraw?.(); return; }
   if (t.dataset.o === 'cladd') { readClassForm(); CLDRAFT[1].push({id: '', name: '', scale: '', feeAdult: 10, feeYoung: 5, rules: ''}); compRedraw?.(); setTimeout(() => [...document.querySelectorAll('.cl-name')].pop()?.focus(), 30); return; }
