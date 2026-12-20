@@ -36,7 +36,7 @@ export const PERM_GROUPS = [
     {id: 'announce', label: 'Send announcements', desc: 'Push an alert to every registered driver.', risky: true}
   ]],
   ['Event setup and standings', [
-    {id: 'setup', label: 'Event setup', desc: 'Pick an event\u2019s season and series, and whether it counts toward standings. Nothing else in Setup.'},
+    {id: 'setup', label: 'Event setup', desc: 'Switch an event\u2019s classes on or off, and pick its season and series and whether it counts toward standings. Nothing else in Setup.'},
     {id: 'ties', label: 'Decide standings ties', desc: 'Settle a tie for a season or series title: run-off winner or co-champions. Only for moderators of every event (no event limit).', risky: true}
   ]],
   ['What they can see', [

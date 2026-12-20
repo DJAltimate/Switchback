@@ -1,5 +1,6 @@
 import {init, DEMO} from './lib/store.js';
 import {initBugs, bugsPage, watchBugCount, blog, feedSeen} from './bugs.js';
+import {classRows, eventClassFrom, eventOnly, compClassOf} from './lib/classes.js';
 import {initOrgs, watchComps, watchTeam, onComps, compById, myComps, myModComps, isStaffOf, onTeamOf, canDo, roleOf, isOrgOf, applyPage, adminPage, compPage, orgClick, comps, contestSeasonId, seasonById, seasonsOf, seasonGroups, seasonPicker, seasonHead, seasonBody, SEASONVIEW, contestSeriesId, seriesById} from './orgs.js';
 import {seasonsOn as seasonsOnDate, rangeText} from './lib/seasons.js';
 import {usageLevel, eventUsage, limitsOf} from './lib/plans.js';
@@ -1600,9 +1601,24 @@ function seasonSetupHTML(src = D, attr = 'data-p') {
   <label class="f" style="font-weight:400"><input type="checkbox" ${attr}="countsSeason" ${src.countsSeason === false ? '' : 'checked'}> Counts toward ${cur ? esc(cur.name) : 'season'} standings <span class="muted">(off for a fun run)</span></label>
   <p class="sub">A truck that wins Best in Show can\u2019t win again until the next season. Seasons and series are managed on the <a href="#/k/${esc(src.compId)}">competition page</a>.</p></div>`;
 }
+// Setup: the competition's classes, each switched on or off for this event (m = a moderator's change, saved at once).
+function classPickHTML(src, m = '') {
+  const comp = compById(src?.compId || ''); if (!comp?.classes?.length) return '';
+  const se = seasonById(contestSeasonId(src)), rows = classRows(src.classes, comp.classes, se).filter(r => r.cc);
+  return `<div id="clpick"><p class="sub" style="margin-top:0">The competition\u2019s classes. Tick the ones this event runs.${se ? ` Classes ${esc(se.name)} has off are event-only here.` : ''}</p><div class="row wrap">${rows.map(r => `<label class="chip" style="font-weight:400"><input type="checkbox" data-a="clson" data-id="${esc(r.cc.id)}" data-m="${m}" ${r.on ? 'checked' : ''}> ${esc(r.cc.name)}${r.inSeason ? '' : ' <span class="pill w">off this season</span>'}</label>`).join('')}</div></div>`;
+}
+// Switches a competition class on or off in a class list; returns the new list, or null when cancelled.
+function toggleClass(list, comp, ccId, courseId) {
+  const cc = comp.classes.find(x => x.id === ccId); if (!cc) return null;
+  const i = list.findIndex(k => compClassOf(k, comp.classes)?.id === ccId);
+  if (i < 0) return [...list, eventClassFrom(cc, courseId, 'k' + uid8())];
+  const kid = list[i].id, n = (ST.entries || []).filter(e => !e.withdrawn && (e.counts?.[kid] || Object.values(e.kidCounts?.[kid] || {}).some(Boolean))).length;
+  if (n && !confirm(`${n} driver${n > 1 ? 's are' : ' is'} entered in ${list[i].name}. Take it off this event anyway? Their entry in that class is dropped.`)) return null;
+  return list.filter((_, j) => j !== i);
+}
 // Moderators with the Event setup job see only this part of Setup.
 function modSetup() {
-  $('#tabbody').innerHTML = `<div class="card"><h3>Season and series</h3><p class="sub">You can pick this event\u2019s season and series, and whether it counts toward standings. Changes save right away. Everything else in Setup is up to the organizers.</p>${seasonSetupHTML(ST.c, 'data-ms')}</div>`;
+  $('#tabbody').innerHTML = `<div class="card"><h3>Season and series</h3><p class="sub">You can pick this event\u2019s season and series, whether it counts toward standings, and which classes it runs. Changes save right away. Everything else in Setup is up to the organizers.</p>${seasonSetupHTML(ST.c, 'data-ms')}</div>`;
 }
 const redrawSeasonBox = () => { const el = $('#seasonbox'); if (el) el.outerHTML = STAFF() ? seasonSetupHTML() : seasonSetupHTML(ST.c, 'data-ms'); };
 // A season or series change: keep them consistent (picking a series also puts the event in its season; picking a
@@ -1725,10 +1741,10 @@ function setup() {
   <div class="card"><h3>Courses</h3>${(D.courses || []).map((co, i) => `<div class="row"><input type="text" class="grow" data-p="courses.${i}.name" value="${esc(co.name)}"><button class="rm" data-a="delcourse" data-i="${i}">remove</button></div>
     <div class="row cgrow"><input type="url" class="grow" id="cg_${i}" placeholder="Crawlagon share link (optional)" value="${esc(co.crawlagon || '')}"><button class="btn sm" data-a="cgimport" data-i="${i}">${co.map ? 'Re-import' : 'Import'}</button></div>
     ${co.map ? `<details><summary class="sub">Course map from Crawlagon: ${esc(gateCountText(co.map))}</summary>${courseMapSVG(co.map)}<button class="btn sm" data-a="cgclear" data-i="${i}">Remove map</button></details>` : ''}`).join('')}<button class="btn sm" data-a="addcourse">+ Add course</button></div>
-  <div class="card"><h3>Classes</h3>${(D.classes || []).map((k, i) => `<div class="card"><div class="row"><input type="text" class="grow" data-p="classes.${i}.name" value="${esc(k.name)}" placeholder="Class name"><button class="rm" data-a="delclass" data-i="${i}">remove</button></div>
+  <div class="card"><h3>Classes</h3>${classPickHTML(D)}${(D.classes || []).map((k, i) => { const only = eventOnly(k, compById(D.compId)?.classes, seasonById(contestSeasonId(D))); return `<div class="card"><div class="row"><input type="text" class="grow" data-p="classes.${i}.name" value="${esc(k.name)}" placeholder="Class name">${only ? '<span class="pill w">event-only</span>' : ''}<button class="rm" data-a="delclass" data-i="${i}">remove</button></div>${only ? `<label class="f" style="font-weight:400;margin-top:4px"><input type="checkbox" data-p="classes.${i}.counts" ${k.counts ? 'checked' : ''}> Counts toward season and series standings</label>` : ''}
    <div class="row"><select data-p="classes.${i}.courseId">${(D.courses || []).map(co => `<option value="${co.id}" ${k.courseId === co.id ? 'selected' : ''}>${esc(co.name)}</option>`).join('')}</select>
    <span class="sub">18+ $</span><input type="number" style="width:80px" data-p="classes.${i}.feeAdult" data-n="1" value="${k.feeAdult}"><span class="sub">17 &amp; under $</span><input type="number" style="width:80px" data-p="classes.${i}.feeYoung" data-n="1" value="${k.feeYoung}"><span class="sub">Limit (drivers, blank = none)</span><input type="number" min="0" style="width:80px" data-p="classes.${i}.limit" data-nn="1" value="${k.limit ?? ''}"></div>
-   <label class="f">Rules for this class (shown on the sign-up page and in the confirmation email)</label><textarea data-p="classes.${i}.rules">${esc(k.rules)}</textarea></div>`).join('')}<button class="btn sm" data-a="addclass">+ Add class</button></div>
+   <label class="f">Rules for this class (shown on the sign-up page and in the confirmation email)</label><textarea data-p="classes.${i}.rules">${esc(k.rules)}</textarea></div>`; }).join('')}<button class="btn sm" data-a="addclass">${compById(D.compId)?.classes?.length ? '+ Event-only class' : '+ Add class'}</button></div>
   ${builderHTML(D.regForm, esc, formTemplates())}
   <div class="card"><h3>Scoring (lowest total wins)</h3>
   <div class="rsbox"><label class="f" style="margin-top:0">Start from a ruleset</label><div class="row"><select id="rssel" class="grow">${rsOptions()}</select><button class="btn sm" data-a="applyrs">Apply</button></div>
@@ -2703,6 +2719,10 @@ document.addEventListener('click', async e => {
     setup();
   }
   else if (a === 'share') shareLink(t.dataset.k, t.dataset.id);
+  else if (a === 'clson') { const comp = compById((t.dataset.m ? ST.c : D)?.compId || ''); if (!comp) return;
+    if (t.dataset.m) { const next = toggleClass(ST.c.classes || [], comp, t.dataset.id, (ST.c.courses || [])[0]?.id || ''); if (!next) { t.checked = !t.checked; return; }
+      db.set('contests/' + ST.cid, {classes: next}).then(() => { toast('Saved.'); setTimeout(() => { if (!STAFF()) modSetup(); }, 300); }).catch(x => toast('Could not save: ' + (x.message || x))); }
+    else if (D) { const next = toggleClass(D.classes || [], comp, t.dataset.id, (D.courses || [])[0]?.id || ''); if (!next) { t.checked = !t.checked; return; } D.classes = next; ST.drawn = null; setup(); } }
   else if (a === 'pickseason') { if (t.dataset.m) { db.set('contests/' + ST.cid, {seasonId: t.dataset.v}).then(() => { toast('Saved.'); setTimeout(redrawSeasonBox, 300); }); } else if (D) { D.seasonId = t.dataset.v; redrawSeasonBox(); } }
   else if (a === 'dupe') dupDialog();
   else if (a === 'dupx') $('#dupm')?.remove();
