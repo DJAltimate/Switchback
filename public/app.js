@@ -1,6 +1,6 @@
 import {init, DEMO} from './lib/store.js';
 import {initBugs, bugsPage, watchBugCount, blog, feedSeen} from './bugs.js';
-import {initOrgs, watchComps, watchTeam, onComps, compById, myComps, myModComps, isStaffOf, onTeamOf, canDo, roleOf, isOrgOf, applyPage, adminPage, compPage, orgClick, comps, contestSeasonId, seasonById, seasonsOf, seasonGroups, seasonPicker, seasonHead, SEASONVIEW} from './orgs.js';
+import {initOrgs, watchComps, watchTeam, onComps, compById, myComps, myModComps, isStaffOf, onTeamOf, canDo, roleOf, isOrgOf, applyPage, adminPage, compPage, orgClick, comps, contestSeasonId, seasonById, seasonsOf, seasonGroups, seasonPicker, seasonHead, seasonBody, SEASONVIEW, contestSeriesId, seriesById} from './orgs.js';
 import {seasonsOn as seasonsOnDate, rangeText} from './lib/seasons.js';
 import {usageLevel, eventUsage, limitsOf} from './lib/plans.js';
 import {deriveQueue, applyFree} from './lib/queue.js';
@@ -142,7 +142,7 @@ function listPage() {
     const compHTML = g => { const staff = !!user?.admin || isOrgOf(g.k.id), when = SEASONVIEW['h:' + g.k.id] || 'current';
       const evs = g.evs.filter(c => { const se = seasonById(contestSeasonId(c)); return staff || onTeamOf(c) || !se || se.published; });
       const sg = seasonGroups(g.k.id, evs, when, staff), several = sg.length > 1 || sg.some(x => x.season);
-      return `${seasonsOf(g.k.id).length ? seasonPicker('h:' + g.k.id, when) : ''}${sg.map(x => (several ? seasonHead(x.season) : '') + x.events.map(card).join('')).join('') || `<p class="muted">${seasonsOf(g.k.id).length ? `No ${when} events.` : 'No events yet.'}</p>`}`; };
+      return `${seasonsOf(g.k.id).length ? seasonPicker('h:' + g.k.id, when) : ''}${sg.map(x => (several ? seasonHead(x.season) : '') + seasonBody('h:' + g.k.id, x, card)).join('') || `<p class="muted">${seasonsOf(g.k.id).length ? `No ${when} events.` : 'No events yet.'}</p>`}`; };
     app.innerHTML = `<h1>Events</h1>${mine.length && !user?.admin ? `<p class="sub">You organize ${mine.map(k => `<a href="#/k/${k.id}">${esc(k.name)}</a>`).join(', ')}.</p>` : ''}${helps.length && !user?.admin ? `<p class="sub">You help run ${helps.map(k => esc(k.name)).join(', ')} as a moderator. Open an event and use its Manage tab.</p>` : ''}
       ${groups.map(g => `<div class="compgrp"><div class="row" style="justify-content:space-between;align-items:baseline"><h2><a href="#/k/${g.k.id}">${esc(g.k.name)}</a></h2>${mine.includes(g.k) ? `<a class="btn sm" href="#/k/${g.k.id}">Manage</a>` : ''}</div>${compHTML(g)}</div>`).join('')}
       ${loose.length ? `${groups.length ? '<h2>Other events</h2>' : ''}${loose.map(card).join('')}` : ''}
@@ -191,7 +191,7 @@ const TEAM = () => onTeamOf(ST.c);
 const CAN = p => canDo(ST.c, p);
 // Which Manage tabs each person sees: organizers all of them, moderators only those their jobs use.
 const CHECKIN_JOBS = ['present', 'tech', 'pay', 'undopay', 'free', 'walkin'];
-const TAB_JOBS = {dash: null, setup: null, checkin: CHECKIN_JOBS, run: ['judges', 'order', 'calls'], scores: ['editscore', 'disputes'], prizes: ['prizes', 'vote'], shine: ['vote']};
+const TAB_JOBS = {dash: null, setup: ['setup'], checkin: CHECKIN_JOBS, run: ['judges', 'order', 'calls'], scores: ['editscore', 'disputes'], prizes: ['prizes', 'vote'], shine: ['vote']};
 const tabOk = t => !(t in TAB_JOBS) || STAFF() || (!!TAB_JOBS[t] && CAN(TAB_JOBS[t]));
 // Organizer-only data starts once we know this person runs the event (admin or organizer); moderators get what their jobs need.
 function staffSubs() {
@@ -1204,7 +1204,8 @@ function live() {
     <div class="sub" style="margin-top:8px">On deck</div>${o.onDeck.map(r => `<div class="deck"><b>${esc(dn(r))}</b> <span class="sub">${esc(cls(r.classId))}</span></div>`).join('') || '<div class="muted">—</div>'}</div>`; }).join('')
     + '<h2>Leaderboard</h2>' + boardHTML());
 }
-function results() { paint($('#tabbody'), (ST.c.compId ? `<p><a class="btn sm" href="#/k/${ST.c.compId}${contestSeasonId(ST.c) ? '/s/' + contestSeasonId(ST.c) : ''}">${esc(seasonById(contestSeasonId(ST.c))?.name || 'Season')} standings \u2192</a></p>` : '') + resultsExtras() + `<div class="row exrow"><span class="sub grow">Lowest score wins. Ties are broken by the faster time.</span>${ST.scores.some(s => s.status === 'final') ? '<button class="btn sm" data-a="excopy">Copy as text</button><button class="btn sm" data-a="excsv">Download CSV</button>' : ''}</div>` + boardHTML()); }
+function results() { const sid = contestSeasonId(ST.c), xs = seriesById(contestSeriesId(ST.c))?.series;
+  paint($('#tabbody'), (ST.c.compId ? `<p class="row wrap">${xs ? `<a class="btn sm" href="#/k/${ST.c.compId}/s/${sid}/${xs.id}">${esc(xs.name)} standings \u2192</a>` : ''}<a class="btn sm" href="#/k/${ST.c.compId}${sid ? '/s/' + sid : ''}">${esc(seasonById(sid)?.name || 'Season')} standings \u2192</a></p>` : '') + resultsExtras() + `<div class="row exrow"><span class="sub grow">Lowest score wins. Ties are broken by the faster time.</span>${ST.scores.some(s => s.status === 'final') ? '<button class="btn sm" data-a="excopy">Copy as text</button><button class="btn sm" data-a="excsv">Download CSV</button>' : ''}</div>` + boardHTML()); }
 // ---------- my runs (signed-in racer) ----------
 const ord = n => { const x = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (x[(v - 20) % 10] || x[v] || x[0]); };
 function myRuns() {
@@ -1582,16 +1583,35 @@ async function shareLink(kind, id) {
 // ---------- duplicate an event ----------
 // Copies the saved setup of this event to a new one. Not copied: entries, runs, scores, check-ins and other event-day
 // data (they live in sub-collections), the announcement record, and publishing (asked in the dialog).
-// Setup: which season this event is in (by its date unless the organizer picks one), and whether it counts.
-function seasonSetupHTML() {
-  const list = seasonsOf(D?.compId || ''); if (!D?.compId) return '';
-  if (!list.length) return `<p class="sub">Seasons are set up on the <a href="#/k/${esc(D.compId)}">competition page</a> under Seasons.</p>`;
-  const start = eventDays(D).start, auto = seasonsOnDate(list, start), pick = D.seasonId && list.find(x => x.id === D.seasonId), cur = pick || auto[0];
-  const warn = pick && start && (start < pick.start || start > pick.end) ? `<p class="sub warnline">${esc(start)} is outside ${esc(pick.name)} (${esc(rangeText(pick))}). Change the date, pick another season, or extend the season on the competition page.</p>`
-    : !pick && auto.length > 1 ? `<p class="sub warnline">This date is in ${auto.map(x => esc(x.name)).join(' and ')}. Pick which season this event is in.</p>` : '';
-  return `<label class="f2">Season<select data-p="seasonId"><option value="">${auto[0] ? `By date: ${esc(auto[0].name)}` : 'By date: no season covers it yet'}</option>${list.slice().sort((x, y) => String(y.start).localeCompare(String(x.start))).map(x => `<option value="${esc(x.id)}" ${D.seasonId === x.id ? 'selected' : ''}>${esc(x.name)} (${esc(rangeText(x))})</option>`).join('')}</select></label>${warn}
-  <label class="f" style="font-weight:400"><input type="checkbox" data-p="countsSeason" ${D.countsSeason === false ? '' : 'checked'}> Counts toward ${cur ? esc(cur.name) : 'season'} standings <span class="muted">(off for a fun run)</span></label>
-  <p class="sub">A truck that wins Best in Show can\u2019t win again until the next season. Seasons are managed on the <a href="#/k/${esc(D.compId)}">competition page</a>.</p>`;
+// Setup: which season this event is in (by its date unless the organizer picks one, or its series' season), which
+// series, and whether it counts toward the season. src is the Setup draft (organizers, saved with Save contest) or the
+// event itself (moderators with Event setup: each change saves at once, data-ms).
+function seasonSetupHTML(src = D, attr = 'data-p') {
+  const list = seasonsOf(src?.compId || ''); if (!src?.compId) return '';
+  if (!list.length) return `<p class="sub">Seasons are set up on the <a href="#/k/${esc(src.compId)}">competition page</a> under Seasons.</p>`;
+  const start = eventDays(src).start, auto = seasonsOnDate(list, start), xs = seriesById(src.seriesId || '');
+  const pick = xs?.season || (src.seasonId && list.find(x => x.id === src.seasonId)), cur = pick || auto[0];
+  const outside = pick && start && (start < pick.start || start > pick.end);
+  const warn = outside ? `<p class="sub warnline">${esc(start)} is outside ${esc(pick.name)} (${esc(rangeText(pick))}). Change the date, pick another season, or extend the season on the competition page.</p>`
+    : !pick && auto.length > 1 ? `<div class="note warnline">This date is in ${auto.length} seasons: ${auto.map(x => esc(x.name)).join(' and ')}. Which one is this event in?<div class="row wrap" style="margin-top:6px">${auto.map(x => `<button class="btn sm" data-a="pickseason" data-v="${esc(x.id)}" data-m="${attr === 'data-p' ? '' : '1'}">${esc(x.name)}</button>`).join('')}</div></div>` : '';
+  const series = cur ? (cur.series || []) : [];
+  return `<div id="seasonbox"><div class="row wrap"><label class="f2">Season<select ${attr}="seasonId" ${xs ? 'disabled' : ''}><option value="">${auto[0] ? `By date: ${esc(auto[0].name)}` : 'By date: no season covers it yet'}</option>${list.slice().sort((x, y) => String(y.start).localeCompare(String(x.start))).map(x => `<option value="${esc(x.id)}" ${pick?.id === x.id && (src.seasonId || xs) ? 'selected' : ''}>${esc(x.name)} (${esc(rangeText(x))})</option>`).join('')}</select></label>
+  <label class="f2">Series<select ${attr}="seriesId"><option value="">${series.length ? 'Not in a series (one-off event)' : 'No series in this season'}</option>${series.map(x => `<option value="${esc(x.id)}" ${xs?.series.id === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label></div>${xs ? `<p class="sub">A series round is always in its series\u2019 season (${esc(xs.season.name)}).</p>` : ''}${warn}
+  <label class="f" style="font-weight:400"><input type="checkbox" ${attr}="countsSeason" ${src.countsSeason === false ? '' : 'checked'}> Counts toward ${cur ? esc(cur.name) : 'season'} standings <span class="muted">(off for a fun run)</span></label>
+  <p class="sub">A truck that wins Best in Show can\u2019t win again until the next season. Seasons and series are managed on the <a href="#/k/${esc(src.compId)}">competition page</a>.</p></div>`;
+}
+// Moderators with the Event setup job see only this part of Setup.
+function modSetup() {
+  $('#tabbody').innerHTML = `<div class="card"><h3>Season and series</h3><p class="sub">You can pick this event\u2019s season and series, and whether it counts toward standings. Changes save right away. Everything else in Setup is up to the organizers.</p>${seasonSetupHTML(ST.c, 'data-ms')}</div>`;
+}
+const redrawSeasonBox = () => { const el = $('#seasonbox'); if (el) el.outerHTML = STAFF() ? seasonSetupHTML() : seasonSetupHTML(ST.c, 'data-ms'); };
+// A season or series change: keep them consistent (picking a series also puts the event in its season; picking a
+// season drops a series from another season).
+function seasonPatch(src, key, v) {
+  const p = {[key]: v};
+  if (key === 'seriesId' && v) p.seasonId = seriesById(v)?.season.id || src.seasonId || '';
+  if (key === 'seasonId' && src.seriesId && seriesById(src.seriesId)?.season.id !== v) p.seriesId = '';
+  return p;
 }
 // Permanent ids for this registration's youth drivers: kept when the name didn't change, else the parent's saved youth
 // driver with the same nickname, else a new one (queued in ST.newKids to save to the profile). Unnamed: ''.
@@ -1604,7 +1624,7 @@ function youthIds(nk, names) {
     const id = 'y' + uid8() + uid8(); ST.newKids.push({id, nick: n}); return id;
   });
 }
-const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'regOpenAt', 'regCloseAt', 'start', 'end', 'dates', 'about', 'name', 'prizeFinal', 'prizeSkip', 'prizeNotified', 'vote', 'calSeq', 'seasonId', 'season'];
+const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'regOpenAt', 'regCloseAt', 'start', 'end', 'dates', 'about', 'name', 'prizeFinal', 'prizeSkip', 'prizeNotified', 'vote', 'calSeq', 'seasonId', 'season', 'seriesId'];
 // Fields other screens change live (prizes, voting). Saving Setup keeps their current values instead of the copy it opened with.
 const LIVE_KEYS = ['prizeFinal', 'prizeSkip', 'prizeNotified', 'vote', 'showShine', 'raffle', 'regAnnounced', 'prizeOrder', 'prizeSeq', 'nudges'];
 const dayDiff = (a, b) => Math.round((Date.UTC(...b.split('-').map((x, i) => i === 1 ? x - 1 : +x)) - Date.UTC(...a.split('-').map((x, i) => i === 1 ? x - 1 : +x))) / 864e5);
@@ -1667,6 +1687,7 @@ function ssRefresh() {
   if (['prizes', 'info', 'checkin'].includes(t)) { ST.drawn = null; draw(t); }
 }
 function setup() {
+  if (!STAFF()) return modSetup();
   if (!D || ST.cid !== D._cid) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.regForm = JSON.parse(JSON.stringify(formOf(D))); D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; D.pointOut = D.pointOut ?? 0; migrateDates(D); db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
   const t = (path, label, type = 'text') => `<label class="f">${label}</label><input type="${type}" data-p="${path}" value="${esc(get(D, path))}">`;
   $('#tabbody').innerHTML = `${user?.admin || isOrgOf(D.compId || '') ? '' : '<!--'}<div class="card dupbar"><div><b>Running this event again?</b><div class="sub">Copy its setup (classes, courses, scoring, registration form, theme, sounds) to a new date.</div></div><button class="btn" data-a="dupe">Duplicate event\u2026</button></div>${user?.admin || isOrgOf(D.compId || '') ? '' : '-->'}<div class="card"><h3>Basics</h3>${t('name', 'Contest name')}${t('location', 'Location')}${t('bannerUrl', 'Banner image link (optional, https://)', 'url')}<label class="f">Theme</label><select data-p="theme">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}" ${(D.theme || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select><label class="f">Accent color <span class="muted">(${D.accent ? 'custom' : 'using the theme\u2019s color'})</span></label><div class="row"><input type="color" data-p="accent" value="${esc(D.accent || (D.theme === 'rumble' ? '#44d62c' : '#c4501b'))}">${D.accent ? '<button class="btn sm" data-a="accreset">Use theme color</button>' : ''}</div>
@@ -2472,7 +2493,7 @@ document.addEventListener('input', e => {
   if (t.dataset.sn) { sset[t.dataset.sn] = t.type === 'range' ? Number(t.value) : t.checked; saveSnd(); return; }
   if (t.id === 'q') { ST.q = t.value; if (ST.drawn === 'checkin') ckList(); return; }
   if (t.dataset.lines && D) { put(D, t.dataset.lines, t.value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 30)); return; }
-  if (t.dataset.p && D && /^(start|end|tz|regMode|regOpenAt|regCloseAt|published)/.test(t.dataset.p)) setTimeout(() => { if (t.dataset.p === 'start' && D.start && (!D.end || D.end < D.start)) { D.end = D.start; const en = $('[data-p=end]'); if (en) en.value = D.start; } { const en = $('[data-p=end]'); if (en) en.min = D.start || ''; } const el = $('#regnow'), ra = $('#regat'); if (el && D) el.innerHTML = regNowHTML(D); if (ra && D) ra.classList.toggle('off', D.regMode !== 'auto'); }, 0);
+  if (t.dataset.p && D && /^(start|end|tz|regMode|regOpenAt|regCloseAt|published)/.test(t.dataset.p)) setTimeout(() => { if (t.dataset.p === 'start' && D.start && (!D.end || D.end < D.start)) { D.end = D.start; const en = $('[data-p=end]'); if (en) en.value = D.start; } { const en = $('[data-p=end]'); if (en) en.min = D.start || ''; } if (/^(start|end)$/.test(t.dataset.p)) redrawSeasonBox(); const el = $('#regnow'), ra = $('#regat'); if (el && D) el.innerHTML = regNowHTML(D); if (ra && D) ra.classList.toggle('off', D.regMode !== 'auto'); }, 0);
   if (t.dataset.p && D) { let v = t.type === 'checkbox' ? t.checked : t.dataset.nn ? (t.value.trim() === '' ? null : Number(t.value)) : (t.dataset.n || t.type === 'number' ? Number(t.value) : t.value); put(D, t.dataset.p, v); }
   if (t.closest('#rf')) ST.regMsg = null;
   if (t.closest('#rf')) { if (t.dataset.q) readAnswer(t, reg.answers); else if (t.name === 'first' || t.name === 'last') { reg[t.name] = t.value; reg.typed = true; } else if (t.dataset.rself) { reg.self = {...(reg.self || {}), [t.dataset.rself]: t.type === 'checkbox' ? (t.checked ? 1 : 0) : Number(t.value)}; }
@@ -2497,6 +2518,9 @@ document.addEventListener('change', e => {
     patchRun(en, s, {[f]: v}); checkTick();
     if (f === 'paid') toast(`${v ? 'Paid' : 'Unpaid'}: ${en.name}, ${s.k.name} ($${s.fee}).`, () => patchRun(en, s, {paid: !v}), 5000); }
   if (t.dataset.p && D && t.closest('.fb') && (t.type === 'checkbox' || t.dataset.fbre)) { put(D, t.dataset.p, t.type === 'checkbox' ? t.checked : t.value); if (t.dataset.fbre && !D.regForm.fields[Number(t.dataset.p.split('.')[2])].options) D.regForm.fields[Number(t.dataset.p.split('.')[2])].options = ['Option 1', 'Option 2']; ST.drawn = null; setup(); return; }
+  if (t.dataset.p && D && ['seasonId', 'seriesId'].includes(t.dataset.p)) { Object.assign(D, seasonPatch(D, t.dataset.p, t.value)); redrawSeasonBox(); return; }
+  if (t.dataset.ms && ST.c && ['seasonId', 'seriesId', 'countsSeason'].includes(t.dataset.ms)) { const v = t.type === 'checkbox' ? t.checked : t.value;
+    db.set('contests/' + ST.cid, t.dataset.ms === 'countsSeason' ? {countsSeason: v} : seasonPatch(ST.c, t.dataset.ms, v)).then(() => { toast('Saved.'); setTimeout(redrawSeasonBox, 300); }).catch(x => toast('Could not save: ' + (x.message || x))); return; }
   if (t.dataset.p && D && t.tagName === 'SELECT') { put(D, t.dataset.p, t.value); if (t.dataset.p === 'theme') { applyTheme(t.value, ST.cid); db.set('contests/' + ST.cid, {theme: t.value}); }
     if (t.dataset.p === 'soundSet') db.set('contests/' + ST.cid, {soundSet: t.value}).then(() => toast(t.value ? `This event now uses the set "${setById(t.value)?.name || ''}".` : 'This event now uses the competition pack.')).catch(() => toast('Could not save. Check the connection.')); }
 });
@@ -2679,6 +2703,7 @@ document.addEventListener('click', async e => {
     setup();
   }
   else if (a === 'share') shareLink(t.dataset.k, t.dataset.id);
+  else if (a === 'pickseason') { if (t.dataset.m) { db.set('contests/' + ST.cid, {seasonId: t.dataset.v}).then(() => { toast('Saved.'); setTimeout(redrawSeasonBox, 300); }); } else if (D) { D.seasonId = t.dataset.v; redrawSeasonBox(); } }
   else if (a === 'dupe') dupDialog();
   else if (a === 'dupx') $('#dupm')?.remove();
   else if (a === 'dupgo') dupCreate();

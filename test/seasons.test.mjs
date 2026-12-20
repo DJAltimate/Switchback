@@ -1,4 +1,4 @@
-import {seasonStatus, seasonsOn, seasonIdOf, bucketSeasons, suggestName, defaultRange, firstSeason, titleMinimum, seasonRecord, rangeText} from '../public/lib/seasons.js';
+import {seasonStatus, seasonsOn, seasonIdOf, bucketSeasons, suggestName, defaultRange, firstSeason, titleMinimum, seasonRecord, rangeText, findSeries, seriesIdOf, seriesMinimum, seriesRecord, bySeries, tieKey, tieDecision} from '../public/lib/seasons.js';
 import assert from 'node:assert/strict';
 const W = {id: 'w', compId: 'k', name: 'Winter 2026–27', start: '2026-12-01', end: '2027-03-31', published: true};
 const I = {id: 'i', compId: 'k', name: 'Indoor League 2027', start: '2027-01-10', end: '2027-04-30', published: true};
@@ -41,4 +41,23 @@ assert.equal(seasonRecord({start: '', end: ''}), 'Pick a start and an end date.'
 const r = seasonRecord({name: ' ', start: '2026-12-01', end: '2027-03-31', points: '25, 20,x 16', minPct: '60'});
 assert.deepEqual([r.name, r.points, r.minPct], ['Winter 2026\u201327', [25, 20, 16], 60]);
 assert.equal(rangeText(W), 'Dec 1, 2026 \u2013 Mar 31, 2027');
+// Series live inside a season; an event in a series is in that series' season, whatever its date.
+const W2 = {...W, series: [{id: 'cup', name: 'Crawler Cup'}]};
+assert.equal(seasonIdOf({compId: 'k', seriesId: 'cup', seasonId: 'i'}, [W2, I], '2027-05-20'), 'w');
+assert.equal(seasonIdOf({compId: 'k', seriesId: 'gone'}, [W2, I], '2027-02-14'), 'w', 'a deleted series falls back');
+assert.equal(findSeries([I, W2], 'cup').season.id, 'w');
+assert.equal(seriesIdOf({compId: 'k', seriesId: 'cup'}, [W2]), 'cup');
+assert.equal(seriesIdOf({compId: 'x', seriesId: 'cup'}, [W2]), '', 'only its own competition');
+assert.deepEqual([seriesMinimum(4, 'all'), seriesMinimum(4, 'allButOne'), seriesMinimum(6, 'allButOne'), seriesMinimum(6, 'none')], [4, 4, 5, 0]);
+assert.deepEqual(seriesRecord({name: ' Cup ', points: '', bestN: '3', minRule: 'allButOne', awards: true}, 'cup'), {id: 'cup', name: 'Cup', points: [], bestN: 3, minRule: 'allButOne', awards: true, final: false});
+assert.deepEqual(seriesRecord({name: 'Cup', points: '10, 8 6', minRule: 'bogus'}, 'c').points, [10, 8, 6]);
+assert.equal(seriesRecord({name: ''}, 'c'), 'Give the series a name.');
+const evs = [{id: 'a', s: 'cup', d: '2027-01-10'}, {id: 'b', s: '', d: '2026-12-05'}, {id: 'c', s: 'cup', d: '2026-12-20'}];
+assert.deepEqual(bySeries(W2, evs, e => e.s, e => e.d).map(g => [g.series?.id || null, g.events.map(e => e.id)]), [['cup', ['a', 'c']], [null, ['b']]]);
+// Tie decisions stand only while the same drivers are tied.
+const key = tieKey('season', 'SCX24 Stock');
+assert.equal(key, 'season~scx24_stock');
+const ties = {[key]: {how: 'runoff', winner: 'p#self', drivers: ['q#self', 'p#self']}};
+assert.equal(tieDecision(ties, key, ['p#self', 'q#self']).winner, 'p#self');
+assert.equal(tieDecision(ties, key, ['p#self', 'r#self']), null, 'different drivers tied now: ask again');
 console.log('seasons ok');

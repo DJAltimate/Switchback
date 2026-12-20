@@ -308,7 +308,7 @@ html,body,button,a,input,select,label,summary,.btn,[data-a]{touch-action:manipul
 .tvpodium{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2vh;padding:2vh 4vw}
 .tvpod-h{font:800 calc(var(--u)*7)/1 var(--head,system-ui);text-transform:uppercase;letter-spacing:.02em}
 .tvpodium .podium{width:min(860px,60vw);transform:scale(1.45);transform-origin:top center;margin-bottom:24vh}
-.scroll{overflow-x:auto}.ntab.season td small{opacity:.6}.ntab.season tr.top td:first-child b{color:var(--acc,#44d62c)}
+.scroll{overflow-x:auto}.ntab.season td small{opacity:.6}.ntab.season tr.sstop td:first-child b{color:var(--acc,#44d62c)}
 .splitwrap{border:1.5px solid var(--warn,#d9480f);border-radius:10px;margin:4px 0;padding-bottom:6px}.splitwrap .cmpr{border:0}
 .splitrow{display:flex;flex-direction:column;gap:2px;padding:0 10px;font-size:14px}.splitrow span:not(.sub){display:inline-block;padding:1px 5px;border-radius:5px;background:color-mix(in srgb,var(--ink) 8%,transparent);margin:1px}
 .splitrow span.odd{background:var(--warn,#d9480f);color:#fff;font-weight:700}
@@ -544,3 +544,5 @@ body:has(.jl:not(.jlmenu)) .jlrows{overflow:auto}
 .seasonhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;margin:12px 0 4px;padding-top:8px;border-top:1px solid var(--line)}.seasonhead .sub{margin-left:auto}
 .seasonrow{align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
 tr.inelig td{color:var(--mut)}.warnline{color:var(--warn)}
+.serieshead{display:flex;gap:8px;align-items:baseline;margin:10px 0 2px;font-size:14px}.seriesrows{margin-left:14px}.seasonrow.sub2{padding:4px 0}
+.tiebox{border-left:3px solid var(--warn);padding:6px 10px;margin:6px 0;background:var(--wbg);border-radius:6px}.scopes{margin-bottom:8px}

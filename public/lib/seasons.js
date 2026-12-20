@@ -16,9 +16,11 @@ export function seasonStatus(s, today) {
 export const seasonsOn = (seasons, date) => okDate(date) ? (seasons || []).filter(s => okDate(s.start) && okDate(s.end) && s.start <= date && date <= s.end).sort(byStart) : [];
 const byStart = (a, b) => String(a.start).localeCompare(String(b.start)) || String(a.name).localeCompare(String(b.name));
 
-// The season an event is in: its own pick when that season still exists, else the one its start date falls in.
+// The season an event is in: its series' season when it's in a series, else its own pick when that season still
+// exists, else the one its start date falls in.
 export function seasonIdOf(contest, seasons, start) {
   const mine = (seasons || []).filter(s => s.compId === contest?.compId);
+  if (contest?.seriesId) { const home = mine.find(s => (s.series || []).some(x => x.id === contest.seriesId)); if (home) return home.id; }
   if (contest?.seasonId && mine.some(s => s.id === contest.seasonId)) return contest.seasonId;
   return seasonsOn(mine, start)[0]?.id || '';
 }
@@ -75,6 +77,52 @@ export function seasonRecord(f) {
   return {name: name || suggestName(f.start, f.end), start: f.start, end: f.end, published: !!f.published,
     points, bestN: Math.max(0, Math.min(50, Number(f.bestN) || 0)), minPct: Math.max(0, Math.min(100, Number(f.minPct ?? 60) || 0)),
     awards: !!f.awards, allAround: !!f.allAround};
+}
+
+// ---- series ----
+// A series lives inside one season: season.series = [{id, name, points (empty = the season's), bestN, minRule, awards,
+// final}]. Events join a series with contest.seriesId.
+export const seriesList = season => Array.isArray(season?.series) ? season.series : [];
+// {season, series} for a series id, or null.
+export function findSeries(seasons, id) {
+  if (!id) return null;
+  for (const s of seasons || []) { const x = seriesList(s).find(r => r.id === id); if (x) return {season: s, series: x}; }
+  return null;
+}
+// The series an event is in (only while that series still exists), or ''.
+export const seriesIdOf = (contest, seasons) => findSeries((seasons || []).filter(s => s.compId === contest?.compId), contest?.seriesId)?.series.id || '';
+// Title minimum for a series: every round ('all'), every round but one ('allButOne', only for 5 or more rounds), or none.
+export const SERIES_RULES = [['all', 'Every round'], ['allButOne', 'All but one round (5 or more rounds)'], ['none', 'No minimum']];
+export function seriesMinimum(rounds, rule = 'all') {
+  const n = Math.max(0, Number(rounds) || 0);
+  return rule === 'none' ? 0 : rule === 'allButOne' && n >= 5 ? n - 1 : n;
+}
+// A clean series record from the form, or a string saying what's wrong.
+export function seriesRecord(f, id) {
+  const name = String(f?.name || '').trim().slice(0, 60); if (!name) return 'Give the series a name.';
+  // Blank points = use the season's.
+  const points = (Array.isArray(f.points) ? f.points : String(f.points || '').split(/[,\s]+/).filter(Boolean)).map(Number).filter(n => Number.isFinite(n) && n >= 0).slice(0, 50);
+  return {id: String(id || '').slice(0, 40), name, points,
+    bestN: Math.max(0, Math.min(50, Number(f.bestN) || 0)), minRule: SERIES_RULES.some(r => r[0] === f.minRule) ? f.minRule : 'all', awards: !!f.awards, final: !!f.final};
+}
+// Splits one season's events for the "By series" view: each series (first round first), then one-off events.
+export function bySeries(season, events, seriesOf, startOf = () => '') {
+  const groups = seriesList(season).map(x => ({series: x, events: events.filter(e => seriesOf(e) === x.id)})).filter(g => g.events.length);
+  const first = g => g.events.map(e => startOf(e) || '').sort()[0] || '';
+  groups.sort((a, b) => first(a).localeCompare(first(b)) || a.series.name.localeCompare(b.series.name));
+  const loose = events.filter(e => !groups.some(g => g.series.id === seriesOf(e)));
+  if (loose.length) groups.push({series: null, events: loose});
+  return groups;
+}
+
+// ---- standings ties the organizer decides ----
+// season.ties = {[tieKey]: {how: 'co' | 'runoff', winner: driverKey, drivers: [driverKeys], by, at}}. A decision only
+// stands while the same drivers are still tied; if the standings change, the organizer is asked again.
+export const tieKey = (scope, className) => (String(scope || 'season') + '~' + String(className || '').trim().toLowerCase()).replace(/[^a-z0-9~_-]+/gi, '_').slice(0, 120);
+export function tieDecision(ties, key, drivers) {
+  const d = ties?.[key]; if (!d) return null;
+  const a = [...(d.drivers || [])].sort().join('|'), b = [...drivers].sort().join('|');
+  return a === b && (d.how === 'co' || (d.how === 'runoff' && drivers.includes(d.winner))) ? d : null;
 }
 
 // Pretty range: "Dec 1, 2026 – Mar 31, 2027".

@@ -18,7 +18,7 @@ let env;
 
 const NOW = Date.now();
 const PIN = '4821';
-const ALL_PERMS = ['present', 'tech', 'pay', 'undopay', 'free', 'walkin', 'judges', 'order', 'calls', 'editscore', 'disputes', 'vote', 'prizes', 'announce', 'money', 'contacts'];
+const ALL_PERMS = ['present', 'tech', 'pay', 'undopay', 'free', 'walkin', 'judges', 'order', 'calls', 'editscore', 'disputes', 'vote', 'prizes', 'announce', 'money', 'contacts', 'setup', 'ties'];
 const users = {
   admin: { uid: 'admin1', email: 'admin@example.com' },
   mod: { uid: 'mod1', email: 'mod@example.com' },
@@ -34,6 +34,7 @@ const users = {
   head: { uid: 'head1', email: 'head@example.com' },        // editscore, disputes, undopay, free, vote, prizes, announce
   expired: { uid: 'exp1', email: 'expired@example.com' },   // every job, but access ended
   scoped: { uid: 'scope1', email: 'scoped@example.com' },   // every job, only the 'closed' event
+  helper: { uid: 'help1', email: 'helper@example.com' },    // setup, ties (season and series jobs)
   stranger: { uid: 'stranger1', email: 'stranger@example.com' },
 };
 const as = (u, verified = true) => env.authenticatedContext(u.uid, { email: u.email, email_verified: verified }).firestore();
@@ -62,6 +63,7 @@ async function seed() {
     await member('head@example.com', 'comp1', 'moderator', ['editscore', 'disputes', 'undopay', 'free', 'vote', 'prizes', 'announce']);
     await member('expired@example.com', 'comp1', 'moderator', ALL_PERMS, { until: NOW - 60e3 });
     await member('scoped@example.com', 'comp1', 'moderator', ALL_PERMS, { events: ['closed'] });
+    await member('helper@example.com', 'comp1', 'moderator', ['setup', 'ties']);
     await put('contests/open', { compId: 'comp1', name: 'Open event', regMode: 'open', published: true });
     await put('contests/closed', { compId: 'comp1', name: 'Closed event', regMode: 'closed' });
     await put('contests/legacy', { compId: 'comp1', regOpen: true });
@@ -128,6 +130,23 @@ test('organizers: edit their own competition but not its status, and not another
   await assertFails(updateDoc(d(mod, 'competitions/comp2'), { name: 'hijack' }));
   await assertFails(setDoc(d(mod, 'competitions/comp3'), { name: 'new', modEmails: ['mod@example.com'] }));
   await assertFails(deleteDoc(d(mod, 'competitions/comp1')));
+});
+
+test('series and ties: organizers keep series on the season; moderators with the jobs pick an event\'s season/series and settle ties', async () => {
+  const mod = as(users.mod), help = as(users.helper), desk = as(users.desk), scoped = as(users.scoped);
+  const ok = { compId: 'comp1', name: 'Winter', start: '2026-12-01', end: '2027-03-31', published: true, series: [{ id: 'cup', name: 'Cup', points: [], bestN: 0, minRule: 'all', awards: true, final: false }], ties: {} };
+  await assertSucceeds(setDoc(d(mod, 'seasons/s1'), ok));
+  await assertFails(updateDoc(d(mod, 'seasons/s1'), { series: 'cup' }), 'series must be a list');
+  await assertFails(updateDoc(d(mod, 'seasons/s1'), { ties: 'x' }), 'ties must be a map');
+  const tie = { 'season~a': { how: 'co', winner: '', drivers: ['p#self', 'q#self'], by: 'helper@example.com', at: NOW } };
+  await assertSucceeds(updateDoc(d(help, 'seasons/s1'), { ties: tie }));
+  await assertFails(updateDoc(d(help, 'seasons/s1'), { ties: {}, name: 'x' }), 'ties only');
+  await assertFails(updateDoc(d(desk, 'seasons/s1'), { ties: {} }), 'needs the ties job');
+  await assertFails(updateDoc(d(scoped, 'seasons/s1'), { ties: {} }), 'event-limited moderators can\'t settle season ties');
+  await assertSucceeds(updateDoc(d(help, 'contests/open'), { seasonId: 's1', seriesId: 'cup', countsSeason: false }));
+  await assertFails(updateDoc(d(help, 'contests/open'), { name: 'renamed' }), 'nothing else in setup');
+  await assertFails(updateDoc(d(desk, 'contests/open'), { seriesId: 'cup' }), 'needs the setup job');
+  await assertFails(updateDoc(d(help, 'contests/other'), { seriesId: 'cup' }), 'other competition');
 });
 
 test('seasons: anyone reads them; only the competition\'s organizers (or admin) manage them', async () => {
