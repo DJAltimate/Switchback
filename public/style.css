@@ -546,3 +546,4 @@ body:has(.jl:not(.jlmenu)) .jlrows{overflow:auto}
 tr.inelig td{color:var(--mut)}.warnline{color:var(--warn)}
 .serieshead{display:flex;gap:8px;align-items:baseline;margin:10px 0 2px;font-size:14px}.seriesrows{margin-left:14px}.seasonrow.sub2{padding:4px 0}
 .tiebox{border-left:3px solid var(--warn);padding:6px 10px;margin:6px 0;background:var(--wbg);border-radius:6px}.scopes{margin-bottom:8px}
+.clrow{padding:10px}.clrow .f2{min-width:90px}

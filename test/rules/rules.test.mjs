@@ -145,6 +145,11 @@ test('series and ties: organizers keep series on the season; moderators with the
   await assertFails(updateDoc(d(scoped, 'seasons/s1'), { ties: {} }), 'event-limited moderators can\'t settle season ties');
   await assertSucceeds(updateDoc(d(help, 'contests/open'), { seasonId: 's1', seriesId: 'cup', countsSeason: false }));
   await assertFails(updateDoc(d(help, 'contests/open'), { name: 'renamed' }), 'nothing else in setup');
+  await assertSucceeds(updateDoc(d(help, 'contests/open'), { classes: [{ id: 'k1', compClassId: 'cc-a', name: 'A', feeAdult: 10, feeYoung: 5 }] }), 'classes on/off');
+  await assertSucceeds(updateDoc(d(mod, 'seasons/s1'), { classesOff: ['cc-a'] }));
+  await assertFails(updateDoc(d(mod, 'seasons/s1'), { classesOff: 'cc-a' }), 'classesOff must be a list');
+  await assertSucceeds(updateDoc(d(mod, 'competitions/comp1'), { classes: [{ id: 'cc-a', name: 'A' }], classesMigrated: true }), 'organizers keep the class list');
+  await assertFails(updateDoc(d(help, 'competitions/comp1'), { classes: [] }), 'moderators can\'t');
   await assertFails(updateDoc(d(desk, 'contests/open'), { seriesId: 'cup' }), 'needs the setup job');
   await assertFails(updateDoc(d(help, 'contests/other'), { seriesId: 'cup' }), 'other competition');
 });

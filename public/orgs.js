@@ -4,6 +4,7 @@ import {ask} from './lib/ask.js';
 import {watchSponsors, onSponsors, sponsorStrip} from './sponsors.js';
 import {RULESETS} from './lib/rulesets.js';
 import {seasonStandings, titleOf, DEFAULT_POINTS} from './lib/season.js';
+import {SCALES, classCounts, compClassesFrom, compClassList, normName} from './lib/classes.js';
 import {roleAt, can as canRole, isOrganizer, memberId, memberRecord, validEmail, PERM_GROUPS, PRESETS, presetOf, permLabel, untilAfter, modActive} from './lib/roles.js';
 import {betaPlan, DEFAULT_TIERS, LIMIT_KEYS, limitsOf, canAddEvent, eventUsage, usageLevel} from './lib/plans.js';
 // Competitions (series of events), their teams, organizer applications and the admin page.
@@ -284,7 +285,7 @@ async function loadSeason(c, se, evs) {
     if (!hit) box.innerHTML = chips + `<p class="muted">Adding up the ${sc.word}\u2026</p>`;
     const events = [];
     for (const e of counted.filter(x => x.published)) {
-      try { const [runs, scores] = await Promise.all([G.db().list(`contests/${e.id}/runs`), G.db().list(`contests/${e.id}/scores`)]); events.push({id: e.id, name: e.name, date: eventStart(e) || '', classes: e.classes || [], runs, scores}); } catch (x) {}
+      try { const [runs, scores] = await Promise.all([G.db().list(`contests/${e.id}/runs`), G.db().list(`contests/${e.id}/scores`)]); events.push({id: e.id, name: e.name, date: eventStart(e) || '', classes: (e.classes || []).filter(k => classCounts(k, c.classes, se)), runs, scores}); } catch (x) {}
     }
     events.sort((a, b) => a.date.localeCompare(b.date));
     const held = events.filter(e => e.scores.some(s => s.status === 'final')).length, all = counted.filter(x => x.published).length;
@@ -328,6 +329,7 @@ function seasonForm(c, s) {
     <p class="sub">Rounded up: with 8 events, 60% means 5. Events switched off on their Setup don\u2019t count.</p>
     <label class="f" style="font-weight:400"><input type="checkbox" id="se-awards" ${d.awards ? 'checked' : ''}> Show the season champions</label>
     <label class="f" style="font-weight:400"><input type="checkbox" id="se-all" ${d.allAround ? 'checked' : ''}> All-around table (each driver\u2019s classes added up)</label>
+    ${(c.classes || []).length ? `<label class="f">Classes this season</label><p class="sub" style="margin-top:0">Untick a class the season doesn\u2019t run. Events can still add it as an event-only class.</p><div class="row wrap">${c.classes.map(k => `<label class="chip" style="font-weight:400"><input type="checkbox" class="se-cls" value="${esc(k.id)}" ${(d.classesOff || []).includes(k.id) ? '' : 'checked'}> ${esc(k.name)}</label>`).join('')}</div>` : ''}
     <div class="row"><button class="btn pri" data-o="seasonsave" data-id="${esc(s?.id || '')}" data-c="${esc(c.id)}">Save</button><button class="btn" data-o="seasonedit" data-id="">Cancel</button>
     ${s ? `<button class="btn warn sm" data-o="seasondel" data-id="${esc(s.id)}">Delete\u2026</button>` : ''}</div></div>`;
 }
@@ -381,6 +383,7 @@ async function saveSeason(id, compId) {
   const rec = seasonRecord({name: v('#se-name'), start: v('#se-start'), end: v('#se-end'), published: $('#se-pub')?.checked, points: v('#se-points'), bestN: v('#se-best'), minPct: v('#se-min'), awards: $('#se-awards')?.checked, allAround: $('#se-all')?.checked});
   if (typeof rec === 'string') return G.toast(rec);
   if (!rec.points.length) rec.points = DEFAULT_POINTS;
+  if (document.querySelector('.se-cls')) rec.classesOff = [...document.querySelectorAll('.se-cls')].filter(i => !i.checked).map(i => i.value);
   const sid = id || slug(rec.name) + '-' + rand();
   await G.db().set('seasons/' + sid, id ? rec : {...rec, compId, final: false, ts: Date.now(), createdBy: G.user()?.uid || ''}, !id ? false : true);
   SEDIT = null; G.toast('Season saved.');
@@ -397,7 +400,7 @@ export function compPage(app, unsubs, compId) {
       PLANSUB[compId] = G.db().watch('plans/' + compId, p => { PLAN[compId] = p; drawTeam(compId); });
       unsubs.push(() => { TEAMSUB[compId]?.(); PLANSUB[compId]?.(); delete TEAMSUB[compId]; delete PLANSUB[compId]; EDIT = null; }); }
     if (!c) { app.innerHTML = COMPS.length ? '<h1>Competition not found</h1><a href="#/">Back to events</a>' : G.sk(3); return; }
-    if (staff) migrateSeasons(c);
+    if (staff) { migrateSeasons(c); migrateClasses(c); }
     G.theme(c.theme || '');
     const vis = e => {const s = seasonById(contestSeasonId(e)); return staff || (e.published && (!s || s.published)); };
     const evs = (G.contests() || []).filter(e => e.compId === compId && vis(e)).sort((a, b) => (eventStart(a) || '').localeCompare(eventStart(b) || ''));
@@ -412,7 +415,7 @@ export function compPage(app, unsubs, compId) {
     ${groups.map(g => seasonHead(g.season) + (seasonBody('k:' + compId, g, card) || '<p class="muted">No events in this season yet.</p>')).join('') || `<div class="empty">No ${when} events.</div>`}
     ${sponsorStrip(compId)}${staff ? `<p><a class="btn" href="#/k/${esc(compId)}/sponsors">Sponsors and Sponsor access</a></p>` : ''}
     <h2 id="standings">Season standings</h2>${standList.length > 1 ? `<label class="f2"><select data-ochg="seasonsel" aria-label="Season for standings">${standList.map(x => `<option value="${esc(x.id)}" ${se?.id === x.id ? 'selected' : ''}>${esc(x.name)} (${seasonStatus(x, today())})</option>`).join('')}</select></label>` : se ? `<p class="sub">${esc(se.name)} \u00b7 ${esc(rangeText(se))}</p>` : ''}<div id="season"></div>
-    ${staff ? seasonsCard(c) + `<h2>Team</h2><div id="team">${teamHTML(c)}</div>` + compSettings(c) : ''}`;
+    ${staff ? classesCard(c) + seasonsCard(c) + `<h2>Team</h2><div id="team">${teamHTML(c)}</div>` + compSettings(c) : ''}`;
     loadSeason(c, se, (G.contests() || []).filter(e => e.compId === compId));
     if (want && !scrolled) { scrolled = true; setTimeout(() => document.getElementById('standings')?.scrollIntoView(), 50); }
   };
@@ -420,6 +423,34 @@ export function compPage(app, unsubs, compId) {
   compRedraw = draw; unsubs.push(() => { compRedraw = null; });
 }
 let compRedraw = null;
+// ---- Manage > Classes (organizers): the competition's class list ----
+// The first list is built once from the competition's events (one class per name) and each event class is linked to it.
+let migratingClasses = new Set();
+async function migrateClasses(c) {
+  if (migratingClasses.has(c.id) || c.classesMigrated || (c.classes || []).length) return;
+  const evs = (G.contests() || []).filter(e => e.compId === c.id); if (!evs.some(e => (e.classes || []).length)) return;
+  migratingClasses.add(c.id);
+  const list = compClassesFrom(evs.map(e => ({...e, _start: eventStart(e)}))), byName = new Map(list.map(x => [normName(x.name), x.id])), db = G.db();
+  try {
+    await db.set('competitions/' + c.id, {classes: list, classesMigrated: true});
+    for (const e of evs) if ((e.classes || []).some(k => !k.compClassId && byName.has(normName(k.name))))
+      await db.set('contests/' + e.id, {classes: e.classes.map(k => k.compClassId || !byName.has(normName(k.name)) ? k : {...k, compClassId: byName.get(normName(k.name))})});
+  } catch (e) { migratingClasses.delete(c.id); console.warn('class list', e); }
+}
+let CLDRAFT = null;   // [compId, list] while the class list is being edited
+function classesCard(c) {
+  const list = CLDRAFT?.[0] === c.id ? CLDRAFT[1] : c.classes || [], editing = CLDRAFT?.[0] === c.id;
+  return `<div class="card" id="classesadmin"><h3>Classes</h3><p class="sub">Every class this competition runs, with its default fees and rules. Each season can switch classes off, and each event picks its classes on its Setup (and sets its own course, driver limit and fee changes). A class an event adds that isn\u2019t on this list, or that its season has off, is event-only: it doesn\u2019t count toward standings unless you tick that on the event.</p>
+    ${editing ? list.map((k, i) => `<div class="card clrow"><div class="row"><input type="text" class="grow cl-name" data-i="${i}" maxlength="60" value="${esc(k.name)}" placeholder="Class name"><button class="rm" data-o="cldel" data-i="${i}">remove</button></div>
+      <div class="row wrap"><label class="f2">Scale<select class="cl-scale" data-i="${i}"><option value="">\u2013</option>${SCALES.map(x => `<option ${k.scale === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+      <label class="f2">18+ $<input type="number" min="0" class="cl-fa" data-i="${i}" value="${Number(k.feeAdult) || 0}"></label><label class="f2">17 &amp; under $<input type="number" min="0" class="cl-fy" data-i="${i}" value="${Number(k.feeYoung) || 0}"></label></div>
+      <label class="f">Rules</label><textarea class="cl-rules" data-i="${i}" rows="2">${esc(k.rules || '')}</textarea></div>`).join('') + `<div class="row"><button class="btn sm" data-o="cladd">+ Add class</button></div><div class="row" style="margin-top:8px"><button class="btn pri" data-o="clsave" data-c="${esc(c.id)}">Save classes</button><button class="btn" data-o="clcancel">Cancel</button></div>`
+      : `${list.length ? `<div class="cllist">${list.map(k => `<div class="row seasonrow"><div class="grow"><b>${esc(k.name)}</b>${k.scale ? ` <span class="pill">${esc(k.scale)}</span>` : ''}<div class="sub">$${Number(k.feeAdult) || 0} (18+) \u00b7 $${Number(k.feeYoung) || 0} (17 and under)</div></div></div>`).join('')}</div>` : '<p class="muted">No classes yet.</p>'}<p><button class="btn" data-o="cledit" data-c="${esc(c.id)}">Edit classes</button></p>`}</div>`;
+}
+// Reads the class form back into the draft (so adding or removing a row keeps what was typed).
+const readClassForm = () => { if (!CLDRAFT) return; const v = (cls, i) => document.querySelector(`.${cls}[data-i="${i}"]`)?.value ?? '';
+  CLDRAFT[1] = CLDRAFT[1].map((k, i) => ({...k, name: v('cl-name', i), scale: v('cl-scale', i), feeAdult: Number(v('cl-fa', i)) || 0, feeYoung: Number(v('cl-fy', i)) || 0, rules: v('cl-rules', i)})); };
+
 function compSettings(c) {
   const u = G.user();
   return `<div class="card"><h3>Sound pack</h3><p class="sub">The countdown, timer and call sounds for every event in this competition. Upload your own clips or design tones.</p><a class="btn" href="#/k/${c.id}/sounds">Edit sounds</a></div>
@@ -610,6 +641,13 @@ export async function orgClick(e) {
   if (t.dataset.o === 'seasonfinal') { await G.db().set('seasons/' + t.dataset.id, {final: !!t.dataset.v, finalAt: t.dataset.v ? Date.now() : 0}); return; }
   if (t.dataset.o === 'season') { SEASONTAB.v = t.dataset.v; if (lastSeason) loadSeason(...lastSeason); return; }
   if (t.dataset.o === 'seasonedit') { SEDIT = t.dataset.id || null; compRedraw?.(); if (SEDIT) setTimeout(() => document.querySelector('.seasonform')?.scrollIntoView({block: 'nearest'}), 30); return; }
+  if (t.dataset.o === 'cledit') { CLDRAFT = [t.dataset.c, JSON.parse(JSON.stringify(compById(t.dataset.c)?.classes || []))]; compRedraw?.(); return; }
+  if (t.dataset.o === 'clcancel') { CLDRAFT = null; compRedraw?.(); return; }
+  if (t.dataset.o === 'cladd') { readClassForm(); CLDRAFT[1].push({id: '', name: '', scale: '', feeAdult: 10, feeYoung: 5, rules: ''}); compRedraw?.(); setTimeout(() => [...document.querySelectorAll('.cl-name')].pop()?.focus(), 30); return; }
+  if (t.dataset.o === 'cldel') { readClassForm(); const k = CLDRAFT[1][Number(t.dataset.i)]; if (k?.id && !confirm(`Remove ${k.name || 'this class'} from the competition? Events that already run it keep it as an event-only class.`)) return; CLDRAFT[1].splice(Number(t.dataset.i), 1); compRedraw?.(); return; }
+  if (t.dataset.o === 'clsave') { readClassForm(); const list = compClassList(CLDRAFT[1]); if (typeof list === 'string') return G.toast(list);
+    const ids = new Set(); list.forEach(k => { let id = k.id, n = 2; while (ids.has(id)) id = k.id + '-' + n++; k.id = id; ids.add(id); });
+    try { await G.db().set('competitions/' + t.dataset.c, {classes: list, classesMigrated: true}); CLDRAFT = null; G.toast('Classes saved.'); } catch (x) { G.toast('Could not save: ' + (x.message || x)); } return; }
   if (t.dataset.o === 'seasonscope') { SEASONTAB.scope = t.dataset.v; SEASONTAB.v = '0'; if (lastSeason) loadSeason(...lastSeason); return; }
   if (t.dataset.o === 'seriesfinal') { await seriesPatch(t.dataset.se, t.dataset.x, {final: !!t.dataset.v}); return; }
   if (t.dataset.o === 'seriesedit') { XEDIT = t.dataset.id || null; compRedraw?.(); if (XEDIT) setTimeout(() => document.querySelector('.seriesform')?.scrollIntoView({block: 'nearest'}), 30); return; }

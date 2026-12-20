@@ -133,7 +133,8 @@ service cloud.firestore {
       return d.compId is string && d.name is string && d.name.size() > 0 && d.name.size() <= 60
         && d.start is string && d.end is string && d.start.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && d.end.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && d.start <= d.end
         && d.get('points', []) is list && d.get('points', []).size() <= 50
-        && d.get('series', []) is list && d.get('series', []).size() <= 20 && d.get('ties', {}) is map;
+        && d.get('series', []) is list && d.get('series', []).size() <= 20 && d.get('ties', {}) is map
+        && d.get('classesOff', []) is list && d.get('classesOff', []).size() <= 60;
     }
     match /seasons/{sid} {
       allow read: if true;
@@ -271,8 +272,8 @@ service cloud.firestore {
         || (modCan(cid, 'vote') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['vote']))
         // Moderators with the prizes job mark a class's results final (or reopen it) and move a prize down a place.
         || (modCan(cid, 'prizes') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['prizeFinal', 'prizeSkip']))
-        // Moderators with "Event setup" pick the event's season and series and whether it counts.
-        || (modCan(cid, 'setup') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seasonId', 'seriesId', 'countsSeason']));
+        // Moderators with "Event setup" pick the event's season and series, whether it counts, and switch its classes on/off.
+        || (modCan(cid, 'setup') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seasonId', 'seriesId', 'countsSeason', 'classes']));
       allow delete: if isAdmin() || isOrg(resource.data.get('compId', ''));
 
       match /entries/{uid} {
