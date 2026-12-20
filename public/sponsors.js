@@ -129,43 +129,55 @@ async function saveSponsor() {
 // ---------- #/sponsor: My sponsor work ----------
 let WK = null;
 export function sponsorWork(app, unsubs) {
-  WK = {data: {}, loading: new Set()};
+  WK = {data: {}, sig: {}, loading: new Set()};
   const draw = () => {
     if (!WK) return;
     const links = mySponsorLinks();
     if (!G.user()) { app.innerHTML = '<h1>My sponsor work</h1><div class="card"><p>Sign in with the email the organizer added.</p><a class="btn pri" href="#/signin">Sign in</a></div>'; return; }
     if (!links.length) { app.innerHTML = `<h1>My sponsor work</h1><div class="card"><p>${esc(G.user().email)} doesn't have Sponsor access yet. Ask the organizer to add this email to your sponsor profile.</p></div>`; return; }
     app.innerHTML = '<h1>My sponsor work</h1><p class="sub">The prizes you’re providing. Start each one, mark it complete, then mark it delivered once the organizer has it or it’s shipped. Tick several to change them all at once.</p>' + links.map(l => linkHTML(l)).join('');
-    links.forEach(l => { if (!WK.data[l.compId + '|' + l.sid]) load(l); });
+    // Read again when this competition's list of events changes too (the event list can arrive after this page opens).
+    links.forEach(l => { const key = l.compId + '|' + l.sid; if (!WK.data[key] || WK.sig[key] !== evSig(l)) load(l); });
   };
   WK.draw = draw;
   unsubs.push(onMine(draw)); unsubs.push(G.onContests(draw)); unsubs.push(() => { WK = null; });
   draw();
 }
-// Reads that hang (Safari can leave the Firestore connection stalled) are cut off after 8 s, then the whole list is
-// read again straight from the server. Before this, one stalled read left the page on loading placeholders for good.
-const within = (pr, ms = 8000) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error('stalled')), ms))]);
-async function load(l, fresh = false) {
+// Everything is read at once (all events side by side, and each event's extra reads side by side), and the prize
+// list is asked for only this sponsor's prizes, so the page waits for about one round trip instead of dozens in a row.
+// A read that hangs (Safari can leave the Firestore connection stalled) is cut off after 6 s and tried once more
+// straight from the server; only that read is retried, not the whole list. The "connection is slow" note shows only
+// if a read that matters (the prizes, their codes and delivery) failed both times.
+const evSig = l => (G.contests() || []).filter(e => e.compId === l.compId).map(e => e.id).sort().join(',');
+const within = (pr, ms = 6000) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error('stalled')), ms))]);
+async function load(l) {
   const key = l.compId + '|' + l.sid; if (!WK || WK.loading.has(key)) return; WK.loading.add(key);
-  const db = G.db(); let stalled = false;
-  const read = async pr => { try { return await within(pr); } catch (x) { if (x?.message === 'stalled') stalled = true; throw x; } };
-  const list = p => read(fresh ? db.listFresh(p) : db.list(p)), get = p => read(fresh ? db.fresh(p) : db.get(p));
-  const evs = (G.contests() || []).filter(e => e.compId === l.compId);
-  const out = [];
-  for (const e of evs) {
-    let ps = []; try { ps = (await list(`contests/${e.id}/prizes`)).filter(p => p.sponsorId === l.sid); } catch (x) {}
-    if (!ps.length) continue;
-    for (const p of ps.filter(p => p.kind === 'egift')) { try { p._code = await get(`contests/${e.id}/prizeCodes/${p.id}`); } catch (x) { p._code = null; } }
-    await Promise.all(ps.filter(p => p.make?.needed).map(async p => { try { p._del = await get(`contests/${e.id}/prizeDelivery/${p.id}`); } catch (x) { p._del = null; } }));
-    // Class entries, from the public per-class counts (registrations themselves are private); runs as a fallback.
-    let drivers = 0; try { const u = (await get(`contests/${e.id}/live/classes`))?.use || {}; drivers = Object.values(u).reduce((t, x) => t + (Number(x.used) || 0), 0); } catch (x) {}
-    if (!drivers) try { drivers = new Set((await list(`contests/${e.id}/runs`)).map(r => r.uid).filter(Boolean)).size; } catch (x) {}
-    out.push({e, ps, drivers});
-  }
+  const db = G.db(); let missed = false;
+  // Normal read first; if it hangs or fails, once more from the server. important = counts toward the slow note.
+  const read = async (normal, server, important = true) => {
+    try { return await within(normal()); } catch (x) {}
+    try { return await within(server(), 10000); } catch (x) { if (important) missed = true; throw x; }
+  };
+  const get = (p, imp) => read(() => db.get(p), () => db.fresh(p), imp);
+  const evs = (G.contests() || []).filter(e => e.compId === l.compId); WK.sig[key] = evSig(l);
+  const one = async e => {
+    let ps = []; try { ps = await read(() => db.listWhere(`contests/${e.id}/prizes`, 'sponsorId', l.sid), () => db.listWhere(`contests/${e.id}/prizes`, 'sponsorId', l.sid, true)); } catch (x) { return null; }
+    if (!ps.length) return null;
+    // Class entries, from the public per-class counts (registrations themselves are private); the runs list is a fallback.
+    const drivers = (async () => {
+      let n = 0, live; try { live = await get(`contests/${e.id}/live/classes`, false); n = Object.values(live?.use || {}).reduce((t, x) => t + (Number(x.used) || 0), 0); } catch (x) {}
+      if (!n && !live) try { n = new Set((await read(() => db.list(`contests/${e.id}/runs`), () => db.listFresh(`contests/${e.id}/runs`), false)).map(r => r.uid).filter(Boolean)).size; } catch (x) {}
+      return n;
+    })();
+    await Promise.all([
+      ...ps.filter(p => p.kind === 'egift').map(async p => { try { p._code = await get(`contests/${e.id}/prizeCodes/${p.id}`); } catch (x) { p._code = null; } }),
+      ...ps.filter(p => p.make?.needed).map(async p => { try { p._del = await get(`contests/${e.id}/prizeDelivery/${p.id}`); } catch (x) { p._del = null; } })]);
+    return {e, ps, drivers: await drivers};
+  };
+  const out = (await Promise.all(evs.map(one))).filter(Boolean);
   if (!WK) return;
   WK.loading.delete(key);
-  if (stalled && !fresh) return load(l, true);   // try once more, from the server
-  if (stalled) WK.stalled = (WK.stalled || new Set()).add(key); else WK.stalled?.delete(key);
+  if (missed) WK.stalled = (WK.stalled || new Set()).add(key); else WK.stalled?.delete(key);
   WK.data[key] = out; WK.draw();
 }
 // ---------- the checklist ----------
