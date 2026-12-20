@@ -69,7 +69,8 @@ service cloud.firestore {
         && (!('answers' in d) || (d.answers is map && d.answers.size() <= 40))
         && (!('kidNames' in d) || (d.kidNames is list && d.kidNames.size() <= 6 && kidNameOk(d.kidNames, 0) && kidNameOk(d.kidNames, 1)
             && kidNameOk(d.kidNames, 2) && kidNameOk(d.kidNames, 3) && kidNameOk(d.kidNames, 4) && kidNameOk(d.kidNames, 5)))
-        && (!('kidCounts' in d) || d.kidCounts is map) && (!('self' in d) || d.self is map);
+        && (!('kidCounts' in d) || d.kidCounts is map) && (!('self' in d) || d.self is map)
+        && (!('kidIds' in d) || (d.kidIds is list && d.kidIds.size() <= 6));
     }
 
     function validBug(d) {
@@ -120,6 +121,19 @@ service cloud.firestore {
       allow delete: if isAdmin() || (isOrg(resource.data.compId) && resource.data.role == 'moderator');
     }
     // Each competition's plan (ready for paid tiers; everyone is on the free beta plan for now). Only admins set it.
+    // Seasons: date ranges that group a competition's events. Anyone can read them (the app hides unpublished ones);
+    // the competition's organizers manage them and can't move one to another competition.
+    function validSeason(d) {
+      return d.compId is string && d.name is string && d.name.size() > 0 && d.name.size() <= 60
+        && d.start is string && d.end is string && d.start.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && d.end.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && d.start <= d.end
+        && d.get('points', []) is list && d.get('points', []).size() <= 50;
+    }
+    match /seasons/{sid} {
+      allow read: if true;
+      allow create: if validSeason(request.resource.data) && (isAdmin() || isOrg(request.resource.data.compId));
+      allow update: if validSeason(request.resource.data) && request.resource.data.compId == resource.data.compId && (isAdmin() || isOrg(resource.data.compId));
+      allow delete: if isAdmin() || isOrg(resource.data.compId);
+    }
     match /plans/{compId} {
       allow read: if isAdmin() || isOrg(compId);
       allow write: if isAdmin();
@@ -221,7 +235,8 @@ service cloud.firestore {
     match /profiles/{uid} {
       allow read, delete: if signedIn() && request.auth.uid == uid;
       allow create, update: if signedIn() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['first', 'last', 'carNumber', 'updatedAt', 'notifyReg']) && request.resource.data.get('carNumber', '') is string && request.resource.data.get('carNumber', '').size() <= 4;
+        && request.resource.data.keys().hasOnly(['first', 'last', 'carNumber', 'updatedAt', 'notifyReg', 'kids']) && request.resource.data.get('carNumber', '') is string && request.resource.data.get('carNumber', '').size() <= 4
+        && request.resource.data.get('kids', []) is list && request.resource.data.get('kids', []).size() <= 12;
       // The driver's saved shipping address: only they can see it.
       match /private/{doc} {
         allow read, write: if signedIn() && request.auth.uid == uid;
@@ -316,7 +331,7 @@ service cloud.firestore {
         allow delete: if can(cid, 'walkin') || can(cid, 'order');
         // Judges move a run along (called, running, done, times, order) but can't touch who it is or check-in ticks.
         allow update: if isStaff(cid) || modRunOk(cid) || (isJudge(cid)
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid', 'classId', 'k', 'kid', 'young', 'display', 'present', 'paid', 'tech', 'free']));
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid', 'classId', 'k', 'kid', 'kidId', 'young', 'display', 'present', 'paid', 'tech', 'free']));
       }
       match /scores/{sid} {
         allow read: if true;

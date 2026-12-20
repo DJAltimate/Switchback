@@ -1,14 +1,15 @@
 // Show and Shine season rule: once a truck wins Best in Show, it can't win again for the rest of that season.
 // Pure logic, tested in Node.
-//  A season is every event in the same competition with the same season label. The label is the contest's `season`
-//  field, or the year the event starts when it has none.
+//  A season is every event in the same competition in the same season: the app puts the event's season id in
+//  seasonKey (see orgs.js contestSeasonId). Events from before seasons existed fall back to their old `season` label,
+//  or the year the event starts.
 //  A truck is its My garage truck (carId), or, when it was typed in, its owner plus its name.
 //  Wins count from the other events of the season that started on or before this one, so re-confirming an older
 //  event's vote never blocks a truck at an earlier event.
 const norm = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const startOf = c => String(c?.start || '').slice(0, 10);
 
-export const seasonOf = c => String(c?.season || '').trim() || startOf(c).slice(0, 4);
+export const seasonOf = c => String(c?.seasonKey || '').trim() || String(c?.season || '').trim() || startOf(c).slice(0, 4);
 
 export const truckKey = e => (e?.carId ? 'car:' + e.carId : e?.carName ? 'name:' + (e.uid || e.id || '') + ':' + norm(e.carName) : '');
 

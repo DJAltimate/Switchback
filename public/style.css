@@ -540,3 +540,7 @@ body:has(.jl:not(.jlmenu)) .jlrows{overflow:auto}
 .jl #pausenote{margin:2px 0}
 .tvtimer.paused::after{content:' PAUSED';font-size:.45em;letter-spacing:.06em;vertical-align:middle}
 .ssvote .btn.big{white-space:normal;max-width:100%}
+.seasonpick{margin:4px 0 8px}.seasonpick label.f2{flex-direction:row;align-items:center;gap:8px;flex:0 0 auto}.seasonpick select{width:auto;padding:6px 10px}.seasonlbl{font:600 13px var(--body);color:var(--mut)}
+.seasonhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;margin:12px 0 4px;padding-top:8px;border-top:1px solid var(--line)}.seasonhead .sub{margin-left:auto}
+.seasonrow{align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+tr.inelig td{color:var(--mut)}.warnline{color:var(--warn)}
