@@ -35,6 +35,10 @@ export const PERM_GROUPS = [
     {id: 'prizes', label: 'Hand out prizes', desc: 'Mark prizes given and draw raffle winners.'},
     {id: 'announce', label: 'Send announcements', desc: 'Push an alert to every registered driver.', risky: true}
   ]],
+  ['Event setup and standings', [
+    {id: 'setup', label: 'Event setup', desc: 'Pick an event\u2019s season and series, and whether it counts toward standings. Nothing else in Setup.'},
+    {id: 'ties', label: 'Decide standings ties', desc: 'Settle a tie for a season or series title: run-off winner or co-champions. Only for moderators of every event (no event limit).', risky: true}
+  ]],
   ['What they can see', [
     {id: 'money', label: 'Money totals', desc: 'Payment totals and the end-of-day cash report.', risky: true},
     {id: 'contacts', label: 'Driver contact details', desc: 'Driver emails. Off means names only.', risky: true}

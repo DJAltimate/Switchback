@@ -1,9 +1,9 @@
 import {regState, eventStart, eventDays} from './lib/regwindow.js';
-import {seasonStatus, seasonIdOf, bucketSeasons, suggestName, defaultRange, firstSeason, titleMinimum, seasonRecord, rangeText} from './lib/seasons.js';
+import {seasonStatus, seasonIdOf, bucketSeasons, suggestName, defaultRange, firstSeason, titleMinimum, seasonRecord, rangeText, seasonsOn as seasonsOnDate, findSeries, seriesIdOf, seriesList, seriesMinimum, seriesRecord, bySeries, SERIES_RULES, tieKey, tieDecision} from './lib/seasons.js';
 import {ask} from './lib/ask.js';
 import {watchSponsors, onSponsors, sponsorStrip} from './sponsors.js';
 import {RULESETS} from './lib/rulesets.js';
-import {seasonStandings, DEFAULT_POINTS} from './lib/season.js';
+import {seasonStandings, titleOf, DEFAULT_POINTS} from './lib/season.js';
 import {roleAt, can as canRole, isOrganizer, memberId, memberRecord, validEmail, PERM_GROUPS, PRESETS, presetOf, permLabel, untilAfter, modActive} from './lib/roles.js';
 import {betaPlan, DEFAULT_TIERS, LIMIT_KEYS, limitsOf, canAddEvent, eventUsage, usageLevel} from './lib/plans.js';
 // Competitions (series of events), their teams, organizer applications and the admin page.
@@ -183,6 +183,9 @@ export const seasonsOf = compId => SEASONS.filter(s => s.compId === compId);
 export const seasonById = id => SEASONS.find(s => s.id === id) || null;
 // The season an event is in (its own pick, else by date), or ''.
 export const contestSeasonId = c => seasonIdOf(c, SEASONS, eventStart(c));
+// The series an event is in (only while the series exists), and a series by id: {season, series} or null.
+export const contestSeriesId = c => seriesIdOf(c, SEASONS);
+export const seriesById = id => findSeries(SEASONS, id);
 export const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 function watchSeasons() {
   if (seasonsOn) return; seasonsOn = true;
@@ -198,9 +201,17 @@ export function seasonGroups(compId, evs, when, staff) {
   if (mine.length) groups.push({season: null, events: mine});
   return groups;
 }
-// The Season dropdown (Current, Future, Past) shown under a competition's name.
-export const seasonPicker = (compId, when, attr = 'data-ochg="seasonwhen"') => `<div class="row seasonpick"><label class="f2" style="margin:0"><span class="seasonlbl">Season</span>
-  <select ${attr} data-id="${esc(compId)}" aria-label="Season">${[['current', 'Current'], ['future', 'Future'], ['past', 'Past']].map(([v, l]) => `<option value="${v}" ${when === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
+// The Season dropdown (Current, Future, Past) shown under a competition's name, and, once the competition has a
+// series, the By date / By series switch for how each season's events are listed.
+export const seasonPicker = (key, when, attr = 'data-ochg="seasonwhen"') => { const compId = key.replace(/^[a-z]:/, ''), sort = SEASONVIEW['sort:' + key] || 'date';
+  return `<div class="row seasonpick"><label class="f2" style="margin:0"><span class="seasonlbl">Season</span>
+  <select ${attr} data-id="${esc(key)}" aria-label="Season">${[['current', 'Current'], ['future', 'Future'], ['past', 'Past']].map(([v, l]) => `<option value="${v}" ${when === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+  ${seasonsOf(compId).some(x => seriesList(x).length) ? `<label class="f2" style="margin:0"><span class="seasonlbl">Show</span><select data-ochg="seasonsort" data-id="${esc(key)}" aria-label="List events">${[['date', 'By date'], ['series', 'By series']].map(([v, l]) => `<option value="${v}" ${sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}</div>`; };
+// One season group's events, by date or split by series (each series, then one-off events).
+export function seasonBody(key, g, card) {
+  if ((SEASONVIEW['sort:' + key] || 'date') !== 'series' || !g.season || !seriesList(g.season).length) return g.events.map(card).join('');
+  return bySeries(g.season, g.events, contestSeriesId, eventStart).map(x => `<div class="serieshead">${x.series ? `<b>${esc(x.series.name)}</b> <span class="sub">${x.events.length} round${x.events.length === 1 ? '' : 's'}</span>` : '<b>One-off events</b>'}</div>${x.events.map(card).join('')}`).join('');
+}
 export const seasonHead = s => s ? `<div class="seasonhead"><b>${esc(s.name)}</b>${s.published ? '' : ' <span class="pill w">draft</span>'}<span class="sub">${esc(rangeText(s))}</span></div>` : '<div class="seasonhead"><b>Not in a season</b></div>';
 // Home and competition pages open on Current every time.
 export const SEASONVIEW = {};
@@ -224,45 +235,76 @@ async function migrateSeasons(c) {
 
 // ---- season standings ----
 const SEASON = {}, SEASONTAB = {}; let lastSeason = null;
+const clearSeasonCache = () => { Object.keys(SEASON).forEach(k => delete SEASON[k]); };
 // Is the title minimum measured against every event (the season is over or final), or the ones held so far?
 const minOf = (s, held, all) => titleMinimum(s.final || seasonStatus(s, today()) === 'past' ? all : held, s.minPct ?? 60);
-// Season champions (optional per season): each class winner who meets the title minimum, plus the All-around top 3.
-function seasonChamps(se, s) {
-  const nm = r => `${r.carNumber ? '#' + esc(r.carNumber) + ' ' : ''}${esc(r.name)}`, fin = !!se.final, staff = isOrgOf(se.compId) || !!G.user()?.admin;
-  const top = se.allAround ? s.overall.filter(r => r.eligible).slice(0, 3) : [];
-  return `<div class="card sschamps"><h3 style="margin-top:0">Season champions ${fin ? '<span class="pill">final</span>' : '<span class="pill w">so far</span>'}</h3>
-    ${s.byClass.length ? `<div>${s.byClass.map(k => { const w = k.rows.find(r => r.eligible); return w ? `<b>${esc(k.name)}:</b> ${nm(w)}` : ''; }).filter(Boolean).join(' \u00b7 ')}</div>` : ''}
+// Can this person settle a title tie in this competition? Organizers, admins, and moderators of every event with the
+// "Decide standings ties" job.
+const canTies = compId => isOrgOf(compId) || !!G.user()?.admin || MINE.some(m => m.compId === compId && m.role === 'moderator' && (m.perms || []).includes('ties') && !(m.events || []).length && (!m.until || Date.now() < m.until));
+// The standings being shown: the whole season, or one of its series. Settings come from the series when there is one.
+function scopeOf(se, sid) {
+  const x = seriesList(se).find(r => r.id === sid) || null;
+  return {se, x, id: x ? x.id : 'season', name: x ? x.name : se.name, word: x ? 'series' : 'season', points: x?.points?.length ? x.points : se.points?.length ? se.points : DEFAULT_POINTS,
+    bestN: Number(x ? x.bestN : se.bestN) || 0, final: !!(x ? x.final : se.final), awards: !!(x ? x.awards : se.awards), allAround: !x && !!se.allAround};
+}
+// Champions (optional per season or series): each class's title holder who meets the minimum, plus the All-around
+// top 3. A title still tied after every tie-break waits for the organizer: run-off winner or co-champions.
+function seasonChamps(sc, s) {
+  const {se} = sc, nm = r => `${r.carNumber ? '#' + esc(r.carNumber) + ' ' : ''}${esc(r.name)}`, fin = sc.final, staff = isOrgOf(se.compId) || !!G.user()?.admin, judge = canTies(se.compId);
+  const line = (label, rows) => {
+    const w = titleOf(rows); if (!w.length) return '';
+    if (w.length === 1) return `<div><b>${esc(label)}:</b> ${nm(w[0])}</div>`;
+    const key = tieKey(sc.id, label), ids = w.map(r => r.driver), dec = tieDecision(se.ties, key, ids), d = esc(ids.join('|'));
+    const change = judge ? ` <button class="btn sm" data-o="tieclear" data-se="${esc(se.id)}" data-k="${esc(key)}">Change</button>` : '';
+    if (dec?.how === 'co') return `<div><b>${esc(label)}:</b> ${w.map(nm).join(' and ')} <span class="pill">co-champions</span>${change}</div>`;
+    if (dec) return `<div><b>${esc(label)}:</b> ${nm(w.find(r => r.driver === dec.winner))} <span class="pill">won the run-off</span>${change}</div>`;
+    return `<div class="tiebox"><b>${esc(label)}:</b> ${w.map(nm).join(' and ')} are tied for the title <span class="pill w">organizer decides</span>
+      <div class="sub">Same points, wins and places, head-to-head and latest shared result. The organizer decides: a run-off, or co-champions.</div>
+      ${judge ? `<div class="row wrap" style="margin-top:6px">${w.map(r => `<button class="btn sm" data-o="tiedecide" data-se="${esc(se.id)}" data-k="${esc(key)}" data-d="${d}" data-how="runoff" data-w="${esc(r.driver)}">${esc(r.name)} won the run-off</button>`).join('')}<button class="btn sm" data-o="tiedecide" data-se="${esc(se.id)}" data-k="${esc(key)}" data-d="${d}" data-how="co">Co-champions</button></div>` : ''}</div>`;
+  };
+  const top = sc.allAround ? s.overall.filter(r => r.eligible).slice(0, 3) : [];
+  const fx = sc.x ? `data-o="seriesfinal" data-se="${esc(se.id)}" data-x="${esc(sc.x.id)}"` : `data-o="seasonfinal" data-id="${esc(se.id)}"`;
+  return `<div class="card sschamps"><h3 style="margin-top:0">${sc.x ? 'Series' : 'Season'} champions ${fin ? '<span class="pill">final</span>' : '<span class="pill w">so far</span>'}</h3>
+    ${s.byClass.map(k => line(k.name, k.rows)).join('')}
+    ${sc.allAround && titleOf(s.overall).length > 1 ? line('All-around', s.overall) : ''}
     ${top.length ? `<div class="row wrap" style="margin-top:8px">${top.map((r, i) => `<div class="sschamp r${i + 1}"><b>${['1st', '2nd', '3rd'][i]} All-around</b><div>${nm(r)}</div><div class="sub">${r.points} pts</div></div>`).join('')}</div>` : ''}
-    ${staff ? `<p><button class="btn sm" data-o="seasonfinal" data-id="${esc(se.id)}" data-v="${fin ? '' : '1'}">${fin ? 'Reopen the season' : 'Mark the season final'}</button></p>` : ''}</div>`;
+    ${staff ? `<p><button class="btn sm" ${fx} data-v="${fin ? '' : '1'}">${fin ? `Reopen the ${sc.word}` : `Mark the ${sc.word} final`}</button></p>` : ''}</div>`;
 }
 async function loadSeason(c, se, evs) {
   lastSeason = [c, se, evs];
   const box = document.getElementById('season'); if (!box) return;
   if (!se) { box.innerHTML = '<p class="muted">No season to show yet.</p>'; return; }
-  const counted = evs.filter(e => contestSeasonId(e) === se.id && e.countsSeason !== false);
-  const key = se.id + ':' + counted.map(e => e.id).join(','), hit = SEASON[key];
+  const staff = isOrgOf(c.id) || !!G.user()?.admin;
+  const series = seriesList(se).filter(x => staff || evs.some(e => e.published && contestSeriesId(e) === x.id));
+  const sc = scopeOf(se, series.some(x => x.id === SEASONTAB.scope) ? SEASONTAB.scope : '');
+  const counted = evs.filter(e => contestSeasonId(e) === se.id && (sc.x ? contestSeriesId(e) === sc.x.id : e.countsSeason !== false));
+  const key = se.id + ':' + sc.id + ':' + counted.map(e => e.id).join(','), hit = SEASON[key];
+  const chips = series.length ? `<div class="row wrap schedf scopes">${[['', 'Whole season'], ...series.map(x => [x.id, x.name])].map(([v, l]) => `<button class="chip ${(sc.x?.id || '') === v ? 'on' : ''}" data-o="seasonscope" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>` : '';
   if (!hit || Date.now() - hit.at > 60e3) {
-    if (!hit) box.innerHTML = '<p class="muted">Adding up the season\u2026</p>';
+    if (!hit) box.innerHTML = chips + `<p class="muted">Adding up the ${sc.word}\u2026</p>`;
     const events = [];
     for (const e of counted.filter(x => x.published)) {
       try { const [runs, scores] = await Promise.all([G.db().list(`contests/${e.id}/runs`), G.db().list(`contests/${e.id}/scores`)]); events.push({id: e.id, name: e.name, date: eventStart(e) || '', classes: e.classes || [], runs, scores}); } catch (x) {}
     }
     events.sort((a, b) => a.date.localeCompare(b.date));
     const held = events.filter(e => e.scores.some(s => s.status === 'final')).length, all = counted.filter(x => x.published).length;
-    const min = minOf(se, held, all);
-    SEASON[key] = {at: Date.now(), min, held, s: seasonStandings(events.filter(e => e.scores.some(s => s.status === 'final')), {points: se.points?.length ? se.points : DEFAULT_POINTS, bestN: Number(se.bestN) || 0, minEvents: min})};
+    const over = sc.final || seasonStatus(se, today()) === 'past';
+    const min = sc.x ? seriesMinimum(over ? all : held, sc.x.minRule) : minOf(se, held, all);
+    SEASON[key] = {at: Date.now(), min, held, s: seasonStandings(events.filter(e => e.scores.some(s => s.status === 'final')), {points: sc.points, bestN: sc.bestN, minEvents: min})};
   }
   const {s, min, held} = SEASON[key], el = document.getElementById('season'); if (!el) return;
-  if (!s.byClass.length) { el.innerHTML = '<p class="muted">No results yet this season.</p>'; return; }
-  const champs = se.awards ? seasonChamps(se, s) : '';
+  if (!s.byClass.length) { el.innerHTML = chips + `<p class="muted">No results yet ${sc.x ? 'in this series' : 'this season'}.</p>`; return; }
+  const champs = sc.awards ? seasonChamps(sc, s) : '';
   const evh = s.events.map(e => `<th title="${esc(e.name)}">${esc(e.date ? e.date.slice(5) : e.name.slice(0, 6))}</th>`).join('');
-  const table = rows => `<div class="card scroll"><table class="ntab season"><tr><th>#</th><th>Driver</th>${evh}<th>Ran</th><th>Points</th></tr>${rows.map(r => `<tr class="${r.rank <= 3 && r.eligible ? 'top' : ''} ${r.eligible ? '' : 'inelig'}"><td><b>${r.rank}</b></td><td>${r.carNumber ? '#' + esc(r.carNumber) + ' ' : ''}${esc(r.name)}${r.eligible ? '' : ' *'}</td>${s.events.map(e => { const x = r.perEvent[e.id]; return `<td>${x ? `${x.points}${x.place && x.place < 99 ? `<small> (${x.place})</small>` : ''}` : '\u2013'}</td>`; }).join('')}<td>${r.events}</td><td><b>${r.points}</b></td></tr>`).join('')}</table></div>`;
-  const tabs = [...s.byClass.map((k, i) => [String(i), k.name]), ...(se.allAround ? [['overall', 'All-around']] : [])];
+  const why = r => r.tie ? ' <span class="pill w">tied</span>' : r.tb ? `<small class="muted"> (${esc(r.tb)})</small>` : '';
+  const table = rows => `<div class="card scroll"><table class="ntab season"><tr><th>#</th><th>Driver</th>${evh}<th>Ran</th><th>Points</th></tr>${rows.map(r => `<tr class="${r.rank <= 3 && r.eligible ? 'sstop' : ''} ${r.eligible ? '' : 'inelig'}"><td><b>${r.rank}</b></td><td>${r.carNumber ? '#' + esc(r.carNumber) + ' ' : ''}${esc(r.name)}${r.eligible ? '' : ' *'}${why(r)}</td>${s.events.map(e => { const x = r.perEvent[e.id]; return `<td>${x ? `${x.points}${x.place && x.place < 99 ? `<small> (${x.place})</small>` : ''}` : '\u2013'}</td>`; }).join('')}<td>${r.events}</td><td><b>${r.points}</b></td></tr>`).join('')}</table></div>`;
+  const tabs = [...s.byClass.map((k, i) => [String(i), k.name]), ...(sc.allAround ? [['overall', 'All-around']] : [])];
   const tab = tabs.some(([v]) => v === SEASONTAB.v) ? SEASONTAB.v : '0';
   const rows = tab === 'overall' ? s.overall : s.byClass[Number(tab)]?.rows || [];
-  el.innerHTML = champs + `<div class="row wrap schedf">${tabs.map(([v, l]) => `<button class="chip ${tab === v ? 'on' : ''}" data-o="season" data-v="${v}">${esc(l)}</button>`).join('')}</div>
+  const minText = !min ? '' : sc.x ? ` * Ran fewer than ${min} round${min === 1 ? '' : 's'}${sc.x.minRule === 'allButOne' && min < held ? ' (all but one)' : ''}: not eligible for the series title.` : ` * Ran fewer than ${min} event${min === 1 ? '' : 's'} (${se.minPct ?? 60}%): not eligible for the season title.`;
+  el.innerHTML = chips + champs + `<div class="row wrap schedf">${tabs.map(([v, l]) => `<button class="chip ${tab === v ? 'on' : ''}" data-o="season" data-v="${v}">${esc(l)}</button>`).join('')}</div>
     ${table(rows)}
-    <p class="sub">${held} event${held === 1 ? '' : 's'} with results. Points by place in each class: ${(se.points?.length ? se.points : DEFAULT_POINTS).join(', ')}${Number(se.bestN) ? ` \u00b7 each driver\u2019s best ${Number(se.bestN)} event${Number(se.bestN) > 1 ? 's' : ''} count` : ' \u00b7 every event counts'}. Ties go to more wins, then more 2nds, and so on.${min ? ` * Ran fewer than ${min} event${min > 1 ? 's' : ''} (${se.minPct ?? 60}% of ${se.final || seasonStatus(se, today()) === 'past' ? 'the season' : 'those held so far'}): shown, but can\u2019t win the title.` : ''}${tab === 'overall' ? ' All-around adds up a driver\u2019s classes at each event.' : ''}</p>`;
+    <p class="sub">${held} ${sc.x ? 'round' : 'event'}${held === 1 ? '' : 's'} with results. Points by place in each class: ${sc.points.join(', ')}${sc.bestN ? ` \u00b7 each driver\u2019s best ${sc.bestN} event${sc.bestN > 1 ? 's' : ''} count` : ' \u00b7 every event counts'}. Equal points: more wins (then 2nds, and so on), then head-to-head, then the latest result they shared. Still tied: they share the place, and the organizer decides a title.${minText}</p>`;
 }
 
 // ---- Manage > Seasons (organizers) ----
@@ -270,8 +312,8 @@ let SEDIT = null;   // the season being edited: an id, 'new', or null
 function seasonsCard(c) {
   const list = seasonsOf(c.id).sort((a, b) => String(b.start).localeCompare(String(a.start))), t = today();
   const status = s => ({current: 'current', future: 'future', past: 'past'})[seasonStatus(s, t)];
-  return `<div class="card" id="seasonsadmin"><h3>Seasons</h3><p class="sub">A season is a date range. Each event goes in the season its date falls in, unless you pick another on its Setup. Season standings, points and champions belong to the season.</p>
-    ${list.map(s => `<div class="row seasonrow"><div class="grow"><b>${esc(s.name)}</b> <span class="pill ${status(s) === 'current' ? '' : 'w'}">${status(s)}</span>${s.published ? '' : ' <span class="pill w">draft</span>'}${s.final ? ' <span class="pill">final</span>' : ''}<div class="sub">${esc(rangeText(s))} \u00b7 ${(G.contests() || []).filter(e => e.compId === c.id && contestSeasonId(e) === s.id).length} events</div></div><button class="btn sm" data-o="seasonedit" data-id="${esc(s.id)}">Edit</button></div>${SEDIT === s.id ? seasonForm(c, s) : ''}`).join('') || '<p class="muted">No seasons yet.</p>'}
+  return `<div class="card" id="seasonsadmin"><h3>Seasons</h3><p class="sub">A season is a date range. Each event goes in the season its date falls in, unless you pick another on its Setup. Season standings, points and champions belong to the season. A series is a set of rounds inside one season with its own standings; events not in a series are one-off events and still count for the season.</p>
+    ${list.map(s => `<div class="row seasonrow"><div class="grow"><b>${esc(s.name)}</b> <span class="pill ${status(s) === 'current' ? '' : 'w'}">${status(s)}</span>${s.published ? '' : ' <span class="pill w">draft</span>'}${s.final ? ' <span class="pill">final</span>' : ''}<div class="sub">${esc(rangeText(s))} \u00b7 ${(G.contests() || []).filter(e => e.compId === c.id && contestSeasonId(e) === s.id).length} events</div></div><button class="btn sm" data-o="seasonedit" data-id="${esc(s.id)}">Edit</button></div>${SEDIT === s.id ? seasonForm(c, s) : ''}${seriesRows(c, s)}`).join('') || '<p class="muted">No seasons yet.</p>'}
     ${SEDIT === 'new' ? seasonForm(c, null) : `<p><button class="btn pri" data-o="seasonedit" data-id="new">+ New season</button></p>`}</div>`;
 }
 function seasonForm(c, s) {
@@ -289,6 +331,50 @@ function seasonForm(c, s) {
     <div class="row"><button class="btn pri" data-o="seasonsave" data-id="${esc(s?.id || '')}" data-c="${esc(c.id)}">Save</button><button class="btn" data-o="seasonedit" data-id="">Cancel</button>
     ${s ? `<button class="btn warn sm" data-o="seasondel" data-id="${esc(s.id)}">Delete\u2026</button>` : ''}</div></div>`;
 }
+// The series of one season, under it in Manage > Seasons.
+let XEDIT = null;   // 'seasonId:new' or 'seasonId:seriesId' while a series form is open
+function seriesRows(c, se) {
+  const evs = (G.contests() || []).filter(e => e.compId === c.id), rounds = x => evs.filter(e => contestSeriesId(e) === x.id).length;
+  return `<div class="seriesrows">${seriesList(se).map(x => `<div class="row seasonrow sub2"><div class="grow">\u21b3 <b>${esc(x.name)}</b>${x.final ? ' <span class="pill">final</span>' : ''}<div class="sub">${rounds(x)} round${rounds(x) === 1 ? '' : 's'} \u00b7 title: ${esc((SERIES_RULES.find(r => r[0] === x.minRule) || SERIES_RULES[0])[1].toLowerCase())}</div></div><button class="btn sm" data-o="seriesedit" data-id="${esc(se.id + ':' + x.id)}">Edit</button></div>${XEDIT === se.id + ':' + x.id ? seriesForm(c, se, x) : ''}`).join('')}
+    ${XEDIT === se.id + ':new' ? seriesForm(c, se, null) : `<p style="margin:4px 0 10px"><button class="btn sm" data-o="seriesedit" data-id="${esc(se.id)}:new">+ Series in ${esc(se.name)}</button></p>`}</div>`;
+}
+function seriesForm(c, se, x) {
+  const d = x || {name: '', points: [], bestN: 0, minRule: 'all', awards: !!se.awards};
+  const evs = (G.contests() || []).filter(e => e.compId === c.id && contestSeasonId(e) === se.id).sort((a, b) => (eventStart(a) || '').localeCompare(eventStart(b) || ''));
+  return `<div class="card seasonform seriesform">
+    <label class="f">Series name</label><input type="text" id="sx-name" maxlength="60" value="${esc(d.name)}" placeholder="Crawler Cup">
+    <label class="f">Rounds <span class="muted">(events of ${esc(se.name)})</span></label>
+    ${evs.map(e => { const other = contestSeriesId(e) && contestSeriesId(e) !== x?.id ? seriesById(contestSeriesId(e))?.series : null;
+      return `<label class="f" style="font-weight:400;margin:4px 0"><input type="checkbox" class="sx-ev" value="${esc(e.id)}" ${x && contestSeriesId(e) === x.id ? 'checked' : ''}> ${esc(e.name)} <span class="sub">${esc(G.dateStr(e) || 'no date')}${other ? ` \u00b7 now in ${esc(other.name)}` : ''}</span></label>`; }).join('') || '<p class="muted">No events in this season yet. Add events, then tick them here or pick the series on each event\u2019s Setup.</p>'}
+    <p class="sub">A series stays inside its season. To add a later date, extend the season first.</p>
+    <label class="f">Points by place <span class="muted">(blank = the season\u2019s)</span></label><input type="text" id="sx-points" value="${esc((d.points || []).join(', '))}" placeholder="${esc((se.points?.length ? se.points : DEFAULT_POINTS).join(', '))}">
+    <div class="row"><label class="f2 grow">Rounds that count<select id="sx-best"><option value="0" ${!Number(d.bestN) ? 'selected' : ''}>Every round</option>${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<option value="${n}" ${Number(d.bestN) === n ? 'selected' : ''}>Each driver\u2019s best ${n}</option>`).join('')}</select></label>
+      <label class="f2 grow">Title minimum<select id="sx-min">${SERIES_RULES.map(([v, l]) => `<option value="${v}" ${d.minRule === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+    <p class="sub">\u201cAll but one\u201d only applies once the series has 5 or more rounds; with fewer, every round is needed.</p>
+    <label class="f" style="font-weight:400"><input type="checkbox" id="sx-awards" ${d.awards ? 'checked' : ''}> Show the series champions</label>
+    <div class="row"><button class="btn pri" data-o="seriessave" data-se="${esc(se.id)}" data-x="${esc(x?.id || '')}">Save</button><button class="btn" data-o="seriesedit" data-id="">Cancel</button>
+    ${x ? `<button class="btn warn sm" data-o="seriesdel" data-se="${esc(se.id)}" data-x="${esc(x.id)}">Delete\u2026</button>` : ''}</div></div>`;
+}
+async function saveSeries(sid, xid) {
+  const se = seasonById(sid); if (!se) return;
+  const v = q => ($(q)?.value || '').trim(), id = xid || slug(v('#sx-name')) + '-' + rand();
+  const rec = seriesRecord({name: v('#sx-name'), points: v('#sx-points'), bestN: v('#sx-best'), minRule: v('#sx-min'), awards: $('#sx-awards')?.checked, final: !!seriesList(se).find(x => x.id === xid)?.final}, id);
+  if (typeof rec === 'string') return G.toast(rec);
+  const list = seriesList(se).filter(x => x.id !== id); const at = seriesList(se).findIndex(x => x.id === id);
+  list.splice(at < 0 ? list.length : at, 0, rec);
+  if (list.length > 20) return G.toast('A season can have up to 20 series.');
+  const db = G.db(); await db.set('seasons/' + sid, {series: list});
+  const picked = new Set([...document.querySelectorAll('.sx-ev:checked')].map(i => i.value));
+  for (const e of (G.contests() || []).filter(e => e.compId === se.compId)) {
+    if (picked.has(e.id) && (e.seriesId !== id || e.seasonId !== sid)) await db.set('contests/' + e.id, {seriesId: id, seasonId: sid});
+    else if (!picked.has(e.id) && e.seriesId === id) await db.set('contests/' + e.id, {seriesId: ''});
+  }
+  XEDIT = null; G.toast('Series saved.'); compRedraw?.();
+}
+async function seriesPatch(sid, xid, patch) {
+  const se = seasonById(sid); if (!se) return;
+  await G.db().set('seasons/' + sid, {series: seriesList(se).map(x => x.id === xid ? {...x, ...patch} : x)});
+}
 const nextDay = d => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
 async function saveSeason(id, compId) {
   const v = s => ($(s)?.value || '').trim();
@@ -305,6 +391,7 @@ export function compPage(app, unsubs, compId) {
   let scrolled = false;
   const draw = () => {
     const want = location.hash.split('/')[3] === 's' ? location.hash.split('/')[4] || '' : '';
+    if (want && !scrolled) SEASONTAB.scope = location.hash.split('/')[5] || '';
     const c = compById(compId), u = G.user(), staff = isOrgOf(compId);
     if (staff && !TEAMSUB[compId]) { TEAMSUB[compId] = G.db().watchWhere('members', 'compId', compId, l => { TEAM[compId] = l || []; drawTeam(compId); });
       PLANSUB[compId] = G.db().watch('plans/' + compId, p => { PLAN[compId] = p; drawTeam(compId); });
@@ -315,14 +402,14 @@ export function compPage(app, unsubs, compId) {
     const vis = e => {const s = seasonById(contestSeasonId(e)); return staff || (e.published && (!s || s.published)); };
     const evs = (G.contests() || []).filter(e => e.compId === compId && vis(e)).sort((a, b) => (eventStart(a) || '').localeCompare(eventStart(b) || ''));
     const when = SEASONVIEW['k:' + compId] || 'current', groups = seasonGroups(compId, evs, when, staff);
-    const card = e => `<a class="card ev" href="#/c/${e.id}/info"><div class="band"></div><div class="in"><h3>${esc(e.name)} ${e.published ? '' : '<span class="pill w">draft</span>'}${regState(e).open ? '<span class="pill">registration open</span>' : ''}</h3><div class="sub">${esc(G.dateStr(e) || 'Dates coming soon')}${e.countsSeason === false ? ' \u00b7 doesn\u2019t count toward the season' : ''}</div></div></a>`;
+    const card = e => `<a class="card ev" href="#/c/${e.id}/info"><div class="band"></div><div class="in"><h3>${esc(e.name)} ${e.published ? '' : '<span class="pill w">draft</span>'}${regState(e).open ? '<span class="pill">registration open</span>' : ''}</h3><div class="sub">${esc(G.dateStr(e) || 'Dates coming soon')}${e.countsSeason === false ? ' \u00b7 doesn\u2019t count toward the season' : ''}${staff && !e.seasonId && !contestSeriesId(e) && seasonsOnDate(seasonsOf(compId), eventStart(e)).length > 1 ? ' <span class="pill w">pick its season in Setup</span>' : ''}</div></div></a>`;
     const pickable = bucketSeasons(seasonsOf(compId), today(), {staff}), standList = [...pickable.current, ...pickable.past, ...pickable.future];
     const se = seasonById(want) && standList.some(x => x.id === want) ? seasonById(want) : seasonById(SEASONTAB.sid) && standList.some(x => x.id === SEASONTAB.sid) ? seasonById(SEASONTAB.sid) : standList[0] || null;
     app.innerHTML = `<div class="hero"><button class="btn sm sharebtn" data-a="share" data-k="k" data-id="${esc(c.id)}"><i aria-hidden="true">\u21AA</i> Share</button><div class="kicker">Competition</div><h1>${G.titleHtml({name: c.name, theme: c.theme})}</h1><div class="where">${esc(c.where || '')}</div></div>
     ${c.about ? `<p>${esc(c.about)}</p>` : ''}${c.website ? `<p><a href="${esc(/^https?:/.test(c.website) ? c.website : 'https://' + c.website)}" target="_blank" rel="noopener">${esc(c.website)}</a></p>` : ''}
     <h2>Events</h2>${staff ? '<button class="btn pri" data-o="newevent">+ New event</button>' : ''}
     ${seasonPicker('k:' + compId, when)}
-    ${groups.map(g => seasonHead(g.season) + (g.events.map(card).join('') || '<p class="muted">No events in this season yet.</p>')).join('') || `<div class="empty">No ${when} events.</div>`}
+    ${groups.map(g => seasonHead(g.season) + (seasonBody('k:' + compId, g, card) || '<p class="muted">No events in this season yet.</p>')).join('') || `<div class="empty">No ${when} events.</div>`}
     ${sponsorStrip(compId)}${staff ? `<p><a class="btn" href="#/k/${esc(compId)}/sponsors">Sponsors and Sponsor access</a></p>` : ''}
     <h2 id="standings">Season standings</h2>${standList.length > 1 ? `<label class="f2"><select data-ochg="seasonsel" aria-label="Season for standings">${standList.map(x => `<option value="${esc(x.id)}" ${se?.id === x.id ? 'selected' : ''}>${esc(x.name)} (${seasonStatus(x, today())})</option>`).join('')}</select></label>` : se ? `<p class="sub">${esc(se.name)} \u00b7 ${esc(rangeText(se))}</p>` : ''}<div id="season"></div>
     ${staff ? seasonsCard(c) + `<h2>Team</h2><div id="team">${teamHTML(c)}</div>` + compSettings(c) : ''}`;
@@ -411,8 +498,9 @@ document.addEventListener('input', e => { const f = e.target.dataset?.tm; if (ED
 // The Season dropdowns (Home, competition page) and the standings season picker.
 document.addEventListener('change', e => {
   const t = e.target.closest?.('[data-ochg]'); if (!t) return;
+  if (t.dataset.ochg === 'seasonsort') { SEASONVIEW['sort:' + t.dataset.id] = t.value; listeners.forEach(f => { try { f(COMPS); } catch (x) {} }); }
   if (t.dataset.ochg === 'seasonwhen') { SEASONVIEW[t.dataset.id] = t.value; listeners.forEach(f => { try { f(COMPS); } catch (x) {} }); }
-  if (t.dataset.ochg === 'seasonsel') { SEASONTAB.sid = t.value; SEASONTAB.v = '0'; if (location.hash.includes('/s/')) history.replaceState(null, '', location.hash.replace(/\/s\/[^/]*/, '')); compRedraw?.(); }
+  if (t.dataset.ochg === 'seasonsel') { SEASONTAB.sid = t.value; SEASONTAB.v = '0'; SEASONTAB.scope = ''; if (location.hash.includes('/s/')) history.replaceState(null, '', location.hash.replace(/\/s\/[^/]*/, '')); compRedraw?.(); }
 });
 document.addEventListener('change', e => { const f = e.target.dataset?.tm; if (EDIT && (f === 'end' || f === 'date')) { EDIT[f] = e.target.value; drawTeam(EDIT.compId); } });
 async function teamClick(t, a) {
@@ -522,6 +610,21 @@ export async function orgClick(e) {
   if (t.dataset.o === 'seasonfinal') { await G.db().set('seasons/' + t.dataset.id, {final: !!t.dataset.v, finalAt: t.dataset.v ? Date.now() : 0}); return; }
   if (t.dataset.o === 'season') { SEASONTAB.v = t.dataset.v; if (lastSeason) loadSeason(...lastSeason); return; }
   if (t.dataset.o === 'seasonedit') { SEDIT = t.dataset.id || null; compRedraw?.(); if (SEDIT) setTimeout(() => document.querySelector('.seasonform')?.scrollIntoView({block: 'nearest'}), 30); return; }
+  if (t.dataset.o === 'seasonscope') { SEASONTAB.scope = t.dataset.v; SEASONTAB.v = '0'; if (lastSeason) loadSeason(...lastSeason); return; }
+  if (t.dataset.o === 'seriesfinal') { await seriesPatch(t.dataset.se, t.dataset.x, {final: !!t.dataset.v}); return; }
+  if (t.dataset.o === 'seriesedit') { XEDIT = t.dataset.id || null; compRedraw?.(); if (XEDIT) setTimeout(() => document.querySelector('.seriesform')?.scrollIntoView({block: 'nearest'}), 30); return; }
+  if (t.dataset.o === 'seriessave') { await saveSeries(t.dataset.se, t.dataset.x); return; }
+  if (t.dataset.o === 'seriesdel') { const se = seasonById(t.dataset.se), x = seriesList(se).find(r => r.id === t.dataset.x); if (!x) return;
+    const evs = (G.contests() || []).filter(e => e.seriesId === x.id);
+    if (!confirm(`Delete the series "${x.name}"?${evs.length ? ` Its ${evs.length} round${evs.length > 1 ? 's' : ''} become one-off events in ${se.name}.` : ''} Results aren\u2019t deleted.`)) return;
+    for (const e of evs) await G.db().set('contests/' + e.id, {seriesId: ''});
+    await G.db().set('seasons/' + se.id, {series: seriesList(se).filter(r => r.id !== x.id)}); XEDIT = null; G.toast('Series deleted.'); compRedraw?.(); return; }
+  if (t.dataset.o === 'tiedecide') { const ids = t.dataset.d.split('|'), how = t.dataset.how, w = t.dataset.w || '';
+    const names = ids.length; if (!confirm(how === 'co' ? `Make all ${names} tied drivers co-champions?` : 'Record this driver as the run-off winner and champion?')) return;
+    try { await G.db().set('seasons/' + t.dataset.se, {ties: {[t.dataset.k]: {how, winner: how === 'runoff' ? w : '', drivers: ids, by: G.user()?.email || '', at: Date.now()}}}); G.toast('Tie decided.'); clearSeasonCache(); }
+    catch (x) { G.toast('Could not save: ' + (x.message || x)); } return; }
+  if (t.dataset.o === 'tieclear') { if (!confirm('Undo this tie decision? The title shows as tied again until you decide.')) return;
+    await G.db().set('seasons/' + t.dataset.se, {ties: {[t.dataset.k]: {how: '', winner: '', drivers: [], by: G.user()?.email || '', at: Date.now()}}}); clearSeasonCache(); return; }
   if (t.dataset.o === 'seasonsave') { await saveSeason(t.dataset.id, t.dataset.c); return; }
   if (t.dataset.o === 'seasondel') { const s = seasonById(t.dataset.id), n = (G.contests() || []).filter(e => e.seasonId === t.dataset.id).length;
     if (!s || !confirm(`Delete the season "${s.name}"?${n ? ` Its ${n} event${n > 1 ? 's' : ''} will go in whichever season ${n > 1 ? 'their dates fall' : 'its date falls'} in, or none.` : ''} Results aren’t deleted.`)) return;

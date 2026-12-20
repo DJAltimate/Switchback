@@ -28,6 +28,12 @@ service cloud.firestore {
     function modCanIn(cid, compId, p) { return onRecord(compId) && modLive(cid, get(myMember(compId)).data) && has(get(myMember(compId)).data, p); }
     function modCan(cid, p) { return modCanIn(cid, compOf(cid), p); }
     function can(cid, p) { return isStaff(cid) || modCan(cid, p); }
+    // A moderator of the whole competition (no event limit, not expired) with one job: for competition-wide records
+    // such as season standings ties.
+    function modCompCan(compId, p) {
+      return onRecord(compId) && get(myMember(compId)).data.role == 'moderator' && get(myMember(compId)).data.get('events', []).size() == 0
+        && (get(myMember(compId)).data.get('until', 0) == 0 || request.time.toMillis() < get(myMember(compId)).data.get('until', 0)) && has(get(myMember(compId)).data, p);
+    }
     // Competition hours (contest liveWins = [from0, until0, from1, until1, ...] in ms, at most 4 windows): moderators
     // can only reach drivers' phone alerts then. No list (older event, or no dates): no limit.
     function liveOk(w, i) { return w.size() > i + 1 && request.time.toMillis() >= w[i] && request.time.toMillis() < w[i + 1]; }
@@ -126,12 +132,15 @@ service cloud.firestore {
     function validSeason(d) {
       return d.compId is string && d.name is string && d.name.size() > 0 && d.name.size() <= 60
         && d.start is string && d.end is string && d.start.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && d.end.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && d.start <= d.end
-        && d.get('points', []) is list && d.get('points', []).size() <= 50;
+        && d.get('points', []) is list && d.get('points', []).size() <= 50
+        && d.get('series', []) is list && d.get('series', []).size() <= 20 && d.get('ties', {}) is map;
     }
     match /seasons/{sid} {
       allow read: if true;
       allow create: if validSeason(request.resource.data) && (isAdmin() || isOrg(request.resource.data.compId));
-      allow update: if validSeason(request.resource.data) && request.resource.data.compId == resource.data.compId && (isAdmin() || isOrg(resource.data.compId));
+      allow update: if validSeason(request.resource.data) && request.resource.data.compId == resource.data.compId && (isAdmin() || isOrg(resource.data.compId)
+        // Moderators with "Decide standings ties" settle a title tie and nothing else.
+        || (modCompCan(resource.data.compId, 'ties') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ties'])));
       allow delete: if isAdmin() || isOrg(resource.data.compId);
     }
     match /plans/{compId} {
@@ -261,7 +270,9 @@ service cloud.firestore {
       allow update: if isAdmin() || (isOrg(resource.data.get('compId', '')) && request.resource.data.get('compId', '') == resource.data.get('compId', ''))
         || (modCan(cid, 'vote') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['vote']))
         // Moderators with the prizes job mark a class's results final (or reopen it) and move a prize down a place.
-        || (modCan(cid, 'prizes') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['prizeFinal', 'prizeSkip']));
+        || (modCan(cid, 'prizes') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['prizeFinal', 'prizeSkip']))
+        // Moderators with "Event setup" pick the event's season and series and whether it counts.
+        || (modCan(cid, 'setup') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seasonId', 'seriesId', 'countsSeason']));
       allow delete: if isAdmin() || isOrg(resource.data.get('compId', ''));
 
       match /entries/{uid} {

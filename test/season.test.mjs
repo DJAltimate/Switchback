@@ -1,4 +1,4 @@
-import {seasonStandings, driverOf} from '../public/lib/season.js';
+import {seasonStandings, driverOf, titleOf} from '../public/lib/season.js';
 import assert from 'node:assert/strict';
 const ev = (id, cls, results) => ({id, name: id, classes: cls, runs: results.map(([uid, k, cid], i) => ({id: id + i, uid, k, classId: cid, display: uid})),
   scores: results.map(([uid, k, cid, total, t], i) => ({id: id + i, runId: id + i, classId: cid, status: 'final', total, timeMs: t, display: uid + (k ? ' (driver 2)' : '')}))});
@@ -14,9 +14,23 @@ assert.deepEqual(s.overall.map(r => [r.driver, r.points]), [['amy#self', 65], ['
 // best 2 events: amy 25+20, bo 25+20, tie broken by wins (each 1 win)... then 2nds: amy has 2, bo has 1 -> amy first
 s = seasonStandings([e1, e2, e3], {bestN: 2});
 assert.deepEqual(s.byClass.find(c => c.name === 'SCX24 Stock').rows.map(r => [r.driver, r.points]), [['amy#self', 45], ['bo#self', 45], ['cy#self', 41]]);
-// custom points; equal records share a place
+// custom points; same points and wins, 1-1 head-to-head: the latest shared result (e8, q won) decides
 s = seasonStandings([ev('e9', [{id: 'a', name: 'A'}], [['p', 0, 'a', 1, 10], ['q', 0, 'a', 2, 10]]), ev('e8', [{id: 'a', name: 'A'}], [['q', 0, 'a', 1, 10], ['p', 0, 'a', 2, 10]])], {points: [3, 1]});
-assert.deepEqual(s.byClass[0].rows.map(r => [r.driver, r.points, r.rank]), [['p#self', 4, 1], ['q#self', 4, 1]]);
+assert.deepEqual(s.byClass[0].rows.map(r => [r.driver, r.points, r.rank, r.tb || '', r.tie]), [['q#self', 4, 1, 'latest shared result', false], ['p#self', 4, 2, '', false]]);
+// head-to-head: same points and same places, but p beat q at both events they shared
+const A = [{id: 'a', name: 'A'}];
+s = seasonStandings([ev('h1', A, [['p', 0, 'a', 1, 10], ['q', 0, 'a', 2, 10], ['r', 0, 'a', 3, 10]]), ev('h2', A, [['r', 0, 'a', 1, 10], ['p', 0, 'a', 2, 10], ['q', 0, 'a', 3, 10]]),
+  ev('h3', A, [['q', 0, 'a', 1, 10], ['r', 0, 'a', 2, 10]])], {points: [5, 3, 1]});
+// p 5+3 = 8 (1st, 2nd); q 3+1+5 = 9; r 1+5+3 = 9: q and r tie on points and countback (1 win, 1 2nd, 1 3rd); head-to-head q beat r at h1 and h3, r beat q at h2: q ahead
+assert.deepEqual(s.byClass[0].rows.map(r => [r.driver, r.points, r.rank, r.tb || '']), [['q#self', 9, 1, 'head-to-head'], ['r#self', 9, 2, ''], ['p#self', 8, 3, '']]);
+// still tied (never met, same record): shared place, flagged, and both hold the title
+s = seasonStandings([ev('t1', A, [['p', 0, 'a', 1, 10]]), ev('t2', A, [['q', 0, 'a', 1, 10]])]);
+assert.deepEqual(s.byClass[0].rows.map(r => [r.driver, r.rank, r.tie]), [['p#self', 1, true], ['q#self', 1, true]]);
+assert.deepEqual(titleOf(s.byClass[0].rows).map(r => r.driver), ['p#self', 'q#self']);
+// the title skips drivers below the minimum
+s = seasonStandings([e1, e2, e3], {minEvents: 3});
+assert.deepEqual(titleOf(s.byClass.find(c => c.name === 'SCX24 Stock').rows).map(r => r.driver), ['amy#self']);
+assert.deepEqual(titleOf(s.byClass.find(c => c.name === 'Kids').rows), [], 'nobody ran enough Kids events');
 // Who drove: the account holder, a youth driver by permanent id, by nickname, or by place in the parent's list.
 assert.equal(driverOf({uid: 'p', k: 1, kid: null}), 'p#self', 'a parent\'s 2nd truck is still the parent');
 assert.equal(driverOf({uid: 'p', k: 0, kid: 0, kidId: 'abc'}), 'p#kid:abc');
