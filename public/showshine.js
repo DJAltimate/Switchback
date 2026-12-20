@@ -29,8 +29,8 @@ const label = e => (e.carNumber ? '#' + e.carNumber + ' ' : '') + (e.display || 
 // Older events didn't save their winning trucks on the event, so their entries are read once.
 const PASTENTS = {}, PASTLOAD = new Set();
 export function pastList() {
-  const c = C(), cid = ST().cid; if (!c?.compId) return [];
-  const contests = G.contests?.() || [];
+  const k = x => x && ({...x, seasonKey: G.seasonKey?.(x) || ''}), c = k(C()), cid = ST().cid; if (!c?.compId) return [];
+  const contests = (G.contests?.() || []).map(k);
   needEntries(contests, c, cid).filter(id => !PASTENTS[id] && !PASTLOAD.has(id)).forEach(id => {
     PASTLOAD.add(id);
     G.db().list(`contests/${id}/ssEntries`).then(x => { PASTENTS[id] = x || []; G.refresh?.(); }).catch(() => { PASTENTS[id] = []; });
@@ -122,7 +122,7 @@ let SK = null;
 export function shineTab() { paint(G.$tb(), ssSetupCard()); }
 export function ssSetupCard() {
   const c = C(), on = !!c.showShine?.on, v = c.vote || {}, ents = entriesSS(), full = G.full ? G.full() : true;
-  const state = v.state || 'closed', season = seasonOf(c), past = on ? pastList() : [], out = outIds();
+  const state = v.state || 'closed', season = G.seasonName?.(c) || seasonOf(c), past = on ? pastList() : [], out = outIds();
   return `<div id="sscard"><div class="card"><h3>Show and Shine</h3>
     ${full ? `<label class="f" style="font-weight:400"><input type="checkbox" data-ss="toggle" ${on ? 'checked' : ''}> Hold a Show and Shine (Best in Show by scale, voted by everyone)</label>` : on ? '' : '<p class="muted">The organizer hasn\u2019t turned on a Show and Shine for this event.</p>'}
     ${on ? `<p class="sub">${ents.length} truck${ents.length === 1 ? '' : 's'} entered: ${scalesOf(c).map(s => `${esc(s)}: ${ents.filter(e => e.scale === s).length}`).join(' · ')}${out.size ? ` (${out.size} past winner${out.size === 1 ? '' : 's'}, not eligible)` : ''}. Contestants enter when registering, or at check-in.</p>

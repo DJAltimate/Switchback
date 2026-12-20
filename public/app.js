@@ -1,6 +1,7 @@
 import {init, DEMO} from './lib/store.js';
 import {initBugs, bugsPage, watchBugCount, blog, feedSeen} from './bugs.js';
-import {initOrgs, watchComps, watchTeam, onComps, compById, myComps, myModComps, isStaffOf, onTeamOf, canDo, roleOf, isOrgOf, applyPage, adminPage, compPage, orgClick, comps} from './orgs.js';
+import {initOrgs, watchComps, watchTeam, onComps, compById, myComps, myModComps, isStaffOf, onTeamOf, canDo, roleOf, isOrgOf, applyPage, adminPage, compPage, orgClick, comps, contestSeasonId, seasonById, seasonsOf, seasonGroups, seasonPicker, seasonHead, SEASONVIEW} from './orgs.js';
+import {seasonsOn as seasonsOnDate, rangeText} from './lib/seasons.js';
 import {usageLevel, eventUsage, limitsOf} from './lib/plans.js';
 import {deriveQueue, applyFree} from './lib/queue.js';
 import {calcTotal, rankClass, fmtTime, tvClock, runElapsed, endPause} from './lib/scoring.js';
@@ -51,6 +52,7 @@ async function main() {
     isMod: id => isOrgOf(id), isStaffOf: c => isStaffOf(c), compName: id => compById(id)?.name || '', contests: () => CONTESTS || []});
   initPrizes({db: () => db, full: () => STAFF(), can: p => CAN(p), esc, toast, ST: () => ST, dn, user: () => user, $tb: () => $('#tabbody'), audit: (...x) => audit(...x), redraw: () => draw(ST.tab), addUnsub: f => unsubs.push(f), demo: () => DEMO, idToken: () => db.idToken(), comp: id => compById(id), contests: () => CONTESTS || []});
   initSS({db: () => db, esc, toast, ST: () => ST, $tb: () => $('#tabbody'), user: () => user, full: () => STAFF(), contests: () => CONTESTS || [], refresh: () => ssRefresh(), qrSVG, shrink: f => shrinkPhoto(f), setBisWinners,
+    seasonKey: x => contestSeasonId(x), seasonName: x => seasonById(contestSeasonId(x))?.name || '',
     onVoteOpen: () => sendPush([...new Set((ST.entries || []).filter(e => !e.withdrawn).map(e => e.id))].map(uid => ({uid, title: 'Best in Show voting is open', body: `Vote for your favorite truck in each scale at ${ST.c?.name || 'the event'}.`, tag: 'vote-' + ST.cid, tab: 'vote'})))});
   initPay({db: () => db, log: (a, w) => logAct(a, w), esc, toast, ST: () => ST, user: () => user, slotsFor: e => slotsFor(e), patchRun: (e, s, p) => patchRun(e, s, p), shrink: (f, m, t) => shrinkPhoto(f, m, t),
     setPayTo: () => { if (!D) return; D.payTo = {uid: user.uid, name: user.name || user.email}; ST.drawn = null; setup(); }});
@@ -136,8 +138,13 @@ function listPage() {
     const card = c => `<a class="card ev" href="#/c/${c.id}/info"><div class="band"></div><div class="in"><h3>${esc(c.name)} ${c.published ? '' : '<span class="pill w">draft</span>'}${regPill(c)}</h3><div class="sub">${dateStr(c) || 'Dates coming soon'}${c.location ? ' \u00b7 ' + esc(c.location) : ''}</div></div></a>`;
     const groups = comps().map(k => ({k, evs: vis.filter(c => c.compId === k.id)})).filter(g => g.evs.length || mine.includes(g.k));
     const loose = vis.filter(c => !c.compId || !compById(c.compId));
+    // Each competition: its Season dropdown (Current, Future, Past; opens on Current), then that season's events.
+    const compHTML = g => { const staff = !!user?.admin || isOrgOf(g.k.id), when = SEASONVIEW['h:' + g.k.id] || 'current';
+      const evs = g.evs.filter(c => { const se = seasonById(contestSeasonId(c)); return staff || onTeamOf(c) || !se || se.published; });
+      const sg = seasonGroups(g.k.id, evs, when, staff), several = sg.length > 1 || sg.some(x => x.season);
+      return `${seasonsOf(g.k.id).length ? seasonPicker('h:' + g.k.id, when) : ''}${sg.map(x => (several ? seasonHead(x.season) : '') + x.events.map(card).join('')).join('') || `<p class="muted">${seasonsOf(g.k.id).length ? `No ${when} events.` : 'No events yet.'}</p>`}`; };
     app.innerHTML = `<h1>Events</h1>${mine.length && !user?.admin ? `<p class="sub">You organize ${mine.map(k => `<a href="#/k/${k.id}">${esc(k.name)}</a>`).join(', ')}.</p>` : ''}${helps.length && !user?.admin ? `<p class="sub">You help run ${helps.map(k => esc(k.name)).join(', ')} as a moderator. Open an event and use its Manage tab.</p>` : ''}
-      ${groups.map(g => `<div class="compgrp"><div class="row" style="justify-content:space-between;align-items:baseline"><h2><a href="#/k/${g.k.id}">${esc(g.k.name)}</a></h2>${mine.includes(g.k) ? `<a class="btn sm" href="#/k/${g.k.id}">Manage</a>` : ''}</div>${g.evs.map(card).join('') || '<p class="muted">No events yet.</p>'}</div>`).join('')}
+      ${groups.map(g => `<div class="compgrp"><div class="row" style="justify-content:space-between;align-items:baseline"><h2><a href="#/k/${g.k.id}">${esc(g.k.name)}</a></h2>${mine.includes(g.k) ? `<a class="btn sm" href="#/k/${g.k.id}">Manage</a>` : ''}</div>${compHTML(g)}</div>`).join('')}
       ${loose.length ? `${groups.length ? '<h2>Other events</h2>' : ''}${loose.map(card).join('')}` : ''}
       ${!vis.length && !groups.length ? '<div class="empty">No events yet.</div>' : ''}
       ${user?.admin ? '<button class="btn pri" data-a="newc">+ New contest</button> ' : ''}
@@ -500,6 +507,9 @@ async function submitReg(form) {
   const counts = totals(self, kidCounts, nk), total = Object.values(counts).reduce((a, n) => a + n, 0);
   if (!total) return bad('Choose at least one class.');
   const kidNames = r.kidConsent ? Array.from({length: nk}, (_, j) => nick(r.kidNames?.[j])) : [];
+  // Each named youth driver keeps one id across events (saved with the parent's profile, matched by nickname), so
+  // season standings follow the same kid every time. Unnamed youth drivers go by their place in the list.
+  const kidIds = youthIds(nk, kidNames);
   // The truck for each entry, with its name and number as they are now (results keep them even if the garage changes).
   const carsFor = {}, carOf = id => { const x = (ST.cars || []).find(c => c.id === id); return x ? {id: x.id, name: x.name, number: carNum(x, ST.profile?.carNumber)} : null; };
   Object.keys(counts).forEach(k => { const keys = [...Array.from({length: Number(self[k]) || 0}, (_, t) => `s${t}`), ...(kidCounts[k] || []).flatMap((n, j) => Array.from({length: Number(n) || 0}, (_, t) => `k${j}_${t}`))];
@@ -512,7 +522,7 @@ async function submitReg(form) {
   const locked = !regState(c, now()).open && ST.mine && !ST.mine.withdrawn;
   const split = locked ? {fit: ST.mine.counts || {}, wait: ST.mine.wait} : splitRequest(counts, c.classes || [], othersUsage(), ST.mine?.withdrawn ? {} : ST.mine?.wait || {}, Date.now(), ST.mine?.withdrawn ? {} : ST.mine?.counts || {});
   const entry = {uid: user.uid, name: `${r.first.trim()} ${r.last.trim()}`, email: user.email, heard: String(answers.heard || ''), prev: answers.prev === 'Yes',
-    setup: F.setup ? String(r.setup).startsWith('Yes') : false, judge: F.judge ? r.judge : 'no', adult: locked ? !!ST.mine.adult : r.adult.startsWith('Yes'), young: locked ? Number(ST.mine.young || 0) : nk, self: locked ? (ST.mine.self || self) : self, kidCounts: locked ? (ST.mine.kidCounts || kidCounts) : kidCounts, kidConsent: !!(nk && r.kidConsent), kidNames, carsFor, counts: split.fit, wait: split.wait, ack: true,
+    setup: F.setup ? String(r.setup).startsWith('Yes') : false, judge: F.judge ? r.judge : 'no', adult: locked ? !!ST.mine.adult : r.adult.startsWith('Yes'), young: locked ? Number(ST.mine.young || 0) : nk, self: locked ? (ST.mine.self || self) : self, kidCounts: locked ? (ST.mine.kidCounts || kidCounts) : kidCounts, kidConsent: !!(nk && r.kidConsent), kidNames, kidIds, carsFor, counts: split.fit, wait: split.wait, ack: true,
     freeAsk: !!(F.freeAsk && r.freeAsk), answers,
     carNumber: String(ST.profile?.carNumber || ''), cars: Object.fromEntries(Object.keys(carsFor).filter(k => carsFor[k].s0).map(k => [k, carsFor[k].s0])),
     ts: Date.now(), present: ST.mine ? !!ST.mine.present : false, free: ST.mine ? ST.mine.free || 0 : 0, ...(ST.mine?.perkMailed ? {perkMailed: ST.mine.perkMailed} : {}),
@@ -523,6 +533,7 @@ async function submitReg(form) {
   try {
     await db.set(`contests/${ST.cid}/entries/${user.uid}`, entry, false);
     await ssSaveFromForm(user.uid, entry, ssSnap).catch(e => toast('Show and Shine entry not saved: ' + e.message));
+    if (ST.newKids?.length) { const kids = [...(ST.profile?.kids || []), ...ST.newKids].slice(-12); ST.newKids = []; saveProfile(user.uid, {kids}).catch(() => {}); ST.profile = {...(ST.profile || {}), kids}; }
     if (!ST.profile?.first || ST.profile.first !== r.first.trim() || ST.profile.last !== r.last.trim()) { saveProfile(user.uid, {first: r.first.trim(), last: r.last.trim()}).catch(() => {}); ST.profile = {...(ST.profile || {}), first: r.first.trim(), last: r.last.trim()}; }
     let emailed = false;
     if (!DEMO) { try { const res = await fetch('/api/confirm', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({contestId: ST.cid, idToken: await db.idToken()})}); emailed = res.ok; } catch (e) {} }
@@ -566,7 +577,7 @@ function slotsFor(e) {
 }
 // The truck an entry runs: its own number and name, or the registrant's default number when none is picked.
 const runCar = (e, s) => { const c = slotCar(e, s.k.id, s.i); return {carNumber: String(c?.number || e.carNumber || ''), carId: c?.id || '', carName: c?.name || ''}; };
-const baseRun = (e, s) => ({uid: e.id, classId: s.k.id, courseId: s.k.courseId, k: s.i, young: s.young, ...runCar(e, s), kid: s.kid ?? null, display: s.kid == null ? disp(e.name) : `${kidName(e, s.kid)} (${disp(e.name)})`, present: !!e.present, seq: Date.now() + s.i, state: 'waiting', paid: false, tech: false});
+const baseRun = (e, s) => ({uid: e.id, classId: s.k.id, courseId: s.k.courseId, k: s.i, young: s.young, ...runCar(e, s), kid: s.kid ?? null, kidId: s.kid == null ? '' : String(e.kidIds?.[s.kid] || ''), display: s.kid == null ? disp(e.name) : `${kidName(e, s.kid)} (${disp(e.name)})`, present: !!e.present, seq: Date.now() + s.i, state: 'waiting', paid: false, tech: false});
 // A run joins the end of its course's line the moment it becomes fully checked in (present, teched, paid or free),
 // so someone finishing check-in late doesn't push back people who were ready earlier.
 const ready = (r, free) => !!(r.present && r.tech && (r.paid || free));
@@ -1193,7 +1204,7 @@ function live() {
     <div class="sub" style="margin-top:8px">On deck</div>${o.onDeck.map(r => `<div class="deck"><b>${esc(dn(r))}</b> <span class="sub">${esc(cls(r.classId))}</span></div>`).join('') || '<div class="muted">—</div>'}</div>`; }).join('')
     + '<h2>Leaderboard</h2>' + boardHTML());
 }
-function results() { paint($('#tabbody'), (ST.c.compId ? `<p><a class="btn sm" href="#/k/${ST.c.compId}">Season standings \u2192</a></p>` : '') + resultsExtras() + `<div class="row exrow"><span class="sub grow">Lowest score wins. Ties are broken by the faster time.</span>${ST.scores.some(s => s.status === 'final') ? '<button class="btn sm" data-a="excopy">Copy as text</button><button class="btn sm" data-a="excsv">Download CSV</button>' : ''}</div>` + boardHTML()); }
+function results() { paint($('#tabbody'), (ST.c.compId ? `<p><a class="btn sm" href="#/k/${ST.c.compId}${contestSeasonId(ST.c) ? '/s/' + contestSeasonId(ST.c) : ''}">${esc(seasonById(contestSeasonId(ST.c))?.name || 'Season')} standings \u2192</a></p>` : '') + resultsExtras() + `<div class="row exrow"><span class="sub grow">Lowest score wins. Ties are broken by the faster time.</span>${ST.scores.some(s => s.status === 'final') ? '<button class="btn sm" data-a="excopy">Copy as text</button><button class="btn sm" data-a="excsv">Download CSV</button>' : ''}</div>` + boardHTML()); }
 // ---------- my runs (signed-in racer) ----------
 const ord = n => { const x = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (x[(v - 20) % 10] || x[v] || x[0]); };
 function myRuns() {
@@ -1413,7 +1424,7 @@ function dash() {
 
 // ---------- export results ----------
 function exportRows() {
-  const full = rid => { const r = ST.runs.find(x => x.id === rid), e = r && ST.entries.find(x => x.id === r.uid); return CAN('contacts') && e && r.k === 0 && e.adult ? e.name : ''; };
+  const full = rid => { const r = ST.runs.find(x => x.id === rid), e = r && ST.entries.find(x => x.id === r.uid); return CAN('contacts') && e && (r.kid == null || r.kid === '') && e.adult ? e.name : ''; };
   return (ST.c.classes || []).flatMap(k => rankClass(ST.scores.filter(s => s.classId === k.id)).map(r => ({cls: k.name, rank: r.rank, name: r.display, full: full(r.runId || r.id), pts: r.total, time: fmtTime(r.timeMs), out: r.pointOut ? 'yes' : '', timeout: r.timedOut ? 'yes' : ''})));
 }
 function exportCSV() {
@@ -1571,7 +1582,29 @@ async function shareLink(kind, id) {
 // ---------- duplicate an event ----------
 // Copies the saved setup of this event to a new one. Not copied: entries, runs, scores, check-ins and other event-day
 // data (they live in sub-collections), the announcement record, and publishing (asked in the dialog).
-const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'regOpenAt', 'regCloseAt', 'start', 'end', 'dates', 'about', 'name', 'prizeFinal', 'prizeSkip', 'prizeNotified', 'vote', 'calSeq'];
+// Setup: which season this event is in (by its date unless the organizer picks one), and whether it counts.
+function seasonSetupHTML() {
+  const list = seasonsOf(D?.compId || ''); if (!D?.compId) return '';
+  if (!list.length) return `<p class="sub">Seasons are set up on the <a href="#/k/${esc(D.compId)}">competition page</a> under Seasons.</p>`;
+  const start = eventDays(D).start, auto = seasonsOnDate(list, start), pick = D.seasonId && list.find(x => x.id === D.seasonId), cur = pick || auto[0];
+  const warn = pick && start && (start < pick.start || start > pick.end) ? `<p class="sub warnline">${esc(start)} is outside ${esc(pick.name)} (${esc(rangeText(pick))}). Change the date, pick another season, or extend the season on the competition page.</p>`
+    : !pick && auto.length > 1 ? `<p class="sub warnline">This date is in ${auto.map(x => esc(x.name)).join(' and ')}. Pick which season this event is in.</p>` : '';
+  return `<label class="f2">Season<select data-p="seasonId"><option value="">${auto[0] ? `By date: ${esc(auto[0].name)}` : 'By date: no season covers it yet'}</option>${list.slice().sort((x, y) => String(y.start).localeCompare(String(x.start))).map(x => `<option value="${esc(x.id)}" ${D.seasonId === x.id ? 'selected' : ''}>${esc(x.name)} (${esc(rangeText(x))})</option>`).join('')}</select></label>${warn}
+  <label class="f" style="font-weight:400"><input type="checkbox" data-p="countsSeason" ${D.countsSeason === false ? '' : 'checked'}> Counts toward ${cur ? esc(cur.name) : 'season'} standings <span class="muted">(off for a fun run)</span></label>
+  <p class="sub">A truck that wins Best in Show can\u2019t win again until the next season. Seasons are managed on the <a href="#/k/${esc(D.compId)}">competition page</a>.</p>`;
+}
+// Permanent ids for this registration's youth drivers: kept when the name didn't change, else the parent's saved youth
+// driver with the same nickname, else a new one (queued in ST.newKids to save to the profile). Unnamed: ''.
+function youthIds(nk, names) {
+  const key = x => nick(x).toLowerCase(), old = ST.mine || {}, saved = ST.profile?.kids || []; ST.newKids = [];
+  return Array.from({length: nk}, (_, j) => {
+    const n = names[j]; if (!n) return '';
+    if (old.kidIds?.[j] && key(old.kidNames?.[j]) === key(n)) return old.kidIds[j];
+    const hit = [...saved, ...ST.newKids].find(k => key(k.nick) === key(n)); if (hit) return hit.id;
+    const id = 'y' + uid8() + uid8(); ST.newKids.push({id, nick: n}); return id;
+  });
+}
+const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'regOpenAt', 'regCloseAt', 'start', 'end', 'dates', 'about', 'name', 'prizeFinal', 'prizeSkip', 'prizeNotified', 'vote', 'calSeq', 'seasonId', 'season'];
 // Fields other screens change live (prizes, voting). Saving Setup keeps their current values instead of the copy it opened with.
 const LIVE_KEYS = ['prizeFinal', 'prizeSkip', 'prizeNotified', 'vote', 'showShine', 'raffle', 'regAnnounced', 'prizeOrder', 'prizeSeq', 'nudges'];
 const dayDiff = (a, b) => Math.round((Date.UTC(...b.split('-').map((x, i) => i === 1 ? x - 1 : +x)) - Date.UTC(...a.split('-').map((x, i) => i === 1 ? x - 1 : +x))) / 864e5);
@@ -1642,8 +1675,7 @@ function setup() {
   <div class="row wrap"><label class="f2">Start<input type="date" data-p="start" value="${esc(D.start || '')}"></label><label class="f2">End<input type="date" data-p="end" value="${esc(D.end || '')}" min="${esc(D.start || '')}"></label>
     <label class="f2">Time zone<select data-p="tz">${TZS.map(([k, v]) => `<option value="${k}" ${D.tz === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
   <div class="row wrap"><label class="f2">Starts each day at<input type="time" data-p="dayStart" value="${esc(D.dayStart || '')}"></label><label class="f2">Ends each day at<input type="time" data-p="dayEnd" value="${esc(D.dayEnd || '')}"></label></div>
-  <label class="f2">Season <span class="muted">(blank: the year it starts)</span><input type="text" data-p="season" maxlength="20" value="${esc(D.season || '')}" placeholder="${esc(String(D.start || '').slice(0, 4) || 'e.g. 2027')}"></label>
-  <p class="sub">Events in the same competition and season are one season. A truck that wins Best in Show can\u2019t win again until the next season.</p>
+  ${seasonSetupHTML()}
   <p class="sub">The times go on drivers’ calendars. Leave them blank for all-day calendar entries. They also set competition hours: judges and moderators can only send drivers phone alerts from an hour before the start to two hours after the end of each contest day (all day when blank). Organizers can send any time.</p>
   <p class="sub">For a one-day event, leave End blank or the same as Start. Registration always closes when the last contest day ends.</p>
   <label class="f">Other dates <span class="muted">(setup day, practice night… shown on the event page; they don’t affect registration)</span></label>${(D.dates || []).map((d, i) => `<div class="row"><input type="date" data-p="dates.${i}.date" value="${esc(d.date)}"><input type="text" class="grow" data-p="dates.${i}.label" value="${esc(d.label)}" placeholder="Label (e.g. Setup night)"><button class="rm" data-a="deldate" data-i="${i}">remove</button></div>`).join('')}<button class="btn sm" data-a="adddate">+ Add date</button>
@@ -1897,7 +1929,7 @@ function compareView(run, head) {
 // Shown on the lead judge's screen (or the only judge's) once the score is agreed. Drivers who registered as additional
 // drivers 13 and under have a parent or guardian sign instead, so no child's signature is collected.
 function signView(run, head, sc) {
-  const c = ST.c, btns = c.scoreButtons || [], t = calcTotal({...rulesOf(), buttons: btns, counts: sc.counts, timedOut: sc.timedOut, pointOut: !!sc.pointOut}), guardian = run.k > 0;
+  const c = ST.c, btns = c.scoreButtons || [], t = calcTotal({...rulesOf(), buttons: btns, counts: sc.counts, timedOut: sc.timedOut, pointOut: !!sc.pointOut}), guardian = run.kid != null && run.kid !== '';
   if (J.signing === run.id && $('#sigpad')) return;
   J.signing = run.id; ST.drawn = 'judge';
   $('#tabbody').innerHTML = head + `<div class="course sign"><div class="sub">${esc((c.classes.find(k => k.id === run.classId) || {}).name || '')}</div><div class="now">${esc(run.display)}</div>
@@ -1925,7 +1957,7 @@ function sigImage() {   // small, white-background PNG so it stays light to stor
 }
 async function finishSigned(signed) {
   const run = curRun(); if (!run) return;
-  const sign = signed ? {signed: true, signer: run.k > 0 ? 'guardian' : 'driver'} : {signed: false, signer: ''};
+  const sign = signed ? {signed: true, signer: run.kid != null && run.kid !== '' ? 'guardian' : 'driver'} : {signed: false, signer: ''};
   if (signed) await db.setQuiet(`contests/${ST.cid}/sigs/${run.id}`, {runId: run.id, img: sigImage(), signer: sign.signer, by: user.uid, ts: Date.now()}, false);
   J.signing = null;
   if (TWO()) { await tryFinalize(run, sign); judge(); return; }

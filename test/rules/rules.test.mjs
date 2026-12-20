@@ -130,6 +130,21 @@ test('organizers: edit their own competition but not its status, and not another
   await assertFails(deleteDoc(d(mod, 'competitions/comp1')));
 });
 
+test('seasons: anyone reads them; only the competition\'s organizers (or admin) manage them', async () => {
+  const mod = as(users.mod), other = as(users.otherMod), admin = as(users.admin), ok = { compId: 'comp1', name: 'Winter 2026\u201327', start: '2026-12-01', end: '2027-03-31', published: true, points: [25, 20] };
+  await assertSucceeds(setDoc(d(mod, 'seasons/w1'), ok));
+  await assertSucceeds(getDoc(d(anon(), 'seasons/w1')));
+  await assertSucceeds(updateDoc(d(mod, 'seasons/w1'), { final: true }));
+  await assertFails(updateDoc(d(mod, 'seasons/w1'), { compId: 'comp2' }), 'can\'t move a season to another competition');
+  await assertFails(updateDoc(d(mod, 'seasons/w1'), { end: '2026-11-01' }), 'must end after it starts');
+  await assertFails(setDoc(d(mod, 'seasons/x1'), { ...ok, compId: 'comp2' }), 'not their competition');
+  await assertFails(updateDoc(d(other, 'seasons/w1'), { name: 'hijack' }));
+  await assertFails(setDoc(d(as(users.driver), 'seasons/x2'), ok));
+  await assertFails(deleteDoc(d(as(users.desk), 'seasons/w1')), 'moderators can\'t');
+  await assertSucceeds(setDoc(d(admin, 'seasons/x3'), { ...ok, compId: 'comp2' }));
+  await assertSucceeds(deleteDoc(d(mod, 'seasons/w1')));
+});
+
 test('organizers: need a verified email to count as a moderator', async () => {
   await assertFails(updateDoc(d(as(users.mod, false), 'competitions/comp1'), { name: 'x' }));
   await assertFails(getDoc(d(as(users.mod, false), 'contests/open/entries/driver1')));
@@ -539,6 +554,9 @@ test('garage: profile and truck fields are limited', async () => {
   await assertSucceeds(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', last: 'D', carNumber: '7', updatedAt: NOW }));
   await assertFails(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', carNumber: '12345' }));
   await assertFails(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', birthday: '2015-01-01' }));
+  // Youth drivers' permanent ids: nickname only, at most 12.
+  await assertSucceeds(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', kids: [{ id: 'yabc', nick: 'Mia' }] }));
+  await assertFails(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', kids: Array.from({ length: 13 }, (_, i) => ({ id: 'y' + i, nick: 'K' + i })) }));
   const car = { name: 'Red truck', number: '7', scale: '1/18', model: 'TRX-4M', ts: NOW };
   await assertSucceeds(setDoc(d(me, 'profiles/driver1/cars/t2'), car));
   await assertFails(setDoc(d(me, 'profiles/driver1/cars/t3'), { ...car, name: 'x'.repeat(41) }));
