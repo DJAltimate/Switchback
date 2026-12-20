@@ -199,6 +199,21 @@ check((await page.evaluate(() => location.hash)) === `#/c/${cid}/judge` && !(awa
   check(errors.length === before, 'no errors in the Show & Shine season flow' + (errors.length > before ? ': ' + errors.slice(before).join('; ') : ''));
   await seed(false); await o.close(); await page.waitForTimeout(400);
 }
+// My sponsor work: a sponsor's prizes in this event show up, with no "connection is slow" note.
+{
+  const o = await ctx.newPage(); await o.route(/^https?:\/\/(?!localhost)/, r => r.abort()); await o.goto(base + 'favicon.svg');
+  await o.evaluate(cid => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'), comp = d[`contests/${cid}`].compId;
+    d['sponsorAccess/smoke'] = {email: 'admin@example.com', compId: comp, sid: 'smoke-sp', sponsorName: 'Smoke Co', compName: 'Smoke'};
+    d[`contests/${cid}/prizes/smoke-p1`] = {sponsorId: 'smoke-sp', title: 'Smoke Trophy', kind: 'trophy', award: {type: 'other', title: 'Smoke award'}, make: {needed: true, status: 'todo'}};
+    d[`contests/${cid}/prizes/smoke-p2`] = {sponsorId: 'someone-else', title: 'Not Mine', kind: 'trophy'};
+    localStorage.setItem('rcc_demo', JSON.stringify(d)); }, cid);
+  await o.close();
+  const before = errors.length;
+  await page.goto(base + '#/sponsor');
+  const got = await page.waitForFunction(() => document.body.innerText.includes('Smoke Trophy'), null, {timeout: 8000}).then(() => true, () => false);
+  const txt = await page.evaluate(() => document.body.innerText);
+  check(got && !txt.includes('Not Mine') && !txt.includes('connection is slow') && errors.length === before, 'My sponsor work lists only this sponsor\'s prizes, quickly' + (errors.length > before ? ': ' + errors.slice(before).join('; ') : ''));
+}
 for (const h of ['#/', '#/me', '#/admin', '#/bugs']) {
   const before = errors.length;
   await page.goto(base + h); await page.waitForTimeout(400);
