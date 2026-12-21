@@ -811,3 +811,21 @@ test('truck transfers: the owner offers, only the named person accepts, the truc
   await assertSucceeds(updateDoc(d(me, 'transfers/x2'), { status: 'cancelled' }));
   await assertFails(updateDoc(d(them, 'transfers/x2'), { status: 'accepted' }), 'cancelled offers can\'t be accepted');
 });
+
+test('season prizes: organizers plan and hand them over, holds live on the season, others only look', async () => {
+  const mod = as(users.mod), other = as(users.otherMod), help = as(users.helper), drv = as(users.driver);
+  await assertSucceeds(setDoc(d(mod, 'seasons/sp1'), { compId: 'comp1', name: 'Winter', start: '2026-12-01', end: '2027-03-31', prizes: true }));
+  const p = { compId: 'comp1', seasonId: 'sp1', scope: 'season', cls: 'Stock', place: 1, title: 'Champion trophy', kind: 'trophy', value: 50, sponsor: '', given: null, ts: NOW };
+  await assertSucceeds(setDoc(d(mod, 'seasonPrizes/a'), p));
+  await assertFails(setDoc(d(mod, 'seasonPrizes/b'), { ...p, place: 4 }), 'places 1 to 3');
+  await assertFails(setDoc(d(other, 'seasonPrizes/c'), p), 'another competition\'s organizer');
+  await assertFails(setDoc(d(other, 'seasonPrizes/c'), { ...p, compId: 'comp2' }), 'season belongs to comp1');
+  await assertFails(setDoc(d(help, 'seasonPrizes/c'), p), 'moderators don\'t plan season prizes');
+  await assertSucceeds(updateDoc(d(mod, 'seasonPrizes/a'), { given: { driver: 'p#self', name: 'Pat', at: NOW } }));
+  await assertFails(updateDoc(d(drv, 'seasonPrizes/a'), { given: null }));
+  await assertSucceeds(getDoc(d(anon(), 'seasonPrizes/a')));
+  await assertSucceeds(updateDoc(d(mod, 'seasons/sp1'), { prizeHold: { 'season|Stock|1': true } }));
+  await assertFails(updateDoc(d(mod, 'seasons/sp1'), { prizeHold: 'x' }), 'prizeHold must be a map');
+  await assertFails(deleteDoc(d(drv, 'seasonPrizes/a')));
+  await assertSucceeds(deleteDoc(d(mod, 'seasonPrizes/a')));
+});

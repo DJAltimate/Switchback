@@ -49,7 +49,7 @@ assert.equal(findSeries([I, W2], 'cup').season.id, 'w');
 assert.equal(seriesIdOf({compId: 'k', seriesId: 'cup'}, [W2]), 'cup');
 assert.equal(seriesIdOf({compId: 'x', seriesId: 'cup'}, [W2]), '', 'only its own competition');
 assert.deepEqual([seriesMinimum(4, 'all'), seriesMinimum(4, 'allButOne'), seriesMinimum(6, 'allButOne'), seriesMinimum(6, 'none')], [4, 4, 5, 0]);
-assert.deepEqual(seriesRecord({name: ' Cup ', points: '', bestN: '3', minRule: 'allButOne', awards: true}, 'cup'), {id: 'cup', name: 'Cup', points: [], bestN: 3, minRule: 'allButOne', awards: true, final: false});
+assert.deepEqual(seriesRecord({name: ' Cup ', points: '', bestN: '3', minRule: 'allButOne', awards: true}, 'cup'), {id: 'cup', name: 'Cup', points: [], bestN: 3, minRule: 'allButOne', awards: true, prizes: false, final: false});
 assert.deepEqual(seriesRecord({name: 'Cup', points: '10, 8 6', minRule: 'bogus'}, 'c').points, [10, 8, 6]);
 assert.equal(seriesRecord({name: ''}, 'c'), 'Give the series a name.');
 const evs = [{id: 'a', s: 'cup', d: '2027-01-10'}, {id: 'b', s: '', d: '2026-12-05'}, {id: 'c', s: 'cup', d: '2026-12-20'}];

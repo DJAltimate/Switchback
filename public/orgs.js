@@ -5,6 +5,8 @@ import {watchSponsors, onSponsors, sponsorStrip} from './sponsors.js';
 import {RULESETS} from './lib/rulesets.js';
 import {seasonStandings, titleOf, driverOf, DEFAULT_POINTS} from './lib/season.js';
 import {seedClaims, lapsed} from './lib/numbers.js';
+import {prizePlaces, seasonPrizeRecord, holdKey} from './lib/seasonprizes.js';
+import {KINDS, kindName} from './lib/prizes.js';
 import {SCALES, classCounts, compClassesFrom, compClassList, normName} from './lib/classes.js';
 import {roleAt, can as canRole, isOrganizer, memberId, memberRecord, validEmail, PERM_GROUPS, PRESETS, presetOf, permLabel, untilAfter, modActive} from './lib/roles.js';
 import {betaPlan, DEFAULT_TIERS, LIMIT_KEYS, limitsOf, canAddEvent, eventUsage, usageLevel} from './lib/plans.js';
@@ -247,7 +249,7 @@ const canTies = compId => isOrgOf(compId) || !!G.user()?.admin || MINE.some(m =>
 function scopeOf(se, sid) {
   const x = seriesList(se).find(r => r.id === sid) || null;
   return {se, x, id: x ? x.id : 'season', name: x ? x.name : se.name, word: x ? 'series' : 'season', points: x?.points?.length ? x.points : se.points?.length ? se.points : DEFAULT_POINTS,
-    bestN: Number(x ? x.bestN : se.bestN) || 0, final: !!(x ? x.final : se.final), awards: !!(x ? x.awards : se.awards), allAround: !x && !!se.allAround};
+    bestN: Number(x ? x.bestN : se.bestN) || 0, final: !!(x ? x.final : se.final), awards: !!(x ? x.awards : se.awards), prizes: !!(x ? x.prizes : se.prizes), allAround: !x && !!se.allAround};
 }
 // Champions (optional per season or series): each class's title holder who meets the minimum, plus the All-around
 // top 3. A title still tied after every tie-break waits for the organizer: run-off winner or co-champions.
@@ -272,6 +274,41 @@ function seasonChamps(sc, s) {
     ${top.length ? `<div class="row wrap" style="margin-top:8px">${top.map((r, i) => `<div class="sschamp r${i + 1}"><b>${['1st', '2nd', '3rd'][i]} All-around</b><div>${nm(r)}</div><div class="sub">${r.points} pts</div></div>`).join('')}</div>` : ''}
     ${staff ? `<p><button class="btn sm" ${fx} data-v="${fin ? '' : '1'}">${fin ? `Reopen the ${sc.word}` : `Mark the ${sc.word} final`}</button></p>` : ''}</div>`;
 }
+// ---- season and series prizes ----
+// Planned per class place under the standings. Winners come from the standings (eligible drivers only) and are
+// handed out once the season or series is final, unless the organizer holds that place for a review.
+const SPZ = {}, SPZSUB = {}; let PZADD = '';
+function seasonPrizes(seId) {
+  if (!SPZSUB[seId]) {
+    SPZSUB[seId] = true;   // set first: the watch can answer before it returns
+    SPZSUB[seId] = G.db().watchWhere('seasonPrizes', 'seasonId', seId, l => { SPZ[seId] = l || []; setTimeout(() => { if (lastSeason) loadSeason(...lastSeason); }, 0); });
+  }
+  return SPZ[seId] || [];
+}
+function prizesBox(sc, s) {
+  const {se} = sc, staff = isOrgOf(se.compId) || !!G.user()?.admin, all = seasonPrizes(se.id).filter(p => p.scope === sc.id);
+  const nm = r => `${r.carNumber ? '#' + esc(r.carNumber) + ' ' : ''}${esc(r.name)}`, ord = n => ['', '1st', '2nd', '3rd'][n];
+  const groups = [...s.byClass.map(k => [k.name, k.rows]), ...(sc.allAround ? [['All-around', s.overall]] : [])];
+  if (!staff && !all.length) return '';
+  const one = (cls, rows) => {
+    const places = prizePlaces(rows, tieDecision(se.ties, tieKey(sc.id, cls), titleOf(rows).map(r => r.driver)));
+    const lines = [1, 2, 3].map(pl => {
+      const list = all.filter(p => p.cls === cls && Number(p.place) === pl).sort((a, b) => (a.ts || 0) - (b.ts || 0)), hk = holdKey(sc.id, cls, pl), held = !!se.prizeHold?.[hk];
+      if (!list.length && !staff) return '';
+      const w = places[pl], who = w?.rows ? w.rows.map(nm).join(' and ') + (w.co ? ' <span class="pill">co-champions</span>' : '') : w?.tie ? `${w.tie.map(nm).join(', ')} <span class="pill w">tied: organizer decides</span>` : '<span class="muted">nobody yet</span>';
+      const ready = sc.final && !held && w?.rows?.length;
+      const pz = list.map(p => `<div class="row spz"><span class="grow">${esc(p.title)} <span class="sub">${esc(kindName(p.kind))}${Number(p.value) > 0 ? ' \u00b7 $' + esc(p.value) : ''}${p.sponsor ? ' \u00b7 from ' + esc(p.sponsor) : ''}</span>${p.given ? ` <span class="pill">handed to ${esc(p.given.name)}</span>` : ''}</span>
+        ${staff ? (p.given ? `<button class="btn sm" data-o="spzgive" data-id="${esc(p.id)}">Undo</button>` : ready ? `<button class="btn sm pri" data-o="spzgive" data-id="${esc(p.id)}" data-v="1" data-pl="${pl}" data-cls="${esc(cls)}">Handed over</button>` : '') + ` <button class="btn sm" data-o="spzdel" data-id="${esc(p.id)}">Remove</button>` : ''}</div>`).join('');
+      const add = PZADD === hk ? `<div class="row wrap spzform"><input id="spz-title" maxlength="80" placeholder="Prize, like Champion trophy"><select id="spz-kind">${KINDS.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select><input id="spz-value" type="number" min="0" step="1" placeholder="Value $" style="width:90px"><input id="spz-sponsor" maxlength="60" placeholder="Sponsor (optional)"><button class="btn sm pri" data-o="spzsave" data-se="${esc(se.id)}" data-scope="${esc(sc.id)}" data-cls="${esc(cls)}" data-pl="${pl}">Add</button><button class="btn sm" data-o="spzadd" data-k="">Cancel</button></div>` : '';
+      return `<div class="spzplace"><div><b>${ord(pl)}</b> ${who}${held ? ' <span class="pill w">held for review</span>' : ''}</div>${pz}${add}
+        ${staff ? `<div class="row wrap">${PZADD === hk ? '' : `<button class="linkbtn" data-o="spzadd" data-k="${esc(hk)}">+ Prize</button>`}${list.length ? `<button class="linkbtn" data-o="spzhold" data-se="${esc(se.id)}" data-k="${esc(hk)}" data-v="${held ? '' : '1'}">${held ? 'Release the hold' : 'Hold for review'}</button>` : ''}</div>` : ''}</div>`;
+    }).join('');
+    return lines.trim() ? `<div class="spzclass"><h4>${esc(cls)}</h4>${lines}</div>` : '';
+  };
+  return `<div class="card sspz"><h3 style="margin-top:0">${sc.x ? 'Series' : 'Season'} prizes</h3>
+    <p class="sub">${sc.final ? `The ${sc.word} is final. Hand each prize over when you\u2019re ready.` : `Winners so far. Prizes are handed over once the ${sc.word} is marked final.`} Only drivers who meet the ${sc.word} minimum can win.${staff ? ' Hold a place to wait for a review, for example if cheating is alleged.' : ''}</p>
+    ${groups.map(([cls, rows]) => one(cls, rows)).join('')}</div>`;
+}
 async function loadSeason(c, se, evs) {
   lastSeason = [c, se, evs];
   const box = document.getElementById('season'); if (!box) return;
@@ -292,12 +329,12 @@ async function loadSeason(c, se, evs) {
     const held = events.filter(e => e.scores.some(s => s.status === 'final')).length, all = counted.filter(x => x.published).length;
     const over = sc.final || seasonStatus(se, today()) === 'past';
     const min = sc.x ? seriesMinimum(over ? all : held, sc.x.minRule) : minOf(se, held, all);
-    SEASON[key] = {at: Date.now(), min, held, s: seasonStandings(events.filter(e => e.scores.some(s => s.status === 'final')), {points: sc.points, bestN: sc.bestN, minEvents: min})};
+    SEASON[key] = {at: Date.now(), se: se.id, scope: sc.id, min, held, s: seasonStandings(events.filter(e => e.scores.some(s => s.status === 'final')), {points: sc.points, bestN: sc.bestN, minEvents: min})};
   }
   const {s, min, held} = SEASON[key], el = document.getElementById('season'); if (!el) return;
   if (staff && !sc.x) releaseNumbers(c, se, s);
   if (!s.byClass.length) { el.innerHTML = chips + `<p class="muted">No results yet ${sc.x ? 'in this series' : 'this season'}.</p>`; return; }
-  const champs = sc.awards ? seasonChamps(sc, s) : '';
+  const champs = (sc.awards ? seasonChamps(sc, s) : '') + (sc.prizes ? prizesBox(sc, s) : '');
   const evh = s.events.map(e => `<th title="${esc(e.name)}">${esc(e.date ? e.date.slice(5) : e.name.slice(0, 6))}</th>`).join('');
   const why = r => r.tie ? ' <span class="pill w">tied</span>' : r.tb ? `<small class="muted"> (${esc(r.tb)})</small>` : '';
   const table = rows => `<div class="card scroll"><table class="ntab season"><tr><th>#</th><th>Driver</th>${evh}<th>Ran</th><th>Points</th></tr>${rows.map(r => `<tr class="${r.rank <= 3 && r.eligible ? 'sstop' : ''} ${r.eligible ? '' : 'inelig'}"><td><b>${r.rank}</b></td><td>${r.carNumber ? '#' + esc(r.carNumber) + ' ' : ''}${esc(r.name)}${r.eligible ? '' : ' *'}${why(r)}</td>${s.events.map(e => { const x = r.perEvent[e.id]; return `<td>${x ? `${x.points}${x.place && x.place < 99 ? `<small> (${x.place})</small>` : ''}` : '\u2013'}</td>`; }).join('')}<td>${r.events}</td><td><b>${r.points}</b></td></tr>`).join('')}</table></div>`;
@@ -330,6 +367,7 @@ function seasonForm(c, s) {
       <label class="f2 grow">Title minimum<select id="se-min">${[60, 50, 75, 100, 0].map(n => `<option value="${n}" ${Number(d.minPct ?? 60) === n ? 'selected' : ''}>${n ? n + '% of events' : 'No minimum'}</option>`).join('')}</select></label></div>
     <p class="sub">Rounded up: with 8 events, 60% means 5. Events switched off on their Setup don\u2019t count.</p>
     <label class="f" style="font-weight:400"><input type="checkbox" id="se-awards" ${d.awards ? 'checked' : ''}> Show the season champions</label>
+    <label class="f" style="font-weight:400"><input type="checkbox" id="se-prizes" ${d.prizes ? 'checked' : ''}> Season prizes <span class="sub">(planned and handed out under the standings)</span></label>
     <label class="f" style="font-weight:400"><input type="checkbox" id="se-all" ${d.allAround ? 'checked' : ''}> All-around table (each driver\u2019s classes added up)</label>
     ${(c.classes || []).length ? `<label class="f">Classes this season</label><p class="sub" style="margin-top:0">Untick a class the season doesn\u2019t run. Events can still add it as an event-only class.</p><div class="row wrap">${c.classes.map(k => `<label class="chip" style="font-weight:400"><input type="checkbox" class="se-cls" value="${esc(k.id)}" ${(d.classesOff || []).includes(k.id) ? '' : 'checked'}> ${esc(k.name)}</label>`).join('')}</div>` : ''}
     <div class="row"><button class="btn pri" data-o="seasonsave" data-id="${esc(s?.id || '')}" data-c="${esc(c.id)}">Save</button><button class="btn" data-o="seasonedit" data-id="">Cancel</button>
@@ -356,13 +394,14 @@ function seriesForm(c, se, x) {
       <label class="f2 grow">Title minimum<select id="sx-min">${SERIES_RULES.map(([v, l]) => `<option value="${v}" ${d.minRule === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <p class="sub">\u201cAll but one\u201d only applies once the series has 5 or more rounds; with fewer, every round is needed.</p>
     <label class="f" style="font-weight:400"><input type="checkbox" id="sx-awards" ${d.awards ? 'checked' : ''}> Show the series champions</label>
+    <label class="f" style="font-weight:400"><input type="checkbox" id="sx-prizes" ${d.prizes ? 'checked' : ''}> Series prizes <span class="sub">(separate from season prizes)</span></label>
     <div class="row"><button class="btn pri" data-o="seriessave" data-se="${esc(se.id)}" data-x="${esc(x?.id || '')}">Save</button><button class="btn" data-o="seriesedit" data-id="">Cancel</button>
     ${x ? `<button class="btn warn sm" data-o="seriesdel" data-se="${esc(se.id)}" data-x="${esc(x.id)}">Delete\u2026</button>` : ''}</div></div>`;
 }
 async function saveSeries(sid, xid) {
   const se = seasonById(sid); if (!se) return;
   const v = q => ($(q)?.value || '').trim(), id = xid || slug(v('#sx-name')) + '-' + rand();
-  const rec = seriesRecord({name: v('#sx-name'), points: v('#sx-points'), bestN: v('#sx-best'), minRule: v('#sx-min'), awards: $('#sx-awards')?.checked, final: !!seriesList(se).find(x => x.id === xid)?.final}, id);
+  const rec = seriesRecord({name: v('#sx-name'), points: v('#sx-points'), bestN: v('#sx-best'), minRule: v('#sx-min'), awards: $('#sx-awards')?.checked, prizes: $('#sx-prizes')?.checked, final: !!seriesList(se).find(x => x.id === xid)?.final}, id);
   if (typeof rec === 'string') return G.toast(rec);
   const list = seriesList(se).filter(x => x.id !== id); const at = seriesList(se).findIndex(x => x.id === id);
   list.splice(at < 0 ? list.length : at, 0, rec);
@@ -382,7 +421,7 @@ async function seriesPatch(sid, xid, patch) {
 const nextDay = d => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
 async function saveSeason(id, compId) {
   const v = s => ($(s)?.value || '').trim();
-  const rec = seasonRecord({name: v('#se-name'), start: v('#se-start'), end: v('#se-end'), published: $('#se-pub')?.checked, points: v('#se-points'), bestN: v('#se-best'), minPct: v('#se-min'), awards: $('#se-awards')?.checked, allAround: $('#se-all')?.checked});
+  const rec = seasonRecord({name: v('#se-name'), start: v('#se-start'), end: v('#se-end'), published: $('#se-pub')?.checked, points: v('#se-points'), bestN: v('#se-best'), minPct: v('#se-min'), awards: $('#se-awards')?.checked, prizes: $('#se-prizes')?.checked, allAround: $('#se-all')?.checked});
   if (typeof rec === 'string') return G.toast(rec);
   if (!rec.points.length) rec.points = DEFAULT_POINTS;
   if (document.querySelector('.se-cls')) rec.classesOff = [...document.querySelectorAll('.se-cls')].filter(i => !i.checked).map(i => i.value);
@@ -684,6 +723,21 @@ export async function orgClick(e) {
   if (t.dataset.o === 'clsave') { readClassForm(); const list = compClassList(CLDRAFT[1]); if (typeof list === 'string') return G.toast(list);
     const ids = new Set(); list.forEach(k => { let id = k.id, n = 2; while (ids.has(id)) id = k.id + '-' + n++; k.id = id; ids.add(id); });
     try { await G.db().set('competitions/' + t.dataset.c, {classes: list, classesMigrated: true}); CLDRAFT = null; G.toast('Classes saved.'); } catch (x) { G.toast('Could not save: ' + (x.message || x)); } return; }
+  if (t.dataset.o === 'spzadd') { PZADD = t.dataset.k || ''; if (lastSeason) loadSeason(...lastSeason); if (PZADD) setTimeout(() => document.getElementById('spz-title')?.focus(), 30); return; }
+  if (t.dataset.o === 'spzsave') { const se = seasonById(t.dataset.se); if (!se) return;
+    const rec = seasonPrizeRecord({compId: se.compId, seasonId: se.id, scope: t.dataset.scope, cls: t.dataset.cls, place: t.dataset.pl, title: $('#spz-title')?.value, kind: $('#spz-kind')?.value, value: $('#spz-value')?.value, sponsor: $('#spz-sponsor')?.value});
+    if (typeof rec === 'string') return G.toast(rec);
+    await G.db().set('seasonPrizes/sp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), rec, false); PZADD = ''; G.toast('Prize added.'); return; }
+  if (t.dataset.o === 'spzdel') { if (confirm('Remove this prize?')) await G.db().del('seasonPrizes/' + t.dataset.id); return; }
+  if (t.dataset.o === 'spzhold') { await G.db().set('seasons/' + t.dataset.se, {prizeHold: {[t.dataset.k]: !!t.dataset.v}}); return; }
+  if (t.dataset.o === 'spzgive') {
+    if (!t.dataset.v) { await G.db().set('seasonPrizes/' + t.dataset.id, {given: null}); return; }
+    const se = lastSeason?.[1], sc = se && scopeOf(se, SEASONTAB.scope && seriesList(se).some(x => x.id === SEASONTAB.scope) ? SEASONTAB.scope : '');
+    const hit = sc && Object.values(SEASON).filter(h => h.scope === sc.id && h.se === se.id).sort((a, b) => b.at - a.at)[0], s = hit?.s; if (!s) return;
+    const rows = t.dataset.cls === 'All-around' ? s.overall : s.byClass.find(k => k.name === t.dataset.cls)?.rows || [];
+    const w = prizePlaces(rows, tieDecision(se.ties, tieKey(sc.id, t.dataset.cls), titleOf(rows).map(r => r.driver)))[Number(t.dataset.pl)];
+    if (!w?.rows?.length) return G.toast('That place has no clear winner yet.');
+    await G.db().set('seasonPrizes/' + t.dataset.id, {given: {driver: w.rows.map(r => r.driver).join('|'), name: w.rows.map(r => r.name).join(' and '), at: Date.now()}}); return; }
   if (t.dataset.o === 'seasonscope') { SEASONTAB.scope = t.dataset.v; SEASONTAB.v = '0'; if (lastSeason) loadSeason(...lastSeason); return; }
   if (t.dataset.o === 'seriesfinal') { await seriesPatch(t.dataset.se, t.dataset.x, {final: !!t.dataset.v}); return; }
   if (t.dataset.o === 'seriesedit') { XEDIT = t.dataset.id || null; compRedraw?.(); if (XEDIT) setTimeout(() => document.querySelector('.seriesform')?.scrollIntoView({block: 'nearest'}), 30); return; }
