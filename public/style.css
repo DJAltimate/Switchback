@@ -547,3 +547,4 @@ tr.inelig td{color:var(--mut)}.warnline{color:var(--warn)}
 .serieshead{display:flex;gap:8px;align-items:baseline;margin:10px 0 2px;font-size:14px}.seriesrows{margin-left:14px}.seasonrow.sub2{padding:4px 0}
 .tiebox{border-left:3px solid var(--warn);padding:6px 10px;margin:6px 0;background:var(--wbg);border-radius:6px}.scopes{margin-bottom:8px}
 .clrow{padding:10px}.clrow .f2{min-width:90px}
+.pedigree{margin-top:6px}.pedigree summary{cursor:pointer;font-size:13px;color:var(--mut)}.giveform{margin-top:8px;padding:8px;border:1px dashed var(--line);border-radius:10px}.car .col{display:flex;flex-direction:column;gap:6px}
