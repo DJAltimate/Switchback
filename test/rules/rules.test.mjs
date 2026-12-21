@@ -451,7 +451,7 @@ test('scores: judges create and change live scores; only staff change final ones
 });
 
 test('results: anyone reads them; organizers and moderators who may finalize or edit scores write them', async () => {
-  const r = { classId: 'c18', name: '1/18', scale: '1/18', at: 1, limitMs: 1, buttons: [], rows: [] }, path = 'contests/open/results/c18';
+  const r = { classId: 'c18', name: '1/18', scale: '1/18', at: 1, limitMs: 1, buttons: [], judges: { judge1: 2 }, rows: [] }, path = 'contests/open/results/c18';
   for (const u of [users.driver, users.judge, users.desk, users.otherMod, users.expired]) await assertFails(setDoc(d(as(u), path), r));
   await assertFails(setDoc(d(anon(), path), r));
   await assertSucceeds(setDoc(d(as(users.mod), path), r));

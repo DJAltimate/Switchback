@@ -10,6 +10,7 @@ const scores = [score('r1', -20, 250000, {prog: 10, gate: 1}, {marks: [{b: 'gate
 const doc = classResults({contest, classId: 'a', runs, scores});
 assert.deepEqual(doc.rows.map(r => [r.runId, r.place, r.beat, r.others]), [['r2', 1, 3, 3], ['r1', 2, 2, 3], ['r3', 3, 1, 3], ['r4', 4, 1, 3], ['r5', 5, 0, 3]], 'a second truck of the same driver is not a rival; the live score is left out');
 assert.equal(JSON.stringify(doc).includes('undefined'), false); assert.equal(doc.limitMs, 480000); assert.equal(doc.at, 111);
+assert.deepEqual(classResults({contest, classId: 'a', runs, scores: [{...scores[0], judges: [{uid: 'j1'}, {uid: 'j2'}]}, {...scores[1], judgeUid: 'j1'}]}).judges, {j1: 2, j2: 1}, 'each judge gets credit for the run');
 
 // saving: only final classes, only when something changed, and gone after a reopen
 assert.deepEqual(resultChanges({contest, runs, scores, saved: []}).map(x => x.classId), ['a']);
