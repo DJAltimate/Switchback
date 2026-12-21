@@ -2,7 +2,7 @@ import {init, DEMO} from './lib/store.js';
 import {initBugs, bugsPage, watchBugCount, blog, feedSeen} from './bugs.js';
 import {classRows, eventClassFrom, eventOnly, compClassOf} from './lib/classes.js';
 import {normNumber, numberError, numberDocId, wanted, clashes} from './lib/numbers.js';
-import {initOrgs, watchComps, watchTeam, onComps, compById, myComps, myModComps, isStaffOf, onTeamOf, canDo, roleOf, isOrgOf, applyPage, adminPage, compPage, orgClick, comps, contestSeasonId, seasonById, seasonsOf, seasonGroups, seasonPicker, seasonHead, seasonBody, SEASONVIEW, contestSeriesId, seriesById} from './orgs.js';
+import {initOrgs, watchComps, watchTeam, onComps, compById, myComps, myModComps, isStaffOf, onTeamOf, canDo, roleOf, isOrgOf, applyPage, adminPage, compPage, orgClick, comps, contestSeasonId, seasonById, titlesOf, seasonsOf, seasonGroups, seasonPicker, seasonHead, seasonBody, SEASONVIEW, contestSeriesId, seriesById} from './orgs.js';
 import {seasonsOn as seasonsOnDate, rangeText} from './lib/seasons.js';
 import {usageLevel, eventUsage, limitsOf} from './lib/plans.js';
 import {deriveQueue, applyFree} from './lib/queue.js';
@@ -47,7 +47,7 @@ async function main() {
   // Every live feed notes when it last delivered data, so a bug report can show a stalled feed.
   { const w = db.watch.bind(db); db.watch = (p, cb) => w(p, v => { feedSeen(p); cb(v); }); }
   initBugs({db: () => db, user: () => user, esc, toast, state: diagState});
-  initMyStats({db: () => db, user: () => user, esc, contests: () => CONTESTS || [], contestsReady: () => !!CONTESTS, onContests, onComps, seasonKey: c => contestSeasonId(c), seasonName: id => seasonById(id)?.name || ''});
+  initMyStats({db: () => db, user: () => user, esc, contests: () => CONTESTS || [], contestsReady: () => !!CONTESTS, onContests, onComps, seasonKey: c => contestSeasonId(c), seasonName: id => seasonById(id)?.name || '', titles: titlesOf});
   initProfile({db: () => db, user: () => user, hello: (f, l) => setHelloName(f, l), esc, toast, contests: () => CONTESTS || [], rankClass, fmtTime, state: ST, isOrg: () => !!user?.admin || myComps().length > 0});
   document.addEventListener('click', e => { const t = e.target.closest?.('[data-a],[data-bug],button,a.tab'); if (t) blog('tap ' + (t.dataset.a || t.dataset.bug || '') + ' "' + (t.textContent || '').trim().slice(0, 30) + '"'); }, true);
   initOrgs({db: () => db, user: () => user, esc, toast, idToken: () => db.idToken(), sk: n => skLines(n), setApps: n => { const b = $('#appn'); if (b) { b.textContent = n || ''; b.hidden = !n; } },
@@ -121,7 +121,7 @@ function route() {
   ST_last = null; applyTheme(''); { const bk = $('#brk'); if (bk) bk.hidden = true; } document.documentElement.style.removeProperty('--acc');
   if (p[0] === 'signin') return signInPage();
   if (p[0] === 'bugs') return bugsPage(app, unsubs);
-  if (p[0] === 'me' && ['stats', 'trucks', 'run'].includes(p[1])) return statsPage(app, p, unsubs);
+  if (p[0] === 'me' && ['stats', 'trucks', 'truck', 'run'].includes(p[1])) return statsPage(app, p, unsubs);
   if (p[0] === 'me') return profilePage(app);
   if (p[0] === 'apply') return applyPage(app, unsubs);
   if (p[0] === 'admin') return adminPage(app, unsubs);

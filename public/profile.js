@@ -2,7 +2,7 @@ import {eventStart} from './lib/regwindow.js';
 import {normNumber, numberError} from './lib/numbers.js';
 import {pedigreeFrom, mergePedigree, pedigreeLine, pedigreeSummary, validEmail} from './lib/pedigree.js';
 import {SCALES, BRANDS, OTHER, CUSTOM, SORTS, modelsOf, findModel, isBrand, truckFields, pendingMatch, sortTrucks} from './lib/trucks.js';
-import {enteredEvents, runLink} from './mystats.js';
+import {enteredEvents, runLink, truckHistory} from './mystats.js';
 import {renderMyPrizes} from './myprizes.js';
 import {payCodesHTML, renderPayCodes} from './payments.js';
 // Driver profile and garage (#/me): name and car number that carry over between events, a garage of cars
@@ -59,6 +59,7 @@ function carCard(c) {
   return `<div class="card car" id="car_${esc(c.id)}">${c.photo ? `<img class="carphoto" src="${esc(c.photo)}" alt="">` : '<div class="carphoto none">\u{1F699}</div>'}
     <div class="grow"><b>${carNum(c, dflt()) ? `<span class="carnum">#${esc(carNum(c, dflt()))}</span> ` : ''}${esc(c.name)}</b><div class="sub">${esc([c.model, scaleText(c.scale)].filter(Boolean).join(' \u00b7 '))}</div>${matchBit(c)}${c.notes ? `<div class="carnotes">${esc(c.notes)}</div>` : ''}<div class="sub" id="carrec_${esc(c.id)}">${esc(GAR?.rec?.[c.id] || '')}</div>
     ${c.pedigree?.length ? `<details class="pedigree"><summary>Pedigree: ${esc(pedigreeSummary(c.pedigree))}</summary>${c.pedigree.map(p => `<div class="sub">${esc(pedigreeLine(p))}</div>`).join('')}</details>` : ''}
+    <div class="sub"><a href="#/me/truck/${esc(c.id)}">Truck history</a></div>
     ${giveBit(c)}</div>
     <div class="col"><button class="btn sm" data-a="caredit" data-id="${esc(c.id)}">Edit</button></div></div>`;
 }
@@ -111,7 +112,7 @@ function giveBit(c) {
   if (o?.status === 'declined') return `<div class="sub">${esc(o.toEmail)} declined this truck. <button class="btn sm" data-a="givecancel" data-id="${esc(o.id)}">OK</button></div>`;
   return GAR?.giving === c.id ? `<div class="giveform"><label class="f">Give this truck to (their sign-in email)</label><input type="email" id="gv_email" maxlength="120" placeholder="name@example.com">
     <label class="f" style="font-weight:400"><input type="checkbox" id="gv_hide"> Hide my name on its pedigree</label>
-    <p class="sub">They accept it in My garage. It leaves your garage then, with its photo, build notes and pedigree. Your results stay yours, and your car numbers stay with you.</p>
+    <p class="sub">They accept it in My garage. It leaves your garage then, with its photo, build notes, pedigree and total record (runs, finishes, drivers beaten). If it just raced, wait until those results are final so they count. Your results stay yours, and your car numbers stay with you.</p>
     <div class="row"><button class="btn pri sm" data-a="givesend" data-id="${esc(c.id)}">Send</button><button class="btn sm" data-a="givestop">Cancel</button></div></div>` : `<button class="linkbtn sub" data-a="givestart" data-id="${esc(c.id)}">Sold it or giving it away?</button>`;
 }
 function incomingHTML() {
@@ -246,7 +247,7 @@ export async function profileClick(a, t, app) {
     if (!validEmail(to)) { G.toast('Enter the email they sign in with.'); return true; }
     if (to === String(user.email || '').toLowerCase()) { G.toast('That\u2019s your own email.'); return true; }
     const me = `${GAR.pr.first || ''} ${GAR.pr.last ? GAR.pr.last[0] + '.' : ''}`.trim();
-    const mine = pedigreeFrom(GAR.hist.flatMap(x => x.rows.map(r => ({...r, c: x.c}))), G.contests(), c.id, hide ? '' : me, eventStart);
+    const mine = [...pedigreeFrom((GAR.hist || []).flatMap(x => x.rows.map(r => ({...r, c: x.c}))), G.contests(), c.id, hide ? '' : me, eventStart), ...await truckHistory(user.uid, c.id, hide ? '' : me)];
     const id = 'tr' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const rec = {fromUid: user.uid, fromName: hide ? '' : me, toEmail: to, carId: c.id, car: {name: c.name || '', number: c.number || '', model: c.model || '', brand: c.brand || '', kit: c.kit || '', body: c.body || '', typed: !!c.typed, scale: c.scale || '', notes: c.notes || '', photo: c.photo || ''}, pedigree: mergePedigree(c.pedigree, mine), status: 'offered', at: Date.now()};
     try { await G.db().set('transfers/' + id, rec, false); } catch (e) { G.toast('Could not send: ' + (e.message || e)); return true; }

@@ -1,12 +1,14 @@
 import {eventStart} from './lib/regwindow.js';
 import {fmtTime} from './lib/scoring.js';
-import {myLines, driversOf, summary, compareTrucks, runReport, finished, MIN_RUNS} from './lib/driverstats.js';
-// My stats (#/me/stats), truck comparison (#/me/trucks) and run reports (#/me/run/{cid}/{classId}/{runId}).
+import {pedigreeFrom, mergePedigree, pedigreeLine, recordOf, recordTotals, ownerMark} from './lib/pedigree.js';
+import {myLines, driversOf, summary, compareTrucks, truckTitles, runReport, finished, MIN_RUNS} from './lib/driverstats.js';
+// My stats (#/me/stats), truck comparison (#/me/trucks), one truck's history (#/me/truck/{carId}) and run reports (#/me/run/{cid}/{classId}/{runId}).
 // Everything comes from contests/{cid}/results (see lib/driverstats.js), so only classes whose results are final count.
 // Private: a signed-in person sees their own runs and their youth drivers' runs, nobody else's.
-let G = {}, D = null, V = {driver: '', season: '', cls: '', a: '', b: ''};
+let G = {}, AT = '', D = null, V = {driver: '', season: '', cls: '', a: '', b: ''};
 export function initMyStats(deps) {
   G = deps;
+  addEventListener('hashchange', () => { if (location.hash !== AT) AT = ''; });
   document.addEventListener('change', e => { const t = e.target.closest('[data-dst]'); if (!t || !D) return; V[t.dataset.dst] = t.value; if (t.dataset.dst === 'driver') { V.cls = V.a = V.b = ''; } draw(); });
 }
 const esc = s => G.esc(s), $ = s => document.querySelector(s);
@@ -24,18 +26,31 @@ export async function enteredEvents(uid) {
   return got.filter(Boolean).sort((a, b) => b.date.localeCompare(a.date));
 }
 
+const titleEntry = (t, driver) => ({kind: 'title', event: t.scope, cls: t.cls, date: String(t.date).slice(0, 10), co: t.co, driver});
+const titlesFor = async (uid, events) => { try { return await G.titles(uid, events.map(e => e.contest.id)); } catch (e) { return []; } };
+// What a truck takes along when it changes owner, besides its podiums: its titles and this owner's totals with it.
+export async function truckHistory(uid, carId, driver) {
+  const events = await enteredEvents(uid), lines = myLines(events, uid), mine = lines.filter(l => l.carId === carId);
+  const rec = recordOf(summary(mine), {uid, carId, date: mine.at(-1)?.date, driver});
+  return [...truckTitles(await titlesFor(uid, events), lines, carId).map(t => titleEntry(t, driver)), ...(rec ? [rec] : [])];
+}
+
 export async function statsPage(app, p, unsubs) {
   const user = G.user();
   if (!user) { D = null; app.innerHTML = '<div class="card"><h1>My stats</h1><p>Sign in to see your stats.</p><a class="btn pri" href="#/signin">Sign in</a></div>'; return; }
   const here = location.hash; if (D?.uid !== user.uid) { D = null; V = {driver: '', season: '', cls: '', a: '', b: ''}; }
   V.page = p[1]; V.run = p.slice(2);
+  if (AT !== here) window.scrollTo(0, 0);   // opened from far down another page
+  AT = here;
   if (D) draw(); else app.innerHTML = '<div class="card"><h1>My stats</h1><p class="muted">Loading\u2026</p></div>';
   let turn = 0;
   const load = async () => {
     if (!G.contestsReady()) return;
     const mine = ++turn, events = await enteredEvents(user.uid);
+    const car = V.page === 'truck' ? await G.db().get(`profiles/${user.uid}/cars/${V.run[0]}`).catch(() => null) : null;
+    const titles = V.page === 'truck' ? await titlesFor(user.uid, events) : [];
     if (mine !== turn || location.hash !== here || G.user()?.uid !== user.uid) return;
-    D = {uid: user.uid, events, lines: myLines(events, user.uid)}; draw();
+    D = {uid: user.uid, events, lines: myLines(events, user.uid), car, carId: V.page === 'truck' ? V.run[0] : '', titles}; draw();
   };
   let t = null; const soon = () => { clearTimeout(t); t = setTimeout(() => load().catch(() => {}), 150); };
   unsubs.push(G.onContests(soon), G.onComps(soon), () => { clearTimeout(t); turn++; });
@@ -43,8 +58,8 @@ export async function statsPage(app, p, unsubs) {
 }
 
 function draw() {
-  const app = $('#app'); if (!app || !D || !/^#\/me\/(stats|trucks|run)/.test(location.hash)) return;
-  app.innerHTML = V.page === 'run' ? runHTML() : V.page === 'trucks' ? trucksHTML() : statsHTML();
+  const app = $('#app'); if (!app || !D || !/^#\/me\/(stats|trucks?|run)/.test(location.hash)) return;
+  app.innerHTML = V.page === 'run' ? runHTML() : V.page === 'truck' ? truckHTML() : V.page === 'trucks' ? trucksHTML() : statsHTML();
 }
 const back = (href, label) => `<p><a href="${href}">\u2190 ${label}</a></p>`;
 const tabs = on => `<div class="tabs"><a class="tab ${on === 'stats' ? 'on' : ''}" href="#/me/stats">Stats</a><a class="tab ${on === 'trucks' ? 'on' : ''}" href="#/me/trucks">Compare trucks</a></div>`;
@@ -82,6 +97,7 @@ function penaltyBars(s) {
   return s.penalties.map(p => `<div class="ms-bar"><span>${esc(p.name)}<i>${p.n} time${p.n === 1 ? '' : 's'}</i></span><div><b style="width:${Math.max(3, Math.round(p.pts / max * 100))}%"></b></div><em>+${p.pts}</em></div>`).join('')
     + (s.penalties.length > 1 ? `<p class="note"><b>Focus:</b> ${esc(s.penalties[0].name)} is ${Math.round(s.penalties[0].pts / s.penaltyPts * 100)}% of your penalty points.</p>` : '');
 }
+const runCard = (l, who) => `<a class="card ms-run" href="${runHref(l)}"><span class="grow"><b>${esc(l.event)}</b><span class="sub">${esc([l.cls, who ? (l.driver.endsWith('#self') ? '' : l.name.replace(/\s*\([^()]*\)\s*$/, '')) : l.carName].filter(Boolean).join(' \u00b7 '))}${l.fun ? ' \u00b7 fun run' : ''}</span></span><span class="ms-r"><b>${ord(l.place)}</b><span class="sub">${l.total} pts${l.others ? ` \u00b7 beat ${l.beat} of ${l.others}` : ''}</span></span></a>`;
 function statsHTML() {
   const head = `${back('#/me', 'My garage')}<h1>My stats</h1>${tabs('stats')}`; if (!D.lines.length) return head + empty;
   const {lines, html} = filtered(), s = summary(lines);
@@ -90,7 +106,28 @@ function statsHTML() {
     <div class="card"><h3>Field beaten</h3><div class="row ms-head"><span class="ms-big">${fieldBig(s)}</span><span class="sub grow">${s.others ? `You finished ahead of ${s.beat} of the ${s.others} drivers you faced, adding up every run.` : 'Nobody else has raced in your classes yet.'}</span></div>${trend(lines)}</div>
     <div class="card"><h3>What costs you points</h3><p class="sub">Penalty points over ${s.runs} run${s.runs === 1 ? '' : 's'}</p>${penaltyBars(s)}</div>
     <div class="card"><h3>More numbers</h3>${[['Best finish', s.bestPlace ? ord(s.bestPlace) : '\u2014'], ['Average finish', s.avgPlace ? one(s.avgPlace) : '\u2014'], ['Finished runs', `${s.finished} of ${s.runs}`], ['Clean runs (no penalties)', `${s.clean} of ${s.runs}`], ['Average drive time', clock(s.avgTimeMs)]].map(([l, v]) => `<div class="ms-line"><span>${l}</span><b>${v}</b></div>`).join('')}</div>
-    <h2>Runs</h2>${[...lines].reverse().map(l => `<a class="card ms-run" href="${runHref(l)}"><span class="grow"><b>${esc(l.event)}</b><span class="sub">${esc([l.cls, l.carName].filter(Boolean).join(' \u00b7 '))}${l.fun ? ' \u00b7 fun run' : ''}</span></span><span class="ms-r"><b>${ord(l.place)}</b><span class="sub">${l.total} pts${l.others ? ` \u00b7 beat ${l.beat} of ${l.others}` : ''}</span></span></a>`).join('')}`;
+    <h2>Runs</h2>${[...lines].reverse().map(l => runCard(l)).join('')}`;
+}
+
+// One truck's whole story: this garage's runs with it plus what earlier owners' records brought along.
+function truckHTML() {
+  const id = V.run[0], head = back('#/me', 'My garage'); if (D.carId !== id) return head + '<h1>Truck history</h1><p class="muted">Loading\u2026</p>';
+  const c = D.car, lines = D.lines.filter(l => l.carId === id), last = lines.at(-1);
+  if (!c && !last) return head + '<h1>Truck history</h1><div class="card"><p>This truck isn\u2019t in your garage.</p></div>';
+  const me = summary(lines), had = recordTotals(c?.pedigree, ownerMark(D.uid, id)), KEYS = ['events', 'runs', 'wins', 'podiums', 'finished', 'beat', 'others'];
+  const all = Object.fromEntries(KEYS.map(k => [k, me[k] + (had?.[k] || 0)]));
+  const byId = new Map(D.events.map(e => [e.contest.id, e])), rows = lines.map(l => ({carId: id, place: l.place, of: byId.get(l.cid)?.results.find(d => d.classId === l.classId)?.rows.length || 0, class: l.cls, c: byId.get(l.cid)?.contest}));
+  const won = mergePedigree(c?.pedigree, [...pedigreeFrom(rows, c ? G.contests() : [], id, 'you', eventStart), ...truckTitles(D.titles, D.lines, id).map(t => titleEntry(t, 'you'))]).filter(p => p.kind !== 'record');
+  const num = c?.number || last?.carNumber, field = s => s.others ? (s.runs >= 5 ? Math.round(s.beat / s.others * 100) + '%' : `${s.beat} of ${s.others}`) : '\u2014';
+  const LINES = [['Events', s => s.events], ['Runs', s => s.runs], ['Finished runs', s => s.finished], ['Podiums', s => s.podiums], ['Wins', s => s.wins], ['Field beaten', field]];
+  return `${head}<h1>${num ? `#${esc(num)} ` : ''}${esc(c?.name || last.carName || 'Truck')}</h1><p class="sub">${esc([c?.model, c?.scale || last?.scale].filter(Boolean).join(' \u00b7 '))}</p>
+    ${c ? '' : '<p class="note">This truck isn\u2019t in your garage any more. These are the results you had with it.</p>'}
+    <div class="ms-tiles">${tile(all.events, all.events === 1 ? 'event' : 'events')}${tile(all.runs, all.runs === 1 ? 'run' : 'runs')}${tile(all.wins, all.wins === 1 ? 'win' : 'wins')}${tile(all.podiums, all.podiums === 1 ? 'podium' : 'podiums')}</div>
+    ${!all.runs ? '<div class="card"><p><b>No results yet.</b></p><p class="sub">Pick this truck when you register. Its history starts once those results are final.</p></div>'
+      : had ? `<div class="card"><h3>Who ran it</h3><table class="ms-own"><thead><tr><td></td><th scope="col">You</th><th scope="col">Before you</th><th scope="col">Total</th></tr></thead><tbody>${LINES.map(([l, f]) => `<tr><th scope="row">${l}</th><td>${f(me)}</td><td>${f(had)}</td><td><b>${f(all)}</b></td></tr>`).join('')}</tbody></table></div>`
+      : `<div class="card"><h3>Record</h3>${[['Field beaten', field(me)], ['Finished runs', `${me.finished} of ${me.runs}`], ['Clean runs (no penalties)', `${me.clean} of ${me.runs}`], ['Best finish', ord(me.bestPlace)]].map(([l, v]) => `<div class="ms-line"><span>${l}</span><b>${v}</b></div>`).join('')}</div>`}
+    ${won.length ? `<div class="card"><h3>Trophies</h3>${won.map(p => `<div class="ms-line"><span>${esc(pedigreeLine(p))}</span></div>`).join('')}</div>` : ''}
+    ${lines.length ? `<h2>${had ? 'Your runs' : 'Runs'}</h2>${[...lines].reverse().map(l => runCard(l, true)).join('')}` : ''}`;
 }
 
 function trucksHTML() {
