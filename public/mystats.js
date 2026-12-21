@@ -1,0 +1,131 @@
+import {eventStart} from './lib/regwindow.js';
+import {fmtTime} from './lib/scoring.js';
+import {myLines, driversOf, summary, compareTrucks, runReport, finished, MIN_RUNS} from './lib/driverstats.js';
+// My stats (#/me/stats), truck comparison (#/me/trucks) and run reports (#/me/run/{cid}/{classId}/{runId}).
+// Everything comes from contests/{cid}/results (see lib/driverstats.js), so only classes whose results are final count.
+// Private: a signed-in person sees their own runs and their youth drivers' runs, nobody else's.
+let G = {}, D = null, V = {driver: '', season: '', cls: '', a: '', b: ''};
+export function initMyStats(deps) {
+  G = deps;
+  document.addEventListener('change', e => { const t = e.target.closest('[data-dst]'); if (!t || !D) return; V[t.dataset.dst] = t.value; if (t.dataset.dst === 'driver') { V.cls = V.a = V.b = ''; } draw(); });
+}
+const esc = s => G.esc(s), $ = s => document.querySelector(s);
+const ord = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
+const pts = n => `${n} point${Math.abs(n) === 1 ? '' : 's'}`, one = n => String(Math.round(n * 10) / 10), clock = ms => ms == null ? '\u2014' : fmtTime(ms).replace(/\.\d$/, '');
+
+// Every event a person registered for, with their entry and its final results.
+export async function enteredEvents(uid) {
+  const got = await Promise.all(G.contests().map(async c => {
+    let e = null; try { e = await G.db().get(`contests/${c.id}/entries/${uid}`); } catch (x) {}
+    if (!e) return null;
+    let results = []; try { results = await G.db().list(`contests/${c.id}/results`); } catch (x) {}
+    return {contest: c, date: String(eventStart(c) || ''), season: G.seasonKey(c) || '', entry: e, results};
+  }));
+  return got.filter(Boolean).sort((a, b) => b.date.localeCompare(a.date));
+}
+
+export async function statsPage(app, p, unsubs) {
+  const user = G.user();
+  if (!user) { D = null; app.innerHTML = '<div class="card"><h1>My stats</h1><p>Sign in to see your stats.</p><a class="btn pri" href="#/signin">Sign in</a></div>'; return; }
+  const here = location.hash; if (D?.uid !== user.uid) { D = null; V = {driver: '', season: '', cls: '', a: '', b: ''}; }
+  V.page = p[1]; V.run = p.slice(2);
+  if (D) draw(); else app.innerHTML = '<div class="card"><h1>My stats</h1><p class="muted">Loading\u2026</p></div>';
+  let turn = 0;
+  const load = async () => {
+    if (!G.contestsReady()) return;
+    const mine = ++turn, events = await enteredEvents(user.uid);
+    if (mine !== turn || location.hash !== here || G.user()?.uid !== user.uid) return;
+    D = {uid: user.uid, events, lines: myLines(events, user.uid)}; draw();
+  };
+  let t = null; const soon = () => { clearTimeout(t); t = setTimeout(() => load().catch(() => {}), 150); };
+  unsubs.push(G.onContests(soon), G.onComps(soon), () => { clearTimeout(t); turn++; });
+  await load();
+}
+
+function draw() {
+  const app = $('#app'); if (!app || !D || !/^#\/me\/(stats|trucks|run)/.test(location.hash)) return;
+  app.innerHTML = V.page === 'run' ? runHTML() : V.page === 'trucks' ? trucksHTML() : statsHTML();
+}
+const back = (href, label) => `<p><a href="${href}">\u2190 ${label}</a></p>`;
+const tabs = on => `<div class="tabs"><a class="tab ${on === 'stats' ? 'on' : ''}" href="#/me/stats">Stats</a><a class="tab ${on === 'trucks' ? 'on' : ''}" href="#/me/trucks">Compare trucks</a></div>`;
+const pick = (key, label, opts, val) => `<label class="ms-pick"><span class="sub">${label}</span><select data-dst="${key}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === val ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+const empty = '<div class="card"><p><b>No results yet.</b></p><p class="sub">Your stats start with your first scored run. Runs count once the organizer marks that class\u2019s results final.</p></div>';
+
+// The driver, season and class pickers, and the runs they leave. Season views skip fun runs; the career view has everything.
+function filtered(withClass = true) {
+  const drivers = driversOf(D.lines, 'Me'); if (!drivers.some(d => d.id === V.driver)) V.driver = drivers[0]?.id || '';
+  const mine = D.lines.filter(l => l.driver === V.driver), seasons = [];
+  [...mine].reverse().forEach(l => { if (l.season && !l.fun && !seasons.includes(l.season)) seasons.push(l.season); });
+  if (V.season !== 'all' && !seasons.includes(V.season)) V.season = seasons[0] || 'all';
+  const inSeason = mine.filter(l => V.season === 'all' || (l.season === V.season && !l.fun)), classes = [...new Set(inSeason.map(l => l.cls))].sort();
+  if (!classes.includes(V.cls)) V.cls = '';
+  const lines = inSeason.filter(l => !withClass || !V.cls || l.cls === V.cls);
+  const html = `<div class="row wrap ms-picks">${drivers.length > 1 ? pick('driver', 'Driver', drivers.map(d => [d.id, d.name]), V.driver) : ''}${pick('season', 'Season', [...seasons.map(s => [s, G.seasonName(s) || 'Season']), ['all', 'Career']], V.season)}${withClass && classes.length > 1 ? pick('cls', 'Class', [['', 'All classes'], ...classes.map(c => [c, c])], V.cls) : ''}</div>`;
+  return {lines, html};
+}
+const tile = (v, l) => `<div class="ms-tile"><b>${v}</b><span>${l}</span></div>`;
+const fieldBig = s => s.others ? (s.runs >= 5 ? Math.round(s.field * 100) + '%' : `${s.beat} of ${s.others}`) : '\u2014';
+const runHref = l => `#/me/run/${l.cid}/${l.classId}/${l.runId}`;
+
+function trend(lines) {
+  const l = lines.filter(x => x.others).slice(-20); if (new Set(l.map(x => x.cid)).size < 3) return '<p class="sub">The trend chart starts after three events.</p>';
+  const W = 320, H = 84, step = W / l.length, bw = Math.min(24, step - 4);
+  return `<svg class="ms-trend" viewBox="0 0 ${W} ${H + 18}" role="img" aria-label="Field beaten in each run, oldest first. The numbers are in the run list below.">
+    ${[0, 0.5, 1].map(v => `<line x1="0" x2="${W}" y1="${H - v * (H - 14)}" y2="${H - v * (H - 14)}"/>`).join('')}
+    ${l.map((x, i) => { const v = x.beat / x.others, h = Math.max(2, v * (H - 14)), cx = i * step + step / 2;
+      return `<a href="${runHref(x)}"><title>${esc(x.event)}, ${esc(x.cls)}: ${ord(x.place)}, ahead of ${x.beat} of ${x.others}</title><rect class="hit" x="${i * step}" y="0" width="${step}" height="${H}"/><rect x="${cx - bw / 2}" y="${H - h}" width="${bw}" height="${h}" rx="3"/>${i === 0 || i === l.length - 1 ? `<text x="${cx}" y="${H - h - 3}" text-anchor="middle">${Math.round(v * 100)}%</text>` : ''}</a>`; }).join('')}
+    <text x="0" y="${H + 14}">Oldest</text><text x="${W}" y="${H + 14}" text-anchor="end">Latest</text></svg>`;
+}
+function penaltyBars(s) {
+  if (!s.penalties.length) return '<p>No penalties. Clean driving!</p>';
+  const max = s.penalties[0].pts;
+  return s.penalties.map(p => `<div class="ms-bar"><span>${esc(p.name)}<i>${p.n} time${p.n === 1 ? '' : 's'}</i></span><div><b style="width:${Math.max(3, Math.round(p.pts / max * 100))}%"></b></div><em>+${p.pts}</em></div>`).join('')
+    + (s.penalties.length > 1 ? `<p class="note"><b>Focus:</b> ${esc(s.penalties[0].name)} is ${Math.round(s.penalties[0].pts / s.penaltyPts * 100)}% of your penalty points.</p>` : '');
+}
+function statsHTML() {
+  const head = `${back('#/me', 'My garage')}<h1>My stats</h1>${tabs('stats')}`; if (!D.lines.length) return head + empty;
+  const {lines, html} = filtered(), s = summary(lines);
+  return `${head}${html}
+    <div class="ms-tiles">${tile(s.events, s.events === 1 ? 'event' : 'events')}${tile(s.runs, s.runs === 1 ? 'run' : 'runs')}${tile(s.wins, s.wins === 1 ? 'win' : 'wins')}${tile(s.podiums, s.podiums === 1 ? 'podium' : 'podiums')}</div>
+    <div class="card"><h3>Field beaten</h3><div class="row ms-head"><span class="ms-big">${fieldBig(s)}</span><span class="sub grow">${s.others ? `You finished ahead of ${s.beat} of the ${s.others} drivers you faced, adding up every run.` : 'Nobody else has raced in your classes yet.'}</span></div>${trend(lines)}</div>
+    <div class="card"><h3>What costs you points</h3><p class="sub">Penalty points over ${s.runs} run${s.runs === 1 ? '' : 's'}</p>${penaltyBars(s)}</div>
+    <div class="card"><h3>More numbers</h3>${[['Best finish', s.bestPlace ? ord(s.bestPlace) : '\u2014'], ['Average finish', s.avgPlace ? one(s.avgPlace) : '\u2014'], ['Finished runs', `${s.finished} of ${s.runs}`], ['Clean runs (no penalties)', `${s.clean} of ${s.runs}`], ['Average drive time', clock(s.avgTimeMs)]].map(([l, v]) => `<div class="ms-line"><span>${l}</span><b>${v}</b></div>`).join('')}</div>
+    <h2>Runs</h2>${[...lines].reverse().map(l => `<a class="card ms-run" href="${runHref(l)}"><span class="grow"><b>${esc(l.event)}</b><span class="sub">${esc([l.cls, l.carName].filter(Boolean).join(' \u00b7 '))}${l.fun ? ' \u00b7 fun run' : ''}</span></span><span class="ms-r"><b>${ord(l.place)}</b><span class="sub">${l.total} pts${l.others ? ` \u00b7 beat ${l.beat} of ${l.others}` : ''}</span></span></a>`).join('')}`;
+}
+
+function trucksHTML() {
+  const head = `${back('#/me', 'My garage')}<h1>Compare trucks</h1>${tabs('trucks')}`; if (!D.lines.length) return head + empty;
+  const {lines, html} = filtered(false), T = new Map();
+  lines.forEach(l => { if (l.carId) T.set(l.carId, {id: l.carId, name: l.carName || 'Truck', num: l.carNumber, scale: l.scale, lines: [...(T.get(l.carId)?.lines || []), l]}); });
+  const list = [...T.values()].sort((a, b) => b.lines.length - a.lines.length || a.name.localeCompare(b.name));
+  if (list.length < 2) return `${head}${html}<div class="card"><p><b>${list.length ? 'Only one of your trucks has' : 'None of your trucks have'} results here.</b></p><p class="sub">Pick a truck from your garage when you register, and it builds its own record. Two trucks with results can be compared.</p></div>`;
+  if (!T.has(V.a)) V.a = list.find(t => t.id !== V.b).id; if (!T.has(V.b) || V.b === V.a) V.b = list.find(t => t.id !== V.a).id;
+  const A = T.get(V.a), B = T.get(V.b), a = summary(A.lines), b = summary(B.lines), c = compareTrucks(a, b);
+  const show = (id, s) => ({runs: s.runs, wins: s.wins, podiums: `${s.podiums} of ${s.runs}`, field: fieldBig(s), pen: one(s.penaltyPerRun || 0), fin: `${s.finished} of ${s.runs}`, time: clock(s.avgTimeMs)})[id];
+  const cell = (r, side, s) => `<td class="${r.better === side ? 'best' : ''}">${show(r.id, s)}${r.better === side ? '<span class="ms-vh"> (better)</span>' : ''}</td>`;
+  const f = c.rows.find(r => r.id === 'field').better, opts = other => list.filter(t => t.id !== other).map(t => [t.id, (t.num ? '#' + t.num + ' ' : '') + t.name]);
+  const note = !c.enough ? `Each truck needs ${MIN_RUNS} runs before one can be called better.` : f ? `<b>${esc((f === 'a' ? A : B).name)} is your stronger truck so far,</b> going by field beaten.` : 'These two are even so far, going by field beaten.';
+  return `${head}${html}<div class="card"><div class="row ms-vs">${pick('a', 'Truck', opts(V.b), V.a)}${pick('b', 'Against', opts(V.a), V.b)}</div>
+    <table class="ms-cmp"><tbody>${c.rows.map(r => `<tr>${cell(r, 'a', a)}<th scope="row">${r.label}</th>${cell(r, 'b', b)}</tr>`).join('')}</tbody></table></div><p class="note">${note}</p>`;
+}
+
+function runHTML() {
+  const [cid, classId, runId] = V.run, l = D.lines.find(x => x.cid === cid && x.classId === classId && x.runId === runId);
+  const head = back('#/me/stats', 'My stats') + '<h1>Run report</h1>';
+  if (!l) return head + '<div class="card"><p>This run isn\u2019t in your results. If the class was reopened, it comes back once the results are final again.</p></div>';
+  const rows = D.events.find(e => e.contest.id === cid)?.results.find(d => d.classId === classId)?.rows || [], r = runReport(l, rows);
+  const by = g => g.pts ? pts(g.pts) : g.ms ? `${(g.ms / 1000).toFixed(1)} seconds` : 'nothing';
+  const gap = r.behind ? (r.behind.pts || r.behind.ms ? `${by(r.behind)} behind the winner` : 'Tied with the winner') : r.ahead ? `Won by ${by(r.ahead)}` : l.others ? 'Shared the win' : 'The only run in the class';
+  const items = l.buttons.filter(b => l.counts[b.id]).map(b => [`${b.label} \u00d7 ${l.counts[b.id]}`, b.pts * l.counts[b.id]]), extra = l.total - items.reduce((t, x) => t + x[1], 0);
+  if (extra) items.push([l.pointOut ? 'Point out' : l.timedOut ? 'Out of time' : 'Adjustment', extra]);
+  const lab = Object.fromEntries(l.buttons.map(b => [b.id, b])), marks = l.marks.filter(m => lab[m.b]?.pts > 0), end = Math.max(l.timeMs || 0, ...marks.map(m => m.t), 1);
+  const missing = l.buttons.filter(b => b.pts > 0).reduce((n, b) => n + (l.counts[b.id] || 0), 0) - marks.length;
+  const what = r.whatIf ? `<b>What if:</b> with one less \u201c${esc(r.whatIf.label)}\u201d you would have finished ${ord(r.whatIf.place)}${r.whatIf.onTime ? ', on the faster time' : ''}.`
+    : l.pointOut ? 'This run ended on a point-out.' : l.timedOut ? 'This run ran out of time.' : r.worst && l.place > 1 ? `No single penalty changed your place. \u201c${esc(r.worst.label)}\u201d cost you the most: +${r.worst.pts}.` : !r.worst ? '<b>Clean run:</b> no penalties at all.' : '';
+  return `${head}<p class="sub">${esc([l.event, l.cls, l.carName].filter(Boolean).join(' \u00b7 '))}${l.driver.endsWith('#self') ? '' : ' \u00b7 ' + esc(l.name.replace(/\s*\([^()]*\)\s*$/, ''))}</p>
+    <div class="card row ms-head"><span class="ms-big">${ord(l.place)}</span><span class="grow">of ${r.of} run${r.of === 1 ? '' : 's'}<span class="sub ms-block">${gap}</span></span></div>
+    <div class="card"><h3>Your score</h3>${items.map(([a, b]) => `<div class="ms-line"><span>${esc(a)}</span><b>${b > 0 ? '+' : ''}${b}</b></div>`).join('')}<div class="ms-line ms-total"><span>Total \u00b7 ${fmtTime(l.timeMs)}</span><b>${pts(l.total)}</b></div>${l.pauses ? `<p class="sub">${l.pauses} time out${l.pauses > 1 ? 's' : ''} taken.</p>` : ''}</div>
+    ${marks.length ? `<div class="card"><h3>When penalties happened</h3><div class="ms-tl" aria-hidden="true">${marks.map(m => `<i style="left:${m.t / end * 100}%"></i>`).join('')}</div><div class="row sub" style="justify-content:space-between" aria-hidden="true"><span>Start</span><span>${clock(end)}</span></div>${marks.map(m => `<div class="ms-line"><span>${clock(m.t)}</span><b>${esc(lab[m.b].label)}</b></div>`).join('')}${missing > 0 ? `<p class="sub">${missing} more ${missing === 1 ? 'was' : 'were'} added without a time.</p>` : ''}</div>` : ''}
+    ${what ? `<p class="note">${what}</p>` : ''}<p><a class="btn" href="#/c/${esc(cid)}/results">Full class results</a></p>`;
+}
+export const runLink = (cid, classId, runId) => `#/me/run/${cid}/${classId}/${runId}`;

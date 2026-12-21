@@ -18,6 +18,8 @@ import {eventStats} from './lib/stats.js';
 import {makeIdentity, chosenName} from './lib/identity.js';
 import {classUsage, splitRequest, placeInLine} from './lib/waitlist.js';
 import {qrSVG} from './lib/qr.js';
+import {initMyStats, statsPage} from './mystats.js';
+import {resultChanges, stable} from './lib/driverstats.js';
 import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile, shrinkPhoto, carNum} from './profile.js';
 import {SLOTS, slotOf, mapsToNotes, parseWav, fromB64} from './lib/sounds.js';
 import {ask} from './lib/ask.js';
@@ -45,6 +47,7 @@ async function main() {
   // Every live feed notes when it last delivered data, so a bug report can show a stalled feed.
   { const w = db.watch.bind(db); db.watch = (p, cb) => w(p, v => { feedSeen(p); cb(v); }); }
   initBugs({db: () => db, user: () => user, esc, toast, state: diagState});
+  initMyStats({db: () => db, user: () => user, esc, contests: () => CONTESTS || [], contestsReady: () => !!CONTESTS, onContests, onComps, seasonKey: c => contestSeasonId(c), seasonName: id => seasonById(id)?.name || ''});
   initProfile({db: () => db, user: () => user, hello: (f, l) => setHelloName(f, l), esc, toast, contests: () => CONTESTS || [], rankClass, fmtTime, state: ST, isOrg: () => !!user?.admin || myComps().length > 0});
   document.addEventListener('click', e => { const t = e.target.closest?.('[data-a],[data-bug],button,a.tab'); if (t) blog('tap ' + (t.dataset.a || t.dataset.bug || '') + ' "' + (t.textContent || '').trim().slice(0, 30) + '"'); }, true);
   initOrgs({db: () => db, user: () => user, esc, toast, idToken: () => db.idToken(), sk: n => skLines(n), setApps: n => { const b = $('#appn'); if (b) { b.textContent = n || ''; b.hidden = !n; } },
@@ -118,6 +121,7 @@ function route() {
   ST_last = null; applyTheme(''); { const bk = $('#brk'); if (bk) bk.hidden = true; } document.documentElement.style.removeProperty('--acc');
   if (p[0] === 'signin') return signInPage();
   if (p[0] === 'bugs') return bugsPage(app, unsubs);
+  if (p[0] === 'me' && ['stats', 'trucks', 'run'].includes(p[1])) return statsPage(app, p, unsubs);
   if (p[0] === 'me') return profilePage(app);
   if (p[0] === 'apply') return applyPage(app, unsubs);
   if (p[0] === 'admin') return adminPage(app, unsubs);
@@ -197,6 +201,19 @@ const CHECKIN_JOBS = ['present', 'tech', 'pay', 'undopay', 'free', 'walkin'];
 const TAB_JOBS = {dash: null, setup: ['setup'], checkin: CHECKIN_JOBS, run: ['judges', 'order', 'calls'], scores: ['editscore', 'disputes'], prizes: ['prizes', 'vote'], shine: ['vote']};
 const tabOk = t => !(t in TAB_JOBS) || STAFF() || (!!TAB_JOBS[t] && CAN(TAB_JOBS[t]));
 // Organizer-only data starts once we know this person runs the event (admin or organizer); moderators get what their jobs need.
+// Driver stats read one saved results document per class (lib/driverstats.js). An organizer's open screen keeps them right:
+// written when a class is marked final, rewritten when a score, name or truck changes later, removed when it's reopened.
+let settleT = null;
+function settleSoon() {
+  if (!ST.results || settleT) return;   // only screens that may write them watch them
+  settleT = setTimeout(async () => { settleT = null; const cid = ST.cid;
+    if (!ST.c || !ST.results || !ST.loaded.runs || !ST.loaded.scores || navigator.onLine === false) return;
+    for (const x of resultChanges({contest: ST.c, runs: ST.runs, scores: ST.scores, saved: ST.results})) {
+      const k = x.classId, was = (ST.settled = ST.settled || {})[k], v = x.doc ? stable(x.doc) : '', n = was?.v === v ? was.n + 1 : 1; if (n > 3) continue;   // refused by the server: don't try forever
+      ST.settled[k] = {v, n}; await (x.doc ? db.setQuiet(`contests/${cid}/results/${x.classId}`, x.doc, false) : db.del(`contests/${cid}/results/${x.classId}`)).catch(() => {});
+    }
+  }, 2000);
+}
 function staffSubs() {
   const cid = ST.cid; if (!cid || ST.staffOn || !TEAM()) return; ST.staffOn = true;
   const full = STAFF();
@@ -204,6 +221,7 @@ function staffSubs() {
   if (full) unsubs.push(db.watch('rulesets', r => { ST.rulesets = r.sort((a, b) => a.name.localeCompare(b.name)); const sel = $('#rssel'); if (sel) { const v = sel.value; sel.innerHTML = rsOptions(); sel.value = v; } }));
   unsubs.push(db.watch(`contests/${cid}/judges`, j => { ST.unlocked = j; if (ST.tab === 'run') draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/checks`, x => { ST.checks = x; if (['run', 'dash'].includes(ST.tab) && !ST.dragging) draw(ST.tab); }));
+  if (full || CAN('prizes') || CAN('editscore')) unsubs.push(() => { clearTimeout(settleT); settleT = null; }, db.watch(`contests/${cid}/results`, x => { ST.results = x; settleSoon(); }));
   if (full || CAN('editscore')) unsubs.push(db.watch(`contests/${cid}/audit`, x => { ST.audit = x.sort((p, q) => q.at - p.at); if (ST.tab === 'scores' && !ST.editingLock) draw(ST.tab); }));
   if (full && ST.c?.compId) { unsubs.push(db.watch('plans/' + ST.c.compId, p => { ST.plan = p; })); unsubs.push(db.watch('config/tiers', d => { ST.tiers = d?.list || null; })); }
   if (full) unsubs.push(db.watch(`contests/${cid}/activity`, x => { ST.activity = x.sort((p, q) => q.at - p.at).slice(0, 200); if (ST.tab === 'dash') draw(ST.tab); }));
@@ -224,13 +242,13 @@ function judgeWatch(cid) {
 }
 function contestPage(cid, tab) {
   clearSubs(); ST = {cid, tab, runs: [], entries: [], scores: [], live: null, c: null, loaded: {}};
-  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } liveSync(cid, c); followPack(c.compId || '', c.soundSet || ''); if ((c.compId || '') !== ST.spComp) { ST.spUn?.(); ST.spComp = c.compId || ''; ST.spUn = watchSponsors(ST.spComp); } staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
+  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } settleSoon(); liveSync(cid, c); followPack(c.compId || '', c.soundSet || ''); if ((c.compId || '') !== ST.spComp) { ST.spUn?.(); ST.spComp = c.compId || ''; ST.spUn = watchSponsors(ST.spComp); } staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/ssEntries`, x => { ST.ssEntries = x; ssRefresh(); }));
-  unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; settleSoon(); resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/classes`, u => { ST.classUse = u?.use || null; if (ST.tab === 'register') document.querySelectorAll('.spots[data-k]').forEach(el => { const k = (ST.c.classes || []).find(x => x.id === el.dataset.k); if (k) el.innerHTML = spotsPill(k); }); }));
   unsubs.push(db.watch(`contests/${cid}/live/schedule`, s => { const prev = ST.sched; ST.sched = s; schedArrived(prev, s); }));
-  unsubs.push(db.watch(`contests/${cid}/scores`, r => { ST.scores = r; ST.loaded.scores = true; resultSounds(ST.tab); draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/scores`, r => { ST.scores = r; ST.loaded.scores = true; settleSoon(); resultSounds(ST.tab); draw(ST.tab); }));
   if (user) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { if (ST.judgeDoc && !j && !STAFF()) { J = {}; toast('An organizer removed you from judging. Enter the judge PIN to judge again.', null, 12000); } ST.judgeDoc = j; if (j) judgeWatch(cid); swapBanner(); draw(ST.tab); }));
   if (user) unsubs.push(db.watch(`contests/${cid}/entries/${user.uid}`, e => { ST.mine = e; draw(ST.tab); }));
 }
@@ -2693,7 +2711,7 @@ document.addEventListener('click', async e => {
     if (typed === null) return;
     const cid = ST.cid, comp = ST.c.compId, paths = [];
     toast('Deleting…', null, 30000);
-    for (const col of ['entries', 'runs', 'scores', 'cards', 'seats', 'breaks', 'sigs', 'judges', 'live', 'private', 'disputes', 'prizes', 'commonPrizes', 'prizeCodes', 'prizeCosts', 'shipping', 'ssEntries', 'ballots', 'perks']) {
+    for (const col of ['entries', 'runs', 'scores', 'cards', 'seats', 'breaks', 'sigs', 'judges', 'live', 'private', 'disputes', 'prizes', 'commonPrizes', 'prizeCodes', 'prizeCosts', 'shipping', 'ssEntries', 'ballots', 'perks', 'results']) {
       const docs = col === 'entries' ? ST.entries : col === 'runs' ? ST.runs : col === 'scores' ? ST.scores : col === 'cards' ? ST.cards : col === 'seats' ? ST.seats : col === 'breaks' ? ST.breaks : await db.list(`contests/${cid}/${col}`).catch(() => []);
       (docs || []).forEach(d => paths.push(`contests/${cid}/${col}/${d.id}`));
     }

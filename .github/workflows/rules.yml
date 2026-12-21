@@ -50,6 +50,7 @@ jobs:
           npm i --no-save --prefix /tmp/pw playwright@1
           /tmp/pw/node_modules/.bin/playwright install --with-deps chromium
           NODE_PATH=/tmp/pw/node_modules node test/smoke/tabs.mjs
+          NODE_PATH=/tmp/pw/node_modules node test/smoke/stats.mjs
 
       - name: Look for rules tests
         id: rules
