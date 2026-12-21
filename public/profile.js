@@ -93,7 +93,7 @@ function carForm(c) {
 }
 // Car numbers are 1 to 999 now: older trucks with letters, a 0 or 4 digits are asked to change.
 const badNote = () => { const bad = [...(GAR?.pr && normNumber(GAR.pr.carNumber) === null ? [`your default number (${GAR.pr.carNumber})`] : []), ...(GAR?.cars || []).filter(c => normNumber(c.number) === null).map(c => `${c.name} (${c.number})`)];
-  return bad.length ? `<div class="note warnline"><b>Please pick a new car number</b> for ${bad.map(esc).join(', ')}. Car numbers are 1 to 999, digits only (04 becomes 4). Registration asks for this too.</div>` : ''; };
+  return bad.length ? `<div class="note warnline"><b>Please pick a new car number</b> for ${bad.map(esc).join(', ')}. Car numbers are 1 to 999, digits only (04 becomes 4), and 666 isn\u2019t allowed. Registration asks for this too.</div>` : ''; };
 const dupNote = () => (d => d.length ? `<div class="note">Two trucks have the same number: ${d.map(esc).join(', ')}. Give each truck its own number so judges and the scoreboard can tell them apart.</div>` : '')(dupNumbers(GAR?.cars || [], dflt()));
 // Swap one element for new HTML, keeping whatever is on screen where it is.
 function swap(el, html) { if (!el) return null; const t = document.createElement('div'); t.innerHTML = html.trim(); const n = t.firstElementChild; el.replaceWith(n); return n; }
