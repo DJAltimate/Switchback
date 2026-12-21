@@ -289,8 +289,14 @@ html,body,button,a,input,select,label,summary,.btn,[data-a]{touch-action:manipul
 .sjslot.over{outline:2px dashed var(--acc,#44d62c)}
 .smv{display:flex;gap:4px}.smv .btn{padding:4px 8px}
 .jpal{flex-wrap:wrap;gap:6px;margin-top:6px}
-.jchip{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--line);border-radius:999px;padding:4px 6px 4px 10px;background:var(--card);cursor:grab;font-size:14px}
-.jchip b{font-size:12px;opacity:.7}
+/* Judge roster colors: the same in every theme, and always next to words, never color alone. */
+.js-seat{--jb:#2b7a3b;--jt:#fff}.js-soon{--jb:#f5821f;--jt:#1b1408}.js-standby{--jb:#ffd93b;--jt:#1b1408}.js-off{--jb:#c22a2a;--jt:#fff}
+.jkey{flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:13px}.jkey span{display:inline-flex;align-items:center;gap:5px}
+.jdot{width:12px;height:12px;border-radius:50%;background:var(--jb);border:1px solid rgba(0,0,0,.35)}
+.jchip{display:inline-flex;align-items:center;gap:8px;border:1.5px solid rgba(0,0,0,.35);border-radius:12px;padding:5px 6px 5px 12px;background:var(--jb);color:var(--jt);font-size:15px;font-weight:600;line-height:1.2}
+.jchip[draggable]{cursor:grab}.jchip b{font-size:12px}.jchip small{display:block;font-size:12px;font-weight:500}
+.jbtn{min-width:36px;min-height:36px;padding:0 8px;border:1.5px solid currentColor;border-radius:9px;background:none;color:inherit;font:600 13px var(--body);cursor:pointer}
+:root .pill[class*=js-]{background:var(--jb);color:var(--jt)}.pill[class*=js-] .rm{color:inherit}
 @media (max-width:700px){
   .sched.staff .srow{grid-template-columns:22px 26px 1fr auto;grid-template-areas:"h n t m" "h n s s" "h n j j"}
   .sched.staff .srow>.sh{grid-area:h}.sched.staff .srow>.sn{grid-area:n}.sched.staff .srow>.stime{grid-area:t}.sched.staff .srow>.sname{grid-area:s}.sched.staff .srow>.sj{grid-area:j}.sched.staff .srow>.smv{grid-area:m}

@@ -199,6 +199,28 @@ check((await page.evaluate(() => location.hash)) === `#/c/${cid}/judge` && !(awa
   check(errors.length === before, 'no errors in the Show & Shine season flow' + (errors.length > before ? ': ' + errors.slice(before).join('; ') : ''));
   await seed(false); await o.close(); await page.waitForTimeout(400);
 }
+// Judge roster colors in Run control: seat, about to compete, standby, off duty, and the off/on duty buttons recolor at once.
+{
+  const o = await ctx.newPage(); await o.route(/^https?:\/\/(?!localhost)/, r => r.abort()); await o.goto(base + 'favicon.svg');
+  const seed = on => o.evaluate(([cid, on]) => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'), c = d[`contests/${cid}`], co = c.courses[0].id, P = `contests/${cid}/`;
+    const k = (c.classes.find(x => x.courseId === co) || {}).id, J = {'sr-seat': 'Pat Lee', 'sr-soon': 'Sam Cole', 'sr-by': 'Robin Diaz', 'sr-off': 'Kim Park'};
+    for (const [u, name] of Object.entries(J)) { if (on) d[`${P}judges/${u}`] = {name, off: u === 'sr-off'}; else delete d[`${P}judges/${u}`]; }
+    if (on) { c.judgesPerRun = 2; d[`${P}seats/${co}`] = {lead: {uid: 'sr-seat', name: 'Pat Lee'}, second: {uid: 'sr-soon', name: 'Sam Cole'}};
+      d[`${P}runs/sr-run`] = {uid: 'sr-soon', courseId: co, classId: k, state: 'called', calledAt: Date.now(), present: true, tech: true, paid: true, seq: 1, display: 'Sam C.'}; }
+    else { delete c.judgesPerRun; delete d[`${P}seats/${co}`]; delete d[`${P}runs/sr-run`]; }
+    localStorage.setItem('rcc_demo', JSON.stringify(d)); }, [cid, on]);
+  const colors = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.jchip')].map(b => [b.dataset.u, (b.className.match(/js-(\w+)/) || [])[1]])));
+  const before = errors.length;
+  await seed(true); await page.goto(`${base}#/c/${cid}/run`);
+  for (const v of ['courses', 'schedule']) {
+    await page.click(`[data-a=rcview][data-v=${v}]`); await page.waitForTimeout(400); const got = await colors();
+    check(got['sr-seat'] === 'seat' && got['sr-soon'] === 'soon' && got['sr-by'] === 'standby' && got['sr-off'] === 'off', `judge roster colors (${v} view) ` + JSON.stringify(got));
+  }
+  await page.click('.jchip[data-u=sr-by] [data-a=joff]'); await page.waitForTimeout(400); const off = (await colors())['sr-by'];
+  await page.click('.jchip[data-u=sr-by] [data-a=jon]'); await page.waitForTimeout(400); const on = (await colors())['sr-by'];
+  check(off === 'off' && on === 'standby' && errors.length === before, `off duty turns a judge red and back to yellow (${off}, ${on})`);
+  await page.click('[data-a=rcview][data-v=courses]'); await seed(false); await o.close(); await page.waitForTimeout(400);
+}
 // My sponsor work: a sponsor's prizes in this event show up, with no "connection is slow" note.
 {
   const o = await ctx.newPage(); await o.route(/^https?:\/\/(?!localhost)/, r => r.abort()); await o.goto(base + 'favicon.svg');
