@@ -309,6 +309,39 @@ function prizesBox(sc, s) {
     <p class="sub">${sc.final ? `The ${sc.word} is final. Hand each prize over when you\u2019re ready.` : `Winners so far. Prizes are handed over once the ${sc.word} is marked final.`} Only drivers who meet the ${sc.word} minimum can win.${staff ? ' Hold a place to wait for a review, for example if cheating is alleged.' : ''}</p>
     ${groups.map(([cls, rows]) => one(cls, rows)).join('')}</div>`;
 }
+// The standings of a season or series, added up from every published event that counts for it.
+async function standingsFor(c, sc, counted) {
+  const {se} = sc, events = []; let missed = false;
+  for (const e of counted.filter(x => x.published)) {
+    try { const [runs, scores] = await Promise.all([G.db().list(`contests/${e.id}/runs`), G.db().list(`contests/${e.id}/scores`)]); events.push({id: e.id, name: e.name, date: eventStart(e) || '', classes: (e.classes || []).filter(k => classCounts(k, c.classes, se)), runs, scores}); } catch (x) { missed = true; }
+  }
+  events.sort((a, b) => a.date.localeCompare(b.date));
+  const held = events.filter(e => e.scores.some(s => s.status === 'final')).length, all = counted.filter(x => x.published).length;
+  const over = sc.final || seasonStatus(se, today()) === 'past';
+  const min = sc.x ? seriesMinimum(over ? all : held, sc.x.minRule) : minOf(se, held, all);
+  return {at: Date.now(), missed, se: se.id, scope: sc.id, min, held, s: seasonStandings(events.filter(e => e.scores.some(s => s.status === 'final')), {points: sc.points, bestN: sc.bestN, minEvents: min})};
+}
+const countedIn = (sc, evs) => evs.filter(e => contestSeasonId(e) === sc.se.id && (sc.x ? contestSeriesId(e) === sc.x.id : e.countsSeason !== false));
+// The titles an account's drivers hold in seasons and series marked final with champions shown. Not while 1st place is
+// held for review or a tie waits for the organizer. entered = ids of the events they entered.
+const TITLES = {};
+export async function titlesOf(uid, entered) {
+  const out = [];
+  for (const se of SEASONS) {
+    const c = compById(se.compId); if (!c) continue;
+    for (const sid of ['', ...seriesList(se).map(x => x.id)]) {
+      const sc = scopeOf(se, sid); if (!sc.final || !sc.awards) continue;
+      const counted = countedIn(sc, (G.contests() || []).filter(e => e.compId === c.id)); if (!counted.some(e => entered.includes(e.id))) continue;
+      const key = se.id + ':' + sc.id; if (!TITLES[key] || Date.now() - TITLES[key].at > 300e3) TITLES[key] = await standingsFor(c, sc, counted);
+      if (TITLES[key].missed) { delete TITLES[key]; continue; }   // an event didn't load: no title on part of the results
+      TITLES[key].s.byClass.forEach(k => {
+        const w = prizePlaces(k.rows, tieDecision(se.ties, tieKey(sc.id, k.name), titleOf(k.rows).map(r => r.driver)))[1]; if (!w?.rows || se.prizeHold?.[holdKey(sc.id, k.name, 1)]) return;
+        w.rows.filter(r => r.driver.startsWith(uid + '#')).forEach(r => out.push({scope: sc.name, cls: k.name, driver: r.driver, co: !!w.co, date: TITLES[key].s.events.at(-1)?.date || '', events: Object.keys(r.perEvent)}));
+      });
+    }
+  }
+  return out;
+}
 async function loadSeason(c, se, evs) {
   lastSeason = [c, se, evs];
   const box = document.getElementById('season'); if (!box) return;
@@ -316,20 +349,12 @@ async function loadSeason(c, se, evs) {
   const staff = isOrgOf(c.id) || !!G.user()?.admin;
   const series = seriesList(se).filter(x => staff || evs.some(e => e.published && contestSeriesId(e) === x.id));
   const sc = scopeOf(se, series.some(x => x.id === SEASONTAB.scope) ? SEASONTAB.scope : '');
-  const counted = evs.filter(e => contestSeasonId(e) === se.id && (sc.x ? contestSeriesId(e) === sc.x.id : e.countsSeason !== false));
+  const counted = countedIn(sc, evs);
   const key = se.id + ':' + sc.id + ':' + counted.map(e => e.id).join(','), hit = SEASON[key];
   const chips = series.length ? `<div class="row wrap schedf scopes">${[['', 'Whole season'], ...series.map(x => [x.id, x.name])].map(([v, l]) => `<button class="chip ${(sc.x?.id || '') === v ? 'on' : ''}" data-o="seasonscope" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>` : '';
   if (!hit || Date.now() - hit.at > 60e3) {
     if (!hit) box.innerHTML = chips + `<p class="muted">Adding up the ${sc.word}\u2026</p>`;
-    const events = [];
-    for (const e of counted.filter(x => x.published)) {
-      try { const [runs, scores] = await Promise.all([G.db().list(`contests/${e.id}/runs`), G.db().list(`contests/${e.id}/scores`)]); events.push({id: e.id, name: e.name, date: eventStart(e) || '', classes: (e.classes || []).filter(k => classCounts(k, c.classes, se)), runs, scores}); } catch (x) {}
-    }
-    events.sort((a, b) => a.date.localeCompare(b.date));
-    const held = events.filter(e => e.scores.some(s => s.status === 'final')).length, all = counted.filter(x => x.published).length;
-    const over = sc.final || seasonStatus(se, today()) === 'past';
-    const min = sc.x ? seriesMinimum(over ? all : held, sc.x.minRule) : minOf(se, held, all);
-    SEASON[key] = {at: Date.now(), se: se.id, scope: sc.id, min, held, s: seasonStandings(events.filter(e => e.scores.some(s => s.status === 'final')), {points: sc.points, bestN: sc.bestN, minEvents: min})};
+    SEASON[key] = await standingsFor(c, sc, counted);
   }
   const {s, min, held} = SEASON[key], el = document.getElementById('season'); if (!el) return;
   if (staff && !sc.x) releaseNumbers(c, se, s);
