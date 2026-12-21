@@ -20,4 +20,5 @@ assert.deepEqual(seeds.map(s => [s.classId, s.num, s.holder]), [['cc-a', '7', 'a
 const w = wanted([{compClassId: 'cc-a', num: '07', holder: 'p#self'}, {compClassId: 'cc-a', num: '7', holder: 'p#kid:1'}, {compClassId: '', num: '5', holder: 'p#self'}, {compClassId: 'cc-b', num: '', holder: 'p#self'}]);
 assert.deepEqual(w.map(s => s.classId + s.num + s.holder), ['cc-a7p#self', 'cc-a7p#kid:1']);
 assert.deepEqual(clashes(w), ['cc-a~7']);
+assert.equal(normNumber('666'), null, '666 is not allowed'); assert.equal(normNumber('0666'), null); assert.match(numberError('666'), /isn.t allowed/); assert.equal(normNumber('665'), '665');
 console.log('numbers ok');

@@ -536,7 +536,7 @@ async function numberCheck(c, counts, self, kidCounts, carsFor, kidIds, kidNames
     if (!Number(counts[k.id])) continue;
     const cc = comp?.classes?.length && !eventOnly(k, comp.classes, se) ? compClassOf(k, comp.classes) : null;
     const one = (key, holder, who) => { const car = carsFor[k.id]?.[key], num = car ? car.number : key === 's0' ? dflt : '';
-      if (num && normNumber(num) === null) throw `${car ? `${car.name}\u2019s number` : 'Your default car number'} "${num}" isn\u2019t a car number any more. Numbers are 1 to 999, digits only. Change it in My garage, then register.`;
+      if (num && normNumber(num) === null) throw `${car ? `${car.name}\u2019s number` : 'Your default car number'} "${num}" isn\u2019t a car number any more. Numbers are 1 to 999, digits only, and 666 isn\u2019t allowed. Change it in My garage, then register.`;
       slots.push({compClassId: cc?.id || '', num, holder, name: who, cls: k.name}); };
     try {
       for (let t = 0; t < (Number(self[k.id]) || 0); t++) one(`s${t}`, `${user.uid}#self`, name);

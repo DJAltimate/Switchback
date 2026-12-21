@@ -8,13 +8,15 @@
 // that. A holder who falls below is quietly released (the organizer's screen does it); a number held over from last
 // season stays until two events of the new season are in.
 
+// Numbers nobody may race with.
+export const BANNED = ['666'];
 // The cleaned-up number, or '' for blank. Throws nothing: use numberError to explain a bad one.
 export function normNumber(s) {
   const t = String(s ?? '').trim(); if (!t) return '';
   if (!/^\d{1,4}$/.test(t)) return null;
-  const n = Number(t); return n >= 1 && n <= 999 ? String(n) : null;
+  const n = Number(t); return n >= 1 && n <= 999 && !BANNED.includes(String(n)) ? String(n) : null;
 }
-export const numberError = s => normNumber(s) === null ? `"${String(s).trim()}" isn\u2019t a car number. Numbers are 1 to 999, digits only.` : '';
+export const numberError = s => normNumber(s) !== null ? '' : BANNED.includes(String(Number(String(s).trim()))) ? `#${Number(String(s).trim())} isn\u2019t allowed. Pick another number.` : normNumber(s) === null ? `"${String(s).trim()}" isn\u2019t a car number. Numbers are 1 to 999, digits only.` : '';
 export const validNumber = s => normNumber(s) !== null;
 
 export const numberDocId = (compId, classId, num) => `${compId}~${classId}~${num}`;
