@@ -429,7 +429,7 @@ Stored in `prizeplans/{id}` (+ `items`), `competitions/{id}/inventory` and `cont
 
 **Show and Shine (Best in Show by scale).** Turn it on in **Manage → Setup → Show and Shine**.
 - Each contestant enters **one** truck in **one** scale (1/18, 1/24 or 1/30), so nobody can win more than one scale. They enter on the registration form (picking a truck from My garage brings its photo and scale), and staff can add, change or remove an entry at check-in (the "Show and Shine" button on a driver's card, with a photo).
-- Cars in My garage now have a **Scale** field.
+- Cars in My garage have a scale (see "Brands, models and sorting"). A 1/32 truck competes with 1/30.
 - **Open voting** in Setup. That turns on a big QR code on the **TV** tab and sends a phone alert to drivers with alerts on. "Hide QR code" puts the TV back to the scoreboard.
 - Voters scan the code (no sign-in). Screen 1: who's voting on this phone (add kids by first name, up to 6). Screen 2: "I'm here with…", where they pick every driver they came with; there's no going back. Screen 3: one favorite per scale for each person, with the trucks of the people they came with greyed out. One set of ballots per phone.
 - **Voting station:** "Open a voting station" opens the same flow for a shared tablet; it resets for the next person.
@@ -534,6 +534,13 @@ Firebase's own sign-in emails come from noreply@…firebaseapp.com and often lan
 - Show and Shine uses the chosen truck's number.
 
 **After deploying:** publish the updated `firestore.rules` (the number field on garage trucks).
+
+### Brands, models and sorting
+
+- **Brand and Model** are menus. A listed model fills in its scale. **Other** (model), **Other brand** and **Custom Build** open a box to type in, and then the driver picks the scale. **Body or version** is optional.
+- **Trucks saved before the menus** show a suggested match from their old text ("Is this Axial SCX24, Bronco?"). Nothing changes until the driver taps **Looks right**, **Change** or **Keep as written**.
+- **Sort by** scale, brand and model (the default), car number, or name, in either direction. **Group by scale** adds a heading per scale. The choice is remembered on that phone.
+- **To add a brand or model**, edit `LIST` in `public/lib/trucks.js` and the count in `test/trucks.test.mjs`.
 
 ## Sign-in codes for the home-screen app
 
