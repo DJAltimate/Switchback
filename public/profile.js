@@ -189,7 +189,7 @@ export async function profileClick(a, t, app) {
     const name = $('#cf_name').value.trim(); if (!name) { G.toast('Give the car a name.'); return true; }
     const old = t.dataset.id, id = old || 'car' + Date.now().toString(36), f = $('#cf_photo').files[0], d = {name: name.slice(0, 40), number: normNumber($('#cf_num').value), model: $('#cf_model').value.trim().slice(0, 60), notes: $('#cf_notes').value.trim().slice(0, 600), scale: $('#cf_scale').value, ...(old ? {} : {ts: Date.now()})};
     if (d.number === null) { G.toast(numberError($('#cf_num').value)); return true; }
-    if (f) { try { d.photo = await shrinkPhoto(f); } catch (e) { G.toast(e.message); return true; } }
+    if (f) { try { d.photo = await shrinkPhoto(f); d.photoAt = Date.now(); } catch (e) { G.toast(e.message); return true; } }
     t.disabled = true; t.textContent = 'Saving\u2026';
     try { await G.db().set(`profiles/${user.uid}/cars/${id}`, d); } catch (e) { t.disabled = false; t.textContent = 'Save car'; throw e; }
     const c = {...(GAR.cars.find(x => x.id === id) || {}), ...d, id};
