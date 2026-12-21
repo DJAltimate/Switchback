@@ -308,6 +308,17 @@ service cloud.firestore {
       allow create: if validBug(request.resource.data);
       allow read, update, delete: if isAdmin();
     }
+    // A moderator's class change is one class switched on or off, nothing else: either one class taken off, or one
+    // added at the end that is an exact copy of a competition class (same name, scale, fees and rules).
+    function classToggle(was, now) {
+      let a = was.get('classes', []); let b = now.get('classes', []);
+      return (b.size() == a.size() - 1 && a.hasAll(b)) || (b.size() == a.size() + 1 && b.hasAll(a) && addedFromComp(was, b[a.size()]));
+    }
+    function addedFromComp(was, k) {
+      return k.keys().hasOnly(['id', 'compClassId', 'name', 'scale', 'courseId', 'feeAdult', 'feeYoung', 'rules'])
+        && get(/databases/$(database)/documents/competitions/$(was.get('compId', ''))).data.get('classes', [])
+          .hasAny([{'id': k.compClassId, 'name': k.name, 'scale': k.scale, 'feeAdult': k.feeAdult, 'feeYoung': k.feeYoung, 'rules': k.rules}]);
+    }
     match /contests/{cid} {
       allow read: if true;
       // Organizers add events while their competition's plan is in force (see planOk).
@@ -318,7 +329,8 @@ service cloud.firestore {
         // Moderators with the prizes job mark a class's results final (or reopen it) and move a prize down a place.
         || (modCan(cid, 'prizes') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['prizeFinal', 'prizeSkip']))
         // Moderators with "Event setup" pick the event's season and series, whether it counts, and switch its classes on/off.
-        || (modCan(cid, 'setup') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seasonId', 'seriesId', 'countsSeason', 'classes']));
+        || (modCan(cid, 'setup') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seasonId', 'seriesId', 'countsSeason', 'classes'])
+            && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['classes']) || classToggle(resource.data, request.resource.data)));
       allow delete: if isAdmin() || isOrg(resource.data.get('compId', ''));
 
       match /entries/{uid} {

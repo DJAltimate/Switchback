@@ -145,7 +145,18 @@ test('series and ties: organizers keep series on the season; moderators with the
   await assertFails(updateDoc(d(scoped, 'seasons/s1'), { ties: {} }), 'event-limited moderators can\'t settle season ties');
   await assertSucceeds(updateDoc(d(help, 'contests/open'), { seasonId: 's1', seriesId: 'cup', countsSeason: false }));
   await assertFails(updateDoc(d(help, 'contests/open'), { name: 'renamed' }), 'nothing else in setup');
-  await assertSucceeds(updateDoc(d(help, 'contests/open'), { classes: [{ id: 'k1', compClassId: 'cc-a', name: 'A', feeAdult: 10, feeYoung: 5 }] }), 'classes on/off');
+  // Classes on/off: one competition class added exactly as the competition has it, or one taken off. No fee edits.
+  await updateDoc(d(mod, 'competitions/comp1'), { classes: [{ id: 'cc-a', name: 'A', scale: '1/24', feeAdult: 10, feeYoung: 5, rules: '' }, { id: 'cc-b', name: 'B', scale: '', feeAdult: 10, feeYoung: 5, rules: '' }] });
+  const ka = { id: 'k1', compClassId: 'cc-a', name: 'A', scale: '1/24', courseId: '', feeAdult: 10, feeYoung: 5, rules: '' };
+  const kb = { id: 'k2', compClassId: 'cc-b', name: 'B', scale: '', courseId: '', feeAdult: 10, feeYoung: 5, rules: '' };
+  await assertSucceeds(updateDoc(d(help, 'contests/open'), { classes: [ka] }), 'switch a class on');
+  await assertFails(updateDoc(d(help, 'contests/open'), { classes: [{ ...ka, feeAdult: 0 }] }), 'can\'t change a fee');
+  await assertFails(updateDoc(d(help, 'contests/open'), { classes: [ka, { ...kb, feeYoung: 0 }] }), 'added class must match the competition');
+  await assertFails(updateDoc(d(help, 'contests/open'), { classes: [ka, { ...kb, compClassId: 'cc-x', name: 'X' }] }), 'only competition classes');
+  await assertFails(updateDoc(d(help, 'contests/open'), { classes: [ka, kb, { ...kb, id: 'k3' }] }), 'one at a time');
+  await assertSucceeds(updateDoc(d(help, 'contests/open'), { classes: [ka, kb] }), 'switch another on');
+  await assertSucceeds(updateDoc(d(help, 'contests/open'), { classes: [kb] }), 'switch one off');
+  await assertSucceeds(updateDoc(d(mod, 'contests/open'), { classes: [{ ...kb, feeAdult: 15 }] }), 'organizers still set event fees');
   await assertSucceeds(updateDoc(d(mod, 'seasons/s1'), { classesOff: ['cc-a'] }));
   await assertFails(updateDoc(d(mod, 'seasons/s1'), { classesOff: 'cc-a' }), 'classesOff must be a list');
   await assertSucceeds(updateDoc(d(mod, 'competitions/comp1'), { classes: [{ id: 'cc-a', name: 'A' }], classesMigrated: true }), 'organizers keep the class list');
