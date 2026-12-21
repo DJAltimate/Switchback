@@ -74,3 +74,15 @@ import {RULESETS} from '../public/lib/rulesets.js';
   assert.equal(tvClock(st, 42300, lim, st + 500000, {pausedAt: st + 1000}).text, '0:42.3');            // a stop still wins
   console.log('time out tests passed');
 }
+{ // when each scored item happened (driver stats)
+  const {runMarks} = await import('../public/lib/scoring.js');
+  const tap = (b, t, d = 1) => ({b, d, t});
+  assert.deepEqual(runMarks({gate: 1, roll: 1}, [tap('roll', 9000), tap('gate', 4000)]), [{b: 'gate', t: 4000}, {b: 'roll', t: 9000}]);
+  assert.deepEqual(runMarks({gate: 1}, [tap('gate', 1000), tap('gate', 2000), tap('gate', 2500, -1)]), [{b: 'gate', t: 1000}]);   // a minus undoes the latest plus
+  assert.deepEqual(runMarks({gate: 2}, [tap('gate', 1000), tap('gate', null)]), [{b: 'gate', t: 1000}]);   // fixed later: time unknown
+  assert.deepEqual(runMarks({gate: 2}, [tap('gate', 1000)], [tap('gate', 1100), tap('gate', 5000)]), [{b: 'gate', t: 1100}, {b: 'gate', t: 5000}]);   // the partner caught both
+  assert.deepEqual(runMarks({gate: 1}, [tap('gate', 1000)], [tap('gate', 1100)]), [{b: 'gate', t: 1000}]);   // tie: the lead's
+  assert.deepEqual(runMarks({gate: 0, roll: 1}, [{b: 'gate', t: 1000}, {b: 'roll', t: 3000}]), [{b: 'roll', t: 3000}]);   // an organizer's edit keeps what still counts
+  assert.deepEqual(runMarks({gate: 3}, undefined), []);   // typed in by hand
+  console.log('run marks tests passed');
+}
