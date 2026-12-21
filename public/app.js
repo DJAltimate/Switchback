@@ -13,6 +13,7 @@ import {cardSig, compareCards, canFinalize} from './lib/twojudge.js';
 import {BUILD} from './build.js';
 import {paint, afterPaint} from './lib/paint.js';
 import {planSchedule, cycleTimes, orderChanged, sameFamily, openSeats} from './lib/schedule.js';
+import {ROSTER, judgeStatus, nextRun, sortRoster} from './lib/roster.js';
 import {eventStats} from './lib/stats.js';
 import {makeIdentity, chosenName} from './lib/identity.js';
 import {classUsage, splitRequest, placeInLine} from './lib/waitlist.js';
@@ -735,7 +736,7 @@ function runControl() {
   ST.rcInit = true; ST.prevDeck = deckKey; ST.prevAlert = alertKey;
   const view = ST.rcView || (() => { try { return localStorage.getItem('sb_rcview'); } catch (e) { return null; } })() || 'courses';
   const seg = `<div class="seg"><button class="${view === 'courses' ? 'on' : ''}" data-a="rcview" data-v="courses">Courses</button><button class="${view === 'schedule' ? 'on' : ''}" data-a="rcview" data-v="schedule">Full schedule</button></div>`;
-  if (view === 'schedule') { paint($('#tabbody'), seg + checksHTML() + dutyPalette() + notReady() + schedHTML(schedRows(), true) + '<p class="sub">Drag \u2807 (or use \u25b2\u25bc) to move a run in its course\u2019s line. A judge you pick stays with the run unless they go off duty, take a break, or would be judging family; the schedule then picks someone else.</p>'); return; }
+  if (view === 'schedule') { paint($('#tabbody'), seg + checksHTML() + judgeRoster(q.courses, true) + notReady() + schedHTML(schedRows(), true) + '<p class="sub">Drag \u2807 (or use \u25b2\u25bc) to move a run in its course\u2019s line. A judge you pick stays with the run unless they go off duty, take a break, or would be judging family; the schedule then picks someone else.</p>'); return; }
   paint($('#tabbody'), seg + checksHTML() + (q.alerts.length ? q.alerts.map(a => `<div class="note"><b>${esc(nm(a.uid))}</b> is judging ${esc(c.courses.find(x => x.id === a.courseId).name)} but is ${a.reason}. Relieve them. Suggested: ${q.replacements.slice(0, 3).map(v => `<button class="btn sm" data-a="swap" data-c="${a.courseId}" data-u="${a.uid}" data-n="${v.uid}">${esc(v.name)}</button>`).join(' ') || 'no free volunteer present'} <button class="btn sm warn" data-a="relieve" data-c="${a.courseId}" data-u="${a.uid}">Just remove</button></div>`).join('') : '')
   + c.courses.map(co => { const o = q.courses[co.id];
     return `<div class="course"><h3>${esc(co.name)}</h3>
@@ -745,9 +746,9 @@ function runControl() {
     ${o.onDeck.map((r, i) => `<div class="deck row"><div class="grow"><b>${esc(dn(r))}</b> <span class="sub">${esc(cls(r.classId))}</span></div>${i === 0 && !o.called && !o.running ? `<button class="btn pri sm" data-a="st" data-r="${r.id}" data-v="called">Call</button>` : ''}<button class="btn sm" data-a="st" data-r="${r.id}" data-v="back">To back</button></div>`).join('') || '<div class="muted">Nobody ready. Check people in and tick tech.</div>'}
     ${TWO() ? `<div class="sub" style="margin-top:10px">Scoring seats</div><div class="row"><span class="pill">Lead: ${esc(seatDoc(co.id).lead?.name || 'open')}</span><span class="pill">Second: ${esc(seatDoc(co.id).second?.name || 'open')}</span>${seatDoc(co.id).lead || seatDoc(co.id).second ? `<button class="btn sm" data-a="clearseat" data-c="${co.id}">Clear seats</button>` : ''}</div>` : ''}
     <div class="sub" style="margin-top:10px">Judges on duty</div>
-    <div class="row">${(dutyMap()[co.id] || []).map(u => `<span class="pill">${esc(nm(u))} <button class="rm" data-a="relieve" data-c="${co.id}" data-u="${u}">✕</button></span>`).join('') || '<span class="muted">None</span>'}
+    <div class="row">${(dutyMap()[co.id] || []).map(u => `<span class="pill js-${rosterStatus(u, q.courses).key}">${esc(nm(u))} <button class="rm" data-a="relieve" data-c="${co.id}" data-u="${u}">✕</button></span>`).join('') || '<span class="muted">None</span>'}
     <select data-a="addj" data-c="${co.id}"><option value="">+ add judge</option>${vols.filter(v => !(dutyMap()[co.id] || []).includes(v.uid)).map(v => `<option value="${v.uid}">${esc(v.name)} (${v.tag})</option>`).join('')}</select></div></div>`; }).join('')
-    + (removeJudgesHTML() ? `<div class="card">${removeJudgesHTML()}</div>` : '')
+    + judgeRoster(q.courses, false)
     + '<p class="sub">Judges score on the Judge tab. "End run (no score)" skips scoring; you can add a score later under Scores.</p>');
 }
 // Tech can change which truck an entry runs (a parent swapping trucks between kids on the day).
@@ -1060,11 +1061,20 @@ function notReady() {
   return `<details class="card"><summary><b>${list.length} run${list.length > 1 ? 's' : ''} not on the schedule yet</b> <span class="sub">\u00b7 they join when the driver is marked present, teched and paid on Check-in</span></summary>
     ${list.map(({r, miss}) => `<div class="deck row"><div class="grow"><b>${esc(r.display)}</b> <span class="sub">${esc(cls(r.classId))}</span></div>${miss.map(m => `<span class="pill w">${m}</span>`).join('')}</div>`).join('')}</details>`;
 }
-function dutyPalette() {
-  const duty = onDutyJudges(), off = (ST.unlocked || []).filter(j => j.off), loads = PLAN?.loads || {};
-  return `<div class="card"><b>Judges on duty</b> <span class="sub">· runs scored or scheduled. Drag a judge onto a run, or pick from its list.</span>
-   <div class="row jpal">${duty.map(u => `<span class="jchip" draggable="true" data-u="${u}">${esc(shortName(personName(u)))} <b>${loads[u] || 0}</b><button class="rm" data-a="joff" data-u="${u}" title="Off duty">✕</button></span>`).join('') || '<span class="muted">No judges yet. Judges unlock the Judge tab with the PIN.</span>'}</div>
-   ${off.length ? `<div class="row"><span class="sub">Off duty:</span>${off.map(j => `<button class="chip" data-a="jon" data-u="${j.id}">+ ${esc(shortName(j.name || j.email || 'Judge'))}</button>`).join('')}</div>` : ''}${removeJudgesHTML()}</div>`;
+// Where one judge stands right now: {key, note} for the roster colors (see lib/roster.js).
+function rosterStatus(u, courses) {
+  let seat = '', assigned = '';
+  Object.entries(seatsNow()).forEach(([co, us]) => { const i = us.indexOf(u); if (i >= 0) seat = (TWO() ? (i ? 'Second, ' : 'Lead, ') : '') + courseName(co); });
+  if (!seat) { const co = dutyCourse(u); if (co) assigned = courseName(co); }
+  return judgeStatus({off: (ST.unlocked || []).some(j => j.id === u && j.off), onBreak: (ST.breaks || []).some(b => b.uid === u && b.status === 'open'), seat, assigned, run: nextRun(courses, uid => samePerson(uid, u))});
+}
+// Every judge at the event, color coded. drag: the schedule view, where a judge can be dragged onto a run.
+function judgeRoster(courses, drag) {
+  const ids = new Set([...onDutyJudges(), ...(ST.unlocked || []).map(j => j.id), ...Object.values(dutyMap()).flat()]), loads = PLAN?.loads || {};
+  const list = sortRoster([...ids].map(u => ({u, name: shortName(personName(u)), pinOff: (ST.unlocked || []).some(j => j.id === u && j.off), ...rosterStatus(u, courses)})));
+  return `<div class="card"><b>Judge roster</b> <span class="sub">· number = runs scored or scheduled.${drag ? ' Drag a judge onto a run, or pick from its list.' : ''}</span>
+   ${list.length ? `<div class="row jkey">${ROSTER.map(k => `<span><i class="jdot js-${k.key}"></i>${k.label} <b>${list.filter(x => x.key === k.key).length}</b></span>`).join('')}</div>` : ''}
+   <div class="row jpal">${list.map(x => `<span class="jchip js-${x.key}" ${drag && x.key !== 'off' ? 'draggable="true"' : ''} data-u="${x.u}"><span>${esc(x.name)} <b>${loads[x.u] || 0}</b><small>${esc(x.note)}</small></span>${x.pinOff ? `<button class="jbtn" data-a="jon" data-u="${x.u}">On duty</button>` : `<button class="jbtn" data-a="joff" data-u="${x.u}" title="Off duty" aria-label="Take ${esc(x.name)} off duty">✕</button>`}</span>`).join('') || '<span class="muted">No judges yet. Judges unlock the Judge tab with the PIN.</span>'}</div>${removeJudgesHTML()}</div>`;
 }
 // Organizers and admins can take a judge off the event's PIN list: off duty, out of any seat, and they must enter the PIN again.
 function removeJudgesHTML() {
