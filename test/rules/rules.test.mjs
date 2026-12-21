@@ -591,6 +591,7 @@ test('garage: profile and truck fields are limited', async () => {
   await assertFails(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', carNumber: '0' }), 'no 0');
   await assertFails(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', carNumber: '07' }), 'no leading zero');
   await assertFails(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', carNumber: 'A1' }), 'digits only');
+  await assertFails(setDoc(d(me, 'profiles/driver1/cars/t3'), { name: 'Big', number: '666', ts: NOW }), '666 is not allowed');
   await assertFails(setDoc(d(me, 'profiles/driver1/cars/t3'), { name: 'Big', number: '1000', ts: NOW }));
   await assertSucceeds(setDoc(d(me, 'profiles/driver1/cars/t3'), { name: 'Big', number: '999', ts: NOW }));
   await assertFails(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', birthday: '2015-01-01' }));
@@ -790,6 +791,7 @@ test('car numbers: drivers claim a free number for themselves; holders and organ
   await assertSucceeds(setDoc(d(me, 'numbers/comp1~cc-a~7'), rec()));
   await assertSucceeds(getDoc(d(anon(), 'numbers/comp1~cc-a~7')));
   await assertSucceeds(setDoc(d(me, 'numbers/comp1~cc-a~8'), rec({ num: '8', holder: 'driver1#kid:abc' })), 'for their youth driver');
+  await assertFails(setDoc(d(me, 'numbers/comp1~cc-a~666'), rec({ num: '666' })), '666 is not allowed');
   await assertFails(setDoc(d(them, 'numbers/comp1~cc-a~9'), rec({ num: '9' })), 'not for someone else');
   await assertFails(setDoc(d(me, 'numbers/comp1~cc-a~10'), rec({ num: '11' })), 'id must match');
   await assertFails(setDoc(d(me, 'numbers/comp1~cc-a~0'), rec({ num: '0' })));

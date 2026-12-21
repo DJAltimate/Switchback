@@ -259,7 +259,7 @@ service cloud.firestore {
     // Anyone can file a bug report (create only); only admins can read, triage or delete them.
     // Driver profile and garage: each person's own.
     // Car numbers are 1 to 999 (or blank).
-    function carNumOk(n) { return n is string && (n == '' || n.matches('[1-9][0-9]{0,2}')); }
+    function carNumOk(n) { return n is string && (n == '' || (n.matches('[1-9][0-9]{0,2}') && n != '666')); }
     match /profiles/{uid} {
       allow read, delete: if signedIn() && request.auth.uid == uid;
       allow create, update: if signedIn() && request.auth.uid == uid
