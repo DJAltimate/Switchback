@@ -271,7 +271,11 @@ service cloud.firestore {
       }
       match /cars/{car} {
         allow read, delete: if signedIn() && request.auth.uid == uid;
-        allow create, update: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['name', 'number', 'model', 'notes', 'photo', 'ts', 'scale', 'pedigree', 'from', 'photoAt', 'classNumbers'])
+        allow create, update: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['name', 'number', 'model', 'notes', 'photo', 'ts', 'scale', 'pedigree', 'from', 'photoAt', 'classNumbers', 'brand', 'kit', 'body', 'typed'])
+          && request.resource.data.get('brand', '') is string && request.resource.data.get('brand', '').size() <= 40
+          && request.resource.data.get('kit', '') is string && request.resource.data.get('kit', '').size() <= 60
+          && request.resource.data.get('body', '') is string && request.resource.data.get('body', '').size() <= 60
+          && request.resource.data.get('typed', false) is bool
           && request.resource.data.get('pedigree', []) is list && request.resource.data.get('pedigree', []).size() <= 200
           && request.resource.data.get('classNumbers', {}) is map && request.resource.data.get('classNumbers', {}).size() <= 60
           && carNumOk(request.resource.data.get('number', ''))

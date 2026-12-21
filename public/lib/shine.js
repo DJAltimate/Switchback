@@ -11,6 +11,11 @@ const startOf = c => String(c?.start || '').slice(0, 10);
 
 export const seasonOf = c => String(c?.seasonKey || '').trim() || String(c?.season || '').trim() || startOf(c).slice(0, 4);
 
+// The Best in Show group a truck's own scale belongs to at this event ('' = none). 1/32 trucks compete with 1/30,
+// unless the event votes on 1/32 by itself.
+export const shineScale = (scale, scales) => ((scales || []).includes(scale) ? scale : scale === '1/32' && (scales || []).includes('1/30') ? '1/30' : '');
+export const shineScaleName = (s, scales) => (s === '1/30' && !(scales || []).includes('1/32') ? '1/30 or 1/32' : s);
+
 export const truckKey = e => (e?.carId ? 'car:' + e.carId : e?.carName ? 'name:' + (e.uid || e.id || '') + ':' + norm(e.carName) : '');
 
 // What the winning entry looks like when it is saved on the contest (vote.winnerTrucks), so later events

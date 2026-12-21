@@ -1,4 +1,4 @@
-import {seasonOf, truckKey, priorEvents, pastWinners, needEntries, pastWinOf, winnerTruck, freshSince, photoProblem} from '../public/lib/shine.js';
+import {seasonOf, truckKey, priorEvents, pastWinners, needEntries, pastWinOf, winnerTruck, freshSince, photoProblem, shineScale, shineScaleName} from '../public/lib/shine.js';
 import assert from 'node:assert/strict';
 
 assert.equal(seasonOf({start: '2027-03-06'}), '2027', 'season defaults to the start year');
@@ -47,4 +47,9 @@ assert.equal(photoProblem({photo: 'x', photoAt: Date.parse('2026-12-20T00:00:00Z
 assert.match(photoProblem({photo: 'x', photoAt: Date.parse('2026-12-01T00:00:00Z')}, ev), /older than/);
 assert.match(photoProblem({photo: 'x'}, ev), /older than/, 'no date: take a new one');
 assert.match(photoProblem({name: 'T'}, ev), /no photo/);
+// 1/32 trucks compete with 1/30 for Best in Show
+const S3 = ['1/18', '1/24', '1/30'];
+assert.deepEqual(['1/32', '1/30', '1/24', '1/10', ''].map(x => shineScale(x, S3)), ['1/30', '1/30', '1/24', '', '']);
+assert.equal(shineScale('1/32', ['1/18']), ''); assert.equal(shineScale('1/32', ['1/30', '1/32']), '1/32');
+assert.equal(shineScaleName('1/30', S3), '1/30 or 1/32'); assert.equal(shineScaleName('1/24', S3), '1/24');
 console.log('shine ok');

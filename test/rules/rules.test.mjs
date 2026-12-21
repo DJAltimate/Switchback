@@ -616,6 +616,12 @@ test('garage: profile and truck fields are limited', async () => {
   await assertFails(setDoc(d(me, 'profiles/driver1/cars/t3'), { ...car, name: 'x'.repeat(41) }));
   await assertFails(setDoc(d(me, 'profiles/driver1/cars/t3'), { ...car, number: '12345' }));
   await assertFails(setDoc(d(me, 'profiles/driver1/cars/t3'), { ...car, owner: 'driver2' }));
+  const listed = { ...car, brand: 'Axial', kit: 'SCX24', body: 'Bronco', typed: false };
+  await assertSucceeds(setDoc(d(me, 'profiles/driver1/cars/t2'), listed));
+  await assertFails(setDoc(d(me, 'profiles/driver1/cars/t2'), { ...listed, brand: 'x'.repeat(41) }));
+  await assertFails(setDoc(d(me, 'profiles/driver1/cars/t2'), { ...listed, kit: 'x'.repeat(61) }));
+  await assertFails(setDoc(d(me, 'profiles/driver1/cars/t2'), { ...listed, body: 'x'.repeat(61) }));
+  await assertFails(setDoc(d(me, 'profiles/driver1/cars/t2'), { ...listed, typed: 'no' }));
   await assertFails(setDoc(d(me, 'profiles/driver1/cars/t3'), { ...car, photo: 'x'.repeat(300001) }));
 });
 
