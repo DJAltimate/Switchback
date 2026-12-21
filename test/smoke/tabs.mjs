@@ -174,6 +174,38 @@ check((await page.evaluate(() => location.hash)) === `#/c/${cid}/judge` && !(awa
   check(errors.length === before, 'no errors in the point-out undo' + (errors.length > before ? ': ' + errors.slice(before).join('; ') : ''));
   await seed(false); await other5.close(); await page.waitForTimeout(400);
 }
+// Final scores say when each item was tapped (driver stats), with one judge or two, even if the judge's page reloads mid-run.
+for (const two of [false, true]) {
+  const o = await ctx.newPage(); await o.route(/^https?:\/\/(?!localhost)/, r => r.abort()); await o.goto(base + 'favicon.svg');
+  const rid = 'smokemarks', who = two ? 'two judges' : 'one judge';
+  const seed = on => o.evaluate(([cid, on, two, rid]) => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'), c = d[`contests/${cid}`], co = c.courses[0].id, p = `contests/${cid}/`;
+    const keys = [`${p}judges/demo-admin`, `${p}seats/${co}`, `${p}runs/${rid}`, `${p}scores/${rid}`, `${p}cards/${rid}_demo-admin`, `${p}cards/${rid}_smoke-j`];
+    keys.forEach(k => delete d[k]); delete c.judgesPerRun;
+    if (on) { if (two) c.judgesPerRun = 2; d[keys[0]] = {off: false, name: 'Demo Admin'}; d[keys[1]] = {lead: {uid: 'demo-admin', name: 'Demo Admin'}, second: two ? {uid: 'smoke-j', name: 'Pat Lee'} : null};
+      d[keys[2]] = {uid: 'smoke-d', courseId: co, classId: (c.classes[0] || {}).id || 'k', state: 'running', startedAt: Date.now() - 5000, stoppedMs: null, present: true, tech: true, paid: true, seq: 1, display: 'Marks Driver'}; }
+    localStorage.setItem('rcc_demo', JSON.stringify(d)); }, [cid, on, two, rid]);
+  const get = path => page.evaluate(k => JSON.parse(localStorage.getItem('rcc_demo') || '{}')[k] || null, `contests/${cid}/${path}`);
+  const before = errors.length;
+  await page.goto(`${base}#/c/${cid}/info`); await page.waitForTimeout(400); await seed(true); await page.goto(`${base}#/c/${cid}/judge`);
+  const [a, b] = await page.waitForSelector('[data-a=jp]').then(() => page.evaluate(() => [...document.querySelectorAll('[data-a=jp]')].map(x => x.dataset.b)));
+  const tap = async (act, id) => { await page.click(`[data-a=${act}][data-b="${id}"]`); await page.waitForTimeout(250); };
+  await tap('jp', b); await page.goto(base + '#/signin'); await page.reload();   // demo sign-in doesn't survive a reload
+  await page.click('[data-a=google]'); await page.waitForFunction(() => !location.hash.startsWith('#/signin'));
+  await page.goto(`${base}#/c/${cid}/judge`); await page.waitForSelector('[data-a=jp]'); await page.waitForTimeout(400);
+  await tap('jp', a); await tap('jp', a); await tap('jm', a);
+  await page.click('[data-a=jfinish]'); await page.waitForTimeout(400);
+  if (two) {   // the partner's card agrees and is confirmed; the lead then confirms
+    await o.evaluate(([cid, rid]) => { const d = JSON.parse(localStorage.getItem('rcc_demo')), p = `contests/${cid}/cards/${rid}_`, btns = d[`contests/${cid}`].scoreButtons, m = d[p + 'demo-admin'];
+      const sig = btns.map(x => `${x.id}:${Number(m.counts[x.id]) || 0}`).join('|') + '|to:0';
+      d[p + 'smoke-j'] = {...m, uid: 'smoke-j', name: 'Pat Lee', seat: 'second', taps: [], confirmed: true, sig}; localStorage.setItem('rcc_demo', JSON.stringify(d)); }, [cid, rid]);
+    await page.waitForTimeout(500); await page.click('[data-a=jconf]');
+  } else await page.click('[data-a=jsubmit]');
+  await page.waitForSelector('[data-a=signone]'); await page.click('[data-a=signone]'); await page.waitForTimeout(600);
+  const s = await get(`scores/${rid}`), m = s?.marks || [];
+  check(s?.status === 'final' && m.map(x => x.b).join() === [b, a].join() && m.every(x => x.t >= 4000 && x.t < 60000) && m[0].t < m[1].t, `a final score from ${who} says when each item happened ` + JSON.stringify(m));
+  check(errors.length === before, `no errors scoring with ${who}` + (errors.length > before ? ': ' + errors.slice(before).join('; ') : ''));
+  await seed(false); await o.close(); await page.waitForTimeout(300);
+}
 // Show & Shine season rule: a truck that won Best in Show at an earlier event of the season is listed as a past
 // winner in Manage > Show & Shine and greyed out on the ballot; the same driver's other truck can still be voted for.
 {
