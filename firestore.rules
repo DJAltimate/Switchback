@@ -403,6 +403,14 @@ service cloud.firestore {
         allow update: if isStaff(cid) || modRunOk(cid) || (isJudge(cid)
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid', 'classId', 'k', 'kid', 'kidId', 'young', 'display', 'present', 'paid', 'tech', 'free']));
       }
+      // Final results per class, one line per run, for drivers' stats. Copied from runs and scores (both public) by an
+      // organizer's screen once the class is final; whoever may mark results final or edit scores keeps them right.
+      match /results/{classId} {
+        allow read: if true;
+        allow create, update: if (can(cid, 'prizes') || can(cid, 'editscore')) && request.resource.data.classId == classId && request.resource.data.rows is list
+          && request.resource.data.keys().hasOnly(['classId', 'name', 'scale', 'at', 'limitMs', 'buttons', 'rows']);
+        allow delete: if can(cid, 'prizes') || can(cid, 'editscore');
+      }
       match /scores/{sid} {
         allow read: if true;
         allow create: if can(cid, 'editscore') || (isJudge(cid) && judgeScore(request.resource.data, sid));

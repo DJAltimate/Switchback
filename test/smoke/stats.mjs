@@ -1,0 +1,89 @@
+// Browser test for driver stats (demo mode, no Firebase): an organizer's screen saves each final class's results, fixes
+// them after a score edit and drops them on a reopen; the driver sees stats, a truck comparison and run reports for
+// their own and their youth driver's runs only. Run: node test/smoke/stats.mjs [folder for screenshots]
+import {createRequire} from 'module';
+import {createServer} from 'http';
+import {readFile} from 'fs/promises';
+import {join, extname, dirname} from 'path';
+import {fileURLToPath} from 'url';
+const require = createRequire(import.meta.url);
+const {chromium} = require('playwright');
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'public'), SHOTS = process.argv[2] || '';
+const TYPES = {'.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png'};
+const server = createServer(async (req, res) => {
+  const p = new URL(req.url, 'http://x').pathname, path = p === '/' ? '/index.html' : p;
+  try {
+    let body = await readFile(join(ROOT, path));
+    if (path === '/config.js') body = String(body).replace(/apiKey:\s*"[^"]*"/, 'apiKey: ""');   // demo mode
+    res.writeHead(200, {'content-type': TYPES[extname(path)] || 'application/octet-stream'}); res.end(body);
+  } catch (e) { res.writeHead(404); res.end(); }
+});
+await new Promise(r => server.listen(0, r));
+const base = `http://localhost:${server.address().port}/`;
+const browser = await chromium.launch(), ctx = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: SHOTS ? 2 : 1});
+const page = await ctx.newPage(), errors = []; page.setDefaultTimeout(8000);
+page.on('pageerror', e => errors.push(`${page.url()}: ${e.message}`));
+page.on('dialog', d => d.accept());
+await ctx.route(/^https?:\/\/(?!localhost)/, r => r.abort());
+await page.addInitScript(() => { navigator.serviceWorker?.register && (navigator.serviceWorker.register = () => new Promise(() => {})); });
+let fails = 0;
+const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!ok) fails++; };
+
+await page.goto(base + '#/signin');
+await page.click('[data-a=google]');
+await page.waitForFunction(() => !location.hash.startsWith('#/signin'));
+await page.goto(base + '#/'); await page.waitForSelector('a[href^="#/c/"]');
+
+// Four events of one class, written from a second page (this one picks them up like a Firestore update).
+const BTNS = [{id: 'prog', label: 'Progress (gate cleared)', pts: -3}, {id: 'gate', label: 'Gate touch', pts: 10}, {id: 'roll', label: 'Rollover', pts: 5}, {id: 'lava', label: 'LAVA!!!', pts: 20}];
+const PTS = Object.fromEntries(BTNS.map(b => [b.id, b.pts]));
+const docs = {}, put = (cid, i) => {
+  docs[`contests/${cid}`] = {name: `Rumble ${i + 1}`, published: true, start: `2026-11-0${i + 1}`, end: `2026-11-0${i + 1}`, dates: [], courses: [{id: 'c1', name: 'Course 1'}], classes: [{id: 'k', name: '1/24 Modified', scale: '1/24', courseId: 'c1'}], scoreButtons: BTNS, timeLimitSec: 480, judgesPerRun: 1, prizeFinal: {k: 5}};
+  docs[`contests/${cid}/entries/demo-admin`] = {uid: 'demo-admin', name: 'Demo Admin', counts: {k: 3}, present: true};
+  const run = (id, uid, counts, timeMs, extra = {}) => {
+    docs[`contests/${cid}/runs/${id}`] = {uid, classId: 'k', courseId: 'c1', state: 'done', display: uid === 'demo-admin' ? 'Demo A.' : uid, kid: null, kidId: '', carId: '', carName: '', present: true, seq: 1, ...extra};
+    docs[`contests/${cid}/scores/${id}`] = {runId: id, classId: 'k', display: uid, status: 'final', counts, total: Object.entries(counts).reduce((t, [b, n]) => t + PTS[b] * n, 0), timeMs, marks: Object.keys(counts).filter(b => PTS[b] > 0).map((b, j) => ({b, t: 68000 + j * 150000})), ts: 1};
+  };
+  const goat = {carId: 'g1', carName: 'Blue Bronco', carNumber: '27'}, moose = {carId: 'g2', carName: 'Rusty', carNumber: '14'};
+  run('s1', 'demo-admin', [{prog: 8, gate: 3}, {prog: 9, gate: 1, roll: 1}, {prog: 10}, {prog: 10, gate: 1}][i], 252600 + i * 1000, goat);
+  run('s2', 'demo-admin', [{prog: 6, gate: 4}, {prog: 8, gate: 2, lava: 1}, {prog: 9, roll: 2}, {prog: 9, gate: 2}][i], 240000, moose);
+  run('s3', 'demo-admin', {prog: 7, roll: 1}, 300000, {display: 'Mia (Demo A.)', kid: 0, kidId: 'k1'});
+  run('s4', 'rival-one', {prog: 9, roll: 1}, 230000); run('s5', 'rival-two', {prog: 7, gate: 2}, 280000); run('s6', 'rival-three', {prog: 10}, 260000);
+};
+[0, 1, 2, 3].forEach(i => put('st' + i, i));
+const other = await ctx.newPage(); await other.goto(base + 'favicon.svg');
+const edit = patch => other.evaluate(patch => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'); Object.entries(patch).forEach(([k, v]) => { d[k] = {...d[k], ...v}; }); localStorage.setItem('rcc_demo', JSON.stringify(d)); }, patch);
+const saved = cid => page.evaluate(k => JSON.parse(localStorage.getItem('rcc_demo'))[k] || null, `contests/${cid}/results/k`);
+const text = () => page.innerText('#app'), shot = n => SHOTS ? page.screenshot({path: join(SHOTS, n + '.png'), fullPage: true}) : null;
+await edit(docs);
+for (const i of [0, 1, 2, 3]) {   // opening each event as its organizer saves its final results
+  await page.goto(`${base}#/c/st${i}/dash`);
+  await page.waitForFunction(k => !!JSON.parse(localStorage.getItem('rcc_demo'))[k], `contests/st${i}/results/k`).catch(() => {});
+}
+check((await saved('st3'))?.rows.map(r => r.runId).join() === 's6,s4,s1,s3,s2,s5', 'a final class\'s results are saved, in order');
+
+await page.goto(base + '#/me/stats'); await page.waitForSelector('.ms-tiles');
+let t = await text(); const opts = await page.$$eval('[data-dst=driver] option', l => l.map(x => x.textContent));
+check(/4\s*events/i.test(t) && /8\s*runs/i.test(t) && opts.join() === 'Me,Mia' && !t.includes('rival'), 'My stats adds up the driver\'s own runs, with their youth driver separate');
+check(!!(await page.$('.ms-trend')) && /Gate touch\s*13 times/.test(t), 'the trend and the penalty breakdown show');
+await shot('stats');
+await page.selectOption('[data-dst=driver]', {label: 'Mia'}); await page.waitForTimeout(100);
+check(/4\s*runs/i.test(await text()), 'the youth driver has their own stats'); await page.selectOption('[data-dst=driver]', {label: 'Me'});
+await page.goto(base + '#/me/trucks'); await page.waitForSelector('.ms-cmp'); t = await text();
+check(/Blue Bronco is your stronger truck/.test(t), 'two trucks are compared'); await shot('trucks');
+await page.goto(base + '#/me/run/st3/k/s1'); await page.waitForFunction(() => /Run report/i.test(document.querySelector('#app').innerText) && /Your score/i.test(document.querySelector('#app').innerText)); t = await text();
+check(/10 points behind the winner/.test(t) && /1:08/.test(t) && /with one less .Gate touch. you would have finished 1st, on the faster time/.test(t), 'a run report shows the gap, the penalty times and the what-if'); await shot('run');
+await page.goto(base + '#/me/run/st3/k/s4'); await page.waitForTimeout(400);
+check(/isn.t in your results/.test(await text()), 'another driver\'s run report is refused');
+await page.goto(base + '#/me'); await page.waitForSelector('#hist a[href^="#/me/run/"]');
+check((await page.$$('#hist a[href^="#/me/run/"]')).length === 12, 'My events links to each run report'); await shot('garage');
+
+await page.goto(base + '#/c/st3/dash'); await page.waitForTimeout(500);
+await edit({'contests/st3/scores/s1': {total: -90}}); await page.waitForTimeout(3000);
+check((await saved('st3'))?.rows[0].runId === 's1', 'a corrected score updates the saved results');
+await edit({'contests/st3': {prizeFinal: {k: null}}}); await page.waitForTimeout(3000);
+check(!(await saved('st3')), 'reopening a class takes its results out of the stats');
+check(!errors.length, 'no errors' + (errors.length ? ': ' + errors.join('; ') : ''));
+await browser.close(); server.close();
+console.log(fails ? `${fails} failed` : 'all passed');
+process.exit(fails ? 1 : 0);
