@@ -47,3 +47,17 @@ export const needEntries = (contests, c, cid) => priorEvents(contests, c, cid).f
 
 // The past win that rules this entry out, or null.
 export const pastWinOf = (entry, past) => { const k = truckKey(entry); return (k && (past || []).find(p => p.key === k)) || null; };
+
+// A Best in Show photo has to be fresh: taken on or after the later of the day registration opened and 90 days before
+// the event (photoAt, ms, saved when the photo is added in My garage). Returns '' when it's fine, or why not.
+export function freshSince(c) {
+  const start = startOf(c), d90 = start ? Date.parse(start + 'T00:00:00Z') - 90 * 864e5 : 0;
+  return Math.max(Number(c?.regFrom) || 0, d90 || 0);
+}
+export function photoProblem(car, c) {
+  if (!car) return 'Choose a truck from My garage.';
+  if (!car.photo) return 'This truck has no photo yet. Add one: it goes on the ballot.';
+  const since = freshSince(c);
+  if (since && !(Number(car.photoAt) >= since)) return `This truck\u2019s photo is older than ${new Date(since).toLocaleDateString([], {month: 'short', day: 'numeric', year: 'numeric'})}. Take a new one so voters see the truck as it is now.`;
+  return '';
+}

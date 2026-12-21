@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {prizePlaces, seasonPrizeRecord, holdKey} from '../public/lib/seasonprizes.js';
+const r = (driver, rank, eligible = true) => ({driver, rank, eligible, name: driver});
+let p = prizePlaces([r('a', 1), r('b', 2), r('x', 3, false), r('c', 4), r('d', 5)]);
+assert.deepEqual([p[1].rows[0].driver, p[2].rows[0].driver, p[3].rows[0].driver], ['a', 'b', 'c'], 'ineligible drivers are skipped');
+p = prizePlaces([r('a', 1), r('b', 2), r('c', 2), r('d', 4)]);
+assert.equal(p[2].tie.length, 2); assert.equal(p[3].tie.length, 2); assert.equal(p[4], undefined);
+p = prizePlaces([r('a', 1), r('b', 1), r('c', 3)], {how: 'runoff', winner: 'b'});
+assert.deepEqual([p[1].rows[0].driver, p[2].rows[0].driver, p[3].rows[0].driver], ['b', 'a', 'c'], 'run-off winner first');
+p = prizePlaces([r('a', 1), r('b', 1), r('c', 3)], {how: 'co'});
+assert.ok(p[1].co); assert.equal(p[1].rows.length, 2); assert.equal(p[2], undefined); assert.equal(p[3].rows[0].driver, 'c');
+assert.equal(prizePlaces([]) && Object.keys(prizePlaces([])).length, 0);
+assert.equal(typeof seasonPrizeRecord({place: 1}), 'string');
+assert.equal(seasonPrizeRecord({title: 'Trophy', place: 2, value: '50'}).value, 50);
+assert.equal(holdKey('season', 'Stock', 1), 'season|Stock|1');
+console.log('seasonprizes ok');

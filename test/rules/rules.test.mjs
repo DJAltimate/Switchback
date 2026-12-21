@@ -145,7 +145,18 @@ test('series and ties: organizers keep series on the season; moderators with the
   await assertFails(updateDoc(d(scoped, 'seasons/s1'), { ties: {} }), 'event-limited moderators can\'t settle season ties');
   await assertSucceeds(updateDoc(d(help, 'contests/open'), { seasonId: 's1', seriesId: 'cup', countsSeason: false }));
   await assertFails(updateDoc(d(help, 'contests/open'), { name: 'renamed' }), 'nothing else in setup');
-  await assertSucceeds(updateDoc(d(help, 'contests/open'), { classes: [{ id: 'k1', compClassId: 'cc-a', name: 'A', feeAdult: 10, feeYoung: 5 }] }), 'classes on/off');
+  // Classes on/off: one competition class added exactly as the competition has it, or one taken off. No fee edits.
+  await updateDoc(d(mod, 'competitions/comp1'), { classes: [{ id: 'cc-a', name: 'A', scale: '1/24', feeAdult: 10, feeYoung: 5, rules: '' }, { id: 'cc-b', name: 'B', scale: '', feeAdult: 10, feeYoung: 5, rules: '' }] });
+  const ka = { id: 'k1', compClassId: 'cc-a', name: 'A', scale: '1/24', courseId: '', feeAdult: 10, feeYoung: 5, rules: '' };
+  const kb = { id: 'k2', compClassId: 'cc-b', name: 'B', scale: '', courseId: '', feeAdult: 10, feeYoung: 5, rules: '' };
+  await assertSucceeds(updateDoc(d(help, 'contests/open'), { classes: [ka] }), 'switch a class on');
+  await assertFails(updateDoc(d(help, 'contests/open'), { classes: [{ ...ka, feeAdult: 0 }] }), 'can\'t change a fee');
+  await assertFails(updateDoc(d(help, 'contests/open'), { classes: [ka, { ...kb, feeYoung: 0 }] }), 'added class must match the competition');
+  await assertFails(updateDoc(d(help, 'contests/open'), { classes: [ka, { ...kb, compClassId: 'cc-x', name: 'X' }] }), 'only competition classes');
+  await assertFails(updateDoc(d(help, 'contests/open'), { classes: [ka, kb, { ...kb, id: 'k3' }] }), 'one at a time');
+  await assertSucceeds(updateDoc(d(help, 'contests/open'), { classes: [ka, kb] }), 'switch another on');
+  await assertSucceeds(updateDoc(d(help, 'contests/open'), { classes: [kb] }), 'switch one off');
+  await assertSucceeds(updateDoc(d(mod, 'contests/open'), { classes: [{ ...kb, feeAdult: 15 }] }), 'organizers still set event fees');
   await assertSucceeds(updateDoc(d(mod, 'seasons/s1'), { classesOff: ['cc-a'] }));
   await assertFails(updateDoc(d(mod, 'seasons/s1'), { classesOff: 'cc-a' }), 'classesOff must be a list');
   await assertSucceeds(updateDoc(d(mod, 'competitions/comp1'), { classes: [{ id: 'cc-a', name: 'A' }], classesMigrated: true }), 'organizers keep the class list');
@@ -790,4 +801,42 @@ test('car numbers: drivers claim a free number for themselves; holders and organ
   await assertSucceeds(setDoc(d(org, 'numbers/comp1~cc-a~20'), rec({ num: '20', uid: 'driver2', holder: 'driver2#self' })), 'organizers seed claims');
   await assertSucceeds(deleteDoc(d(org, 'numbers/comp1~cc-a~7')), 'organizers release');
   await assertSucceeds(deleteDoc(d(me, 'numbers/comp1~cc-a~8')), 'holders give up');
+});
+
+test('truck transfers: the owner offers, only the named person accepts, the truck keeps its id', async () => {
+  const me = as(users.driver), them = as(users.driver2), other = as(users.desk);
+  const offer = { fromUid: 'driver1', fromName: 'Pat D.', toEmail: 'driver2@example.com', carId: 't1', car: { name: 'Blue truck' }, pedigree: [], status: 'offered', at: NOW };
+  await assertFails(setDoc(d(me, 'transfers/x0'), { ...offer, carId: 'nope' }), 'must own the truck');
+  await assertFails(setDoc(d(me, 'transfers/x0'), { ...offer, toEmail: 'driver@example.com' }), 'not to yourself');
+  await assertFails(setDoc(d(them, 'transfers/x0'), offer), 'only the owner offers');
+  await assertSucceeds(setDoc(d(me, 'transfers/x1'), offer));
+  await assertSucceeds(getDoc(d(them, 'transfers/x1')));
+  await assertFails(getDoc(d(other, 'transfers/x1')), 'nobody else sees it');
+  await assertFails(updateDoc(d(other, 'transfers/x1'), { status: 'accepted' }));
+  await assertFails(updateDoc(d(them, 'transfers/x1'), { status: 'accepted', toEmail: 'x@example.com' }), 'status only');
+  await assertSucceeds(setDoc(d(them, 'profiles/driver2/cars/t1'), { name: 'Blue truck', number: '12', ts: NOW, from: 'Pat D.', pedigree: [{ kind: 'result', event: 'MRR', place: 1 }] }), 'same car id in the new garage');
+  await assertSucceeds(updateDoc(d(them, 'transfers/x1'), { status: 'accepted', acceptedAt: NOW }));
+  await assertFails(updateDoc(d(them, 'transfers/x1'), { status: 'declined' }), 'already decided');
+  await assertSucceeds(updateDoc(d(me, 'transfers/x1'), { status: 'done' }));
+  await assertSucceeds(setDoc(d(me, 'transfers/x2'), offer));
+  await assertSucceeds(updateDoc(d(me, 'transfers/x2'), { status: 'cancelled' }));
+  await assertFails(updateDoc(d(them, 'transfers/x2'), { status: 'accepted' }), 'cancelled offers can\'t be accepted');
+});
+
+test('season prizes: organizers plan and hand them over, holds live on the season, others only look', async () => {
+  const mod = as(users.mod), other = as(users.otherMod), help = as(users.helper), drv = as(users.driver);
+  await assertSucceeds(setDoc(d(mod, 'seasons/sp1'), { compId: 'comp1', name: 'Winter', start: '2026-12-01', end: '2027-03-31', prizes: true }));
+  const p = { compId: 'comp1', seasonId: 'sp1', scope: 'season', cls: 'Stock', place: 1, title: 'Champion trophy', kind: 'trophy', value: 50, sponsor: '', given: null, ts: NOW };
+  await assertSucceeds(setDoc(d(mod, 'seasonPrizes/a'), p));
+  await assertFails(setDoc(d(mod, 'seasonPrizes/b'), { ...p, place: 4 }), 'places 1 to 3');
+  await assertFails(setDoc(d(other, 'seasonPrizes/c'), p), 'another competition\'s organizer');
+  await assertFails(setDoc(d(other, 'seasonPrizes/c'), { ...p, compId: 'comp2' }), 'season belongs to comp1');
+  await assertFails(setDoc(d(help, 'seasonPrizes/c'), p), 'moderators don\'t plan season prizes');
+  await assertSucceeds(updateDoc(d(mod, 'seasonPrizes/a'), { given: { driver: 'p#self', name: 'Pat', at: NOW } }));
+  await assertFails(updateDoc(d(drv, 'seasonPrizes/a'), { given: null }));
+  await assertSucceeds(getDoc(d(anon(), 'seasonPrizes/a')));
+  await assertSucceeds(updateDoc(d(mod, 'seasons/sp1'), { prizeHold: { 'season|Stock|1': true } }));
+  await assertFails(updateDoc(d(mod, 'seasons/sp1'), { prizeHold: 'x' }), 'prizeHold must be a map');
+  await assertFails(deleteDoc(d(drv, 'seasonPrizes/a')));
+  await assertSucceeds(deleteDoc(d(mod, 'seasonPrizes/a')));
 });

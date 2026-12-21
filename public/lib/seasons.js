@@ -76,7 +76,7 @@ export function seasonRecord(f) {
   const points = (Array.isArray(f.points) ? f.points : String(f.points || '').split(/[,\s]+/)).map(Number).filter(n => Number.isFinite(n) && n >= 0).slice(0, 50);
   return {name: name || suggestName(f.start, f.end), start: f.start, end: f.end, published: !!f.published,
     points, bestN: Math.max(0, Math.min(50, Number(f.bestN) || 0)), minPct: Math.max(0, Math.min(100, Number(f.minPct ?? 60) || 0)),
-    awards: !!f.awards, allAround: !!f.allAround};
+    awards: !!f.awards, allAround: !!f.allAround, prizes: !!f.prizes};
 }
 
 // ---- series ----
@@ -103,7 +103,7 @@ export function seriesRecord(f, id) {
   // Blank points = use the season's.
   const points = (Array.isArray(f.points) ? f.points : String(f.points || '').split(/[,\s]+/).filter(Boolean)).map(Number).filter(n => Number.isFinite(n) && n >= 0).slice(0, 50);
   return {id: String(id || '').slice(0, 40), name, points,
-    bestN: Math.max(0, Math.min(50, Number(f.bestN) || 0)), minRule: SERIES_RULES.some(r => r[0] === f.minRule) ? f.minRule : 'all', awards: !!f.awards, final: !!f.final};
+    bestN: Math.max(0, Math.min(50, Number(f.bestN) || 0)), minRule: SERIES_RULES.some(r => r[0] === f.minRule) ? f.minRule : 'all', awards: !!f.awards, prizes: !!f.prizes, final: !!f.final};
 }
 // Splits one season's events for the "By series" view: each series (first round first), then one-off events.
 export function bySeries(season, events, seriesOf, startOf = () => '') {
