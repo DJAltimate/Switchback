@@ -72,3 +72,11 @@ export function compClassList(list) {
   if (out.length > 60) return 'Up to 60 classes.';
   return out;
 }
+
+// Standings group classes by name. When a class is renamed mid-season, its earlier events still have the old name, so
+// every event of a linked class gets the name its newest event uses. events come oldest first; nothing is saved.
+export function oneName(events, compClasses) {
+  const names = {}, idOf = k => k.compClassId || compClassOf(k, compClasses)?.id || '';
+  events.forEach(e => (e.classes || []).forEach(k => { if (idOf(k)) names[idOf(k)] = k.name; }));
+  return events.map(e => ({...e, classes: (e.classes || []).map(k => ({...k, name: names[idOf(k)] || k.name}))}));
+}

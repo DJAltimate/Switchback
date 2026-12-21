@@ -51,6 +51,13 @@ const docs = {}, put = (cid, i) => {
   run('s4', 'rival-one', {prog: 9, roll: 1}, 230000); run('s5', 'rival-two', {prog: 7, gate: 2}, 280000); run('s6', 'rival-three', {prog: 10}, 260000);
 };
 [0, 1, 2, 3].forEach(i => put('st' + i, i));
+// One truck came from somebody else with its record; the four events make up a finished season.
+docs['profiles/demo-admin'] = {first: 'Demo', last: 'Admin'};
+docs['profiles/demo-admin/cars/g1'] = {name: 'Blue Bronco', number: '27', model: 'Axial SCX24 Bronco', scale: '1/24', ts: 1, pedigree: [{kind: 'result', event: 'Old Rumble', date: '2026-03-01', cls: '1/24 Modified', place: 1, of: 9, driver: 'Al B.'}, {kind: 'record', event: 'Record', own: 'zz', date: '2026-03-01', driver: 'Al B.', runs: 6, events: 5, wins: 1, podiums: 1, finished: 5, beat: 20, others: 30}]};
+docs['competitions/stc'] = {name: 'Rumble Club', published: true, seasonsMigrated: true};
+docs['seasons/stc-s1'] = {compId: 'stc', name: 'Fall 2026', start: '2026-11-01', end: '2026-11-30', published: true, points: [25, 20, 16], bestN: 1, minPct: 60, awards: true, final: true, series: [{id: 'sx1', name: 'Rock Series', points: [], bestN: 0, minRule: 'none', awards: true, prizes: false, final: true}]};
+docs['contests/st2'].seriesId = 'sx1';
+[0, 1, 2, 3].forEach(i => Object.assign(docs['contests/st' + i], {compId: 'stc', seasonId: 'stc-s1'}));
 const other = await ctx.newPage(); await other.goto(base + 'favicon.svg');
 const edit = patch => other.evaluate(patch => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'); Object.entries(patch).forEach(([k, v]) => { d[k] = {...d[k], ...v}; }); localStorage.setItem('rcc_demo', JSON.stringify(d)); }, patch);
 const saved = cid => page.evaluate(k => JSON.parse(localStorage.getItem('rcc_demo'))[k] || null, `contests/${cid}/results/k`);
@@ -77,6 +84,15 @@ await page.goto(base + '#/me/run/st3/k/s4'); await page.waitForTimeout(400);
 check(/isn.t in your results/.test(await text()), 'another driver\'s run report is refused');
 await page.goto(base + '#/me'); await page.waitForSelector('#hist a[href^="#/me/run/"]');
 check((await page.$$('#hist a[href^="#/me/run/"]')).length === 12, 'My events links to each run report'); await shot('garage');
+
+await page.click('#car_g1 a[href="#/me/truck/g1"]'); await page.waitForSelector('.ms-own'); t = await text(); check(await page.evaluate(() => scrollY) === 0, 'a truck\'s history opens at the top'); await shot('truck');
+check(/9\s*events/i.test(t) && /10\s*runs/i.test(t) && /Runs\s*4\s*6\s*10/.test(t), 'a truck\'s history adds earlier owners\' totals to yours');
+check(/1st in 1\/24 Modified, Old Rumble \(2026-03\) . driven by Al B\./.test(t) && /1st in 1\/24 Modified, Rumble 3 \(2026-11\) . driven by you/.test(t), 'its trophies show who won them');
+check(/Champion in 1\/24 Modified, Rock Series \(2026-11\) . driven by you/.test(t) && !/Fall 2026/.test(t), 'a title won with it shows, and one somebody else won doesn\'t');
+await page.goto(base + '#/me'); await page.waitForSelector('#hist a[href^="#/me/run/"]'); await page.click('#car_g1 [data-a=givestart]'); await page.fill('#gv_email', 'buyer@example.com'); await page.click('[data-a=givesend]'); await page.waitForSelector('[data-a=givecancel]');
+const offer = await page.evaluate(() => Object.entries(JSON.parse(localStorage.getItem('rcc_demo'))).find(([k]) => k.startsWith('transfers/'))?.[1]);
+check(offer?.pedigree.filter(p => p.kind === 'record').map(p => p.runs).sort().join() === '4,6', 'the totals go along when the truck is given away');
+await page.click('[data-a=givecancel]');
 
 await page.goto(base + '#/c/st3/dash'); await page.waitForTimeout(500);
 await edit({'contests/st3/scores/s1': {total: -90}}); await page.waitForTimeout(3000);

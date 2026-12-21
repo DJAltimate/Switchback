@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {classResults, resultChanges, myLines, driversOf, summary, compareTrucks, runReport, penaltyName, stable} from '../public/lib/driverstats.js';
+import {truckTitles, classResults, resultChanges, myLines, driversOf, summary, compareTrucks, runReport, penaltyName, stable} from '../public/lib/driverstats.js';
 const buttons = [{id: 'prog', label: 'Progress (gate cleared)', pts: -3}, {id: 'gate', label: 'Gate touch', pts: 10}, {id: 'roll', label: 'Rollover', pts: 5}];
 const contest = {id: 'e1', name: 'Event 1', classes: [{id: 'a', name: 'SCX24', scale: '1/24'}, {id: 'b', name: 'Other'}], scoreButtons: buttons, timeLimitSec: 480, prizeFinal: {a: 111}};
 const run = (id, uid, extra = {}) => ({id, uid, classId: 'a', display: uid, kid: null, carId: 'car-' + id, carName: 'Truck ' + id, ...extra});
@@ -43,4 +43,9 @@ const S = o => ({runs: 4, wins: 1, podiums: 2, finished: 4, field: 0.5, penaltyP
 assert.ok(compareTrucks(S({runs: 2}), S({field: 0.9})).rows.every(x => !x.better));
 const c = Object.fromEntries(compareTrucks(S({field: 0.8, penaltyPerRun: 5}), S({avgTimeMs: 900, runs: 8})).rows.map(x => [x.id, x.better]));
 assert.deepEqual(c, {runs: '', wins: 'a', podiums: 'a', field: 'a', pen: 'a', fin: 'a', time: 'b'}, 'wins and podiums go by rate, not count');
+// a title goes to the truck its driver ran most in that class over the season's events
+const L = (cid, carId, date, driver = 'amy#self', cls = 'SCX24') => ({cid, carId, date, driver, cls, place: 2});
+const T = [{scope: 'Winter', cls: 'scx24', driver: 'amy#self', events: ['a', 'b', 'c']}], ran = [L('a', 'x', '1'), L('b', 'y', '2'), L('c', 'y', '3'), L('z', 'x', '4'), L('a', 'x', '1', 'amy#kid:k1'), L('b', 'x', '2', 'amy#self', 'Other')];
+assert.equal(truckTitles(T, ran, 'y').length, 1); assert.equal(truckTitles(T, ran, 'x').length, 0); assert.equal(truckTitles(T, ran.slice(0, 2), 'y').length, 1, 'even: the latest used'); assert.equal(truckTitles(T, [], 'x').length, 0);
+assert.equal(truckTitles(T, [{...ran[0], place: 1}, ran[1]], 'x').length, 1, 'even: the better finish first');
 console.log('driver stats tests passed');

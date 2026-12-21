@@ -73,6 +73,16 @@ export function summary(lines) {
   };
 }
 
+// The season and series titles won with one truck. titles: [{scope, cls, driver, co, date, events: [event ids]}] (orgs.js
+// titlesOf). A title goes to the truck its driver ran most in that class over those events (a tie: the better finish, then the latest used).
+export function truckTitles(titles, lines, carId) {
+  return (titles || []).filter(t => {
+    const n = {}, best = {}, last = {};
+    lines.filter(l => l.driver === t.driver && l.carId && norm(l.cls) === norm(t.cls) && t.events.includes(l.cid)).forEach(l => { n[l.carId] = (n[l.carId] || 0) + 1; best[l.carId] = Math.min(best[l.carId] ?? Infinity, l.place); last[l.carId] = l.date; });
+    return Object.keys(n).sort((a, b) => n[b] - n[a] || best[a] - best[b] || last[b].localeCompare(last[a]))[0] === carId;
+  });
+}
+
 // Trucks side by side. better: 'a', 'b' or '' for each row; nothing is called better until both have MIN_RUNS runs.
 export const MIN_RUNS = 3;
 export function compareTrucks(a, b) {
