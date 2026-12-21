@@ -450,6 +450,19 @@ test('scores: judges create and change live scores; only staff change final ones
   await assertSucceeds(getDoc(d(anon(), 'contests/open/scores/r2')));
 });
 
+test('results: anyone reads them; organizers and moderators who may finalize or edit scores write them', async () => {
+  const r = { classId: 'c18', name: '1/18', scale: '1/18', at: 1, limitMs: 1, buttons: [], rows: [] }, path = 'contests/open/results/c18';
+  for (const u of [users.driver, users.judge, users.desk, users.otherMod, users.expired]) await assertFails(setDoc(d(as(u), path), r));
+  await assertFails(setDoc(d(anon(), path), r));
+  await assertSucceeds(setDoc(d(as(users.mod), path), r));
+  await assertSucceeds(setDoc(d(as(users.head), path), { ...r, at: 2 }));
+  await assertFails(setDoc(d(as(users.mod), path), { ...r, classId: 'c24' }));
+  await assertFails(setDoc(d(as(users.mod), path), { ...r, email: 'x@example.com' }));
+  await assertSucceeds(getDoc(d(anon(), path)));
+  await assertFails(deleteDoc(d(as(users.driver), path)));
+  await assertSucceeds(deleteDoc(d(as(users.mod), path)));
+});
+
 test('scores: a judge only scores a run that has been called or started, under its own id, without organizer edit fields', async () => {
   const j = as(users.judge);
   await env.withSecurityRulesDisabled(ctx => deleteDoc(doc(ctx.firestore(), 'contests/open/scores/r1')));

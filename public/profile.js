@@ -2,6 +2,7 @@ import {eventStart} from './lib/regwindow.js';
 import {normNumber, numberError} from './lib/numbers.js';
 import {pedigreeFrom, mergePedigree, pedigreeLine, pedigreeSummary, validEmail} from './lib/pedigree.js';
 import {SCALES, BRANDS, OTHER, CUSTOM, SORTS, modelsOf, findModel, isBrand, truckFields, pendingMatch, sortTrucks} from './lib/trucks.js';
+import {enteredEvents, runLink} from './mystats.js';
 import {renderMyPrizes} from './myprizes.js';
 import {payCodesHTML, renderPayCodes} from './payments.js';
 // Driver profile and garage (#/me): name and car number that carry over between events, a garage of cars
@@ -33,14 +34,16 @@ export function shrinkPhoto(file, max = 720, type = 'image/jpeg') {
 // Past events: every contest this person registered for, with their runs and results.
 async function history(uid) {
   const out = [];
-  for (const c of G.contests().slice().sort((a, b) => String(eventStart(b) || '').localeCompare(String(eventStart(a) || '')))) {
-    let e = null; try { e = await G.db().get(`contests/${c.id}/entries/${uid}`); } catch (x) {}
-    if (!e) continue;
+  for (const {contest: c, entry: e, results} of await enteredEvents(uid)) {
+    // Every class they entered is final: the saved results have it all. Otherwise read the event's runs and scores.
+    const saved = results.flatMap(d => (d.rows || []).filter(r => r.uid === uid).map(r => ({class: d.name, display: r.name, car: r.carName, carId: r.carId, total: r.total, timeMs: r.timeMs, place: r.place, of: d.rows.length, classId: d.classId, link: runLink(c.id, d.classId, r.runId)})));
+    const want = Object.entries(e.counts || {}).filter(([, n]) => Number(n) > 0);
+    if (want.length && want.every(([k, n]) => saved.filter(r => r.classId === k).length >= Number(n))) { out.push({c, e, rows: saved}); continue; }
     let runs = [], scores = [];
     try { runs = (await G.db().list(`contests/${c.id}/runs`)).filter(r => r.uid === uid); scores = await G.db().list(`contests/${c.id}/scores`); } catch (x) {}
     const rows = runs.map(r => { const s = scores.find(x => (x.runId || x.id) === r.id && x.status === 'final'), k = (c.classes || []).find(x => x.id === r.classId) || {};
       const ranked = s ? G.rankClass(scores.filter(x => x.classId === r.classId && x.status === 'final')) : [], me = ranked.find(x => (x.runId || x.id) === r.id);
-      return {class: k.name || '', display: r.display, car: r.carName || e.cars?.[r.classId]?.name || '', carId: r.carId || e.cars?.[r.classId]?.id || '', total: s?.total, timeMs: s?.timeMs, place: me?.rank, of: ranked.length}; });
+      return {class: k.name || '', display: r.display, car: r.carName || e.cars?.[r.classId]?.name || '', carId: r.carId || e.cars?.[r.classId]?.id || '', total: s?.total, timeMs: s?.timeMs, place: me?.rank, of: ranked.length, link: results.some(d => (d.rows || []).some(x => x.runId === r.id)) ? runLink(c.id, r.classId, r.id) : ''}; });
     out.push({c, e, rows});
   }
   return out;
@@ -191,7 +194,7 @@ export async function profilePage(app) {
   const [p, tr] = await Promise.all([loadProfile(user.uid), loadTransfers(user)]), cars = await loadCars(user.uid);
   const [first, ...rest] = (user.name || '').split(' '), pr = {first: p?.first ?? first ?? '', last: p?.last ?? rest.join(' '), carNumber: p?.carNumber ?? '', notifyReg: p?.notifyReg !== false};
   GAR = {cars, pr, rec: GAR?.rec || {}, out: tr.out, in: tr.inc, giving: null, hist: GAR?.hist || []};
-  app.innerHTML = `<h1>My garage</h1><div id="incoming">${incomingHTML()}</div>
+  app.innerHTML = `<h1>My garage</h1><p><a class="btn" href="#/me/stats">My stats</a> <a class="btn" href="#/me/trucks">Compare trucks</a></p><div id="incoming">${incomingHTML()}</div>
   <div class="card"><h2>Driver</h2><p class="sub">Filled in for you when you register for an event.</p>
     <div class="row wrap"><div><label class="f">First name</label><input id="pf_first" maxlength="40" value="${esc(pr.first)}"></div><div><label class="f">Last name</label><input id="pf_last" maxlength="40" value="${esc(pr.last)}"></div>
     <div><label class="f">Default car number</label><input id="pf_num" maxlength="3" inputmode="numeric" style="width:90px" value="${esc(pr.carNumber)}"></div></div>
@@ -213,7 +216,7 @@ export async function profilePage(app) {
   const el = $('#hist'); if (!el) return;
   el.innerHTML = h.map(({c, rows}) => `<div class="card"><b><a href="#/c/${c.id}/results">${esc(c.name)}</a></b> <span class="sub">${esc(eventStart(c) || '')}</span>
     ${rows.map(r => `<div class="deck row"><div class="grow">${esc(r.class)} <span class="sub">${esc(r.display)}${r.car ? ' · ' + esc(r.car) : ''}</span></div>
-      <span>${r.total != null ? `${r.total} pts · ${G.fmtTime(r.timeMs)}${r.place ? ` · <b>${ord(r.place)}</b> of ${r.of}` : ''}` : '<span class="muted">no score</span>'}</span></div>`).join('') || '<p class="muted">Registered, no runs yet.</p>'}</div>`).join('') || '<p class="muted">No events yet.</p>';
+      <span>${r.total != null ? `${r.total} pts · ${G.fmtTime(r.timeMs)}${r.place ? ` · <b>${ord(r.place)}</b> of ${r.of}` : ''}${r.link ? ` · <a href="${esc(r.link)}">Report</a>` : ''}` : '<span class="muted">no score</span>'}</span></div>`).join('') || '<p class="muted">Registered, no runs yet.</p>'}</div>`).join('') || '<p class="muted">No events yet.</p>';
   // each car's record
   cars.forEach(c => { const mine = h.flatMap(x => x.rows).filter(r => r.carId === c.id && r.total != null), wins = mine.filter(r => r.place === 1).length, el = $('#carrec_' + c.id);
     GAR.rec[c.id] = mine.length ? `${mine.length} run${mine.length > 1 ? 's' : ''}${wins ? ` · ${wins} win${wins > 1 ? 's' : ''}` : ''} · best ${Math.min(...mine.map(r => r.total))} pts` : 'No scored runs yet'; if (el) el.textContent = GAR.rec[c.id]; });
