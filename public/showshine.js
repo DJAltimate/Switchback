@@ -7,7 +7,7 @@
 // screen 3 one favorite per scale for each person, the trucks of the people they came with greyed out.
 // #/c/{cid}/vote/station = the voting station: no phone limit, resets for the next person.
 import {paint} from './lib/paint.js';
-import {seasonOf, pastWinners, needEntries, pastWinOf, winnerTruck} from './lib/shine.js';
+import {seasonOf, pastWinners, needEntries, pastWinOf, winnerTruck, photoProblem} from './lib/shine.js';
 let G = {};
 const $ = s => document.querySelector(s);
 const esc = s => G.esc(s);
@@ -53,13 +53,25 @@ export function ssRegInit(cid, mine, force) {
 }
 export function ssRegHTML(cars) {
   const c = C(); if (!c.showShine?.on) return '';
-  const typed = !cars?.length || REG.carId === '_typed' || (!REG.carId && REG.carName);
-  return `<div class="card" id="ssreg"><h3 style="margin-top:0">Show and Shine <span class="sub">(optional)</span></h3><p class="sub">Enter one truck for Best in Show. After the runs, everyone votes for a favorite in each scale. Each contestant can enter one truck, in one scale.</p>
+  return `<div class="card" id="ssreg"><h3 style="margin-top:0">Show and Shine <span class="sub">(optional)</span></h3><p class="sub">Enter one truck from My garage for Best in Show. After the runs, everyone votes for a favorite in each scale. Each contestant can enter one truck, in one scale.</p>
     <label class="f" style="font-weight:400"><input type="checkbox" data-ssf="on" ${REG.on ? 'checked' : ''}> Enter a truck in the Show and Shine</label>
-    <div class="row wrap" ${REG.on ? '' : 'hidden'} id="ssregf"><label class="f2">Truck ${cars?.length ? `<select data-ssf="carId"><option value="">Choose from My garage\u2026</option>${cars.map(x => `<option value="${esc(x.id)}" ${REG.carId === x.id ? 'selected' : ''}>${esc(x.name)}${x.scale ? ' (' + esc(x.scale) + ')' : ''}</option>`).join('')}<option value="_typed" ${typed ? 'selected' : ''}>Another truck\u2026</option></select>` : ''}<input data-ssf="carName" maxlength="40" placeholder="Truck name" value="${esc(REG.carName)}" ${typed ? '' : 'hidden'}></label>
+    <div class="row wrap" ${REG.on ? '' : 'hidden'} id="ssregf">${cars?.length ? `<label class="f2">Truck<select data-ssf="carId"><option value="">Choose from My garage\u2026</option>${cars.map(x => `<option value="${esc(x.id)}" ${REG.carId === x.id ? 'selected' : ''}>${esc(x.name)}${x.scale ? ' (' + esc(x.scale) + ')' : ''}</option>`).join('')}</select></label>
     <label class="f2">Scale<select data-ssf="scale"><option value="">Choose\u2026</option>${scalesOf(c).map(s => `<option ${REG.scale === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
-    <p class="note" id="sspast" style="flex-basis:100%" ${regPast() ? '' : 'hidden'}>${regPast()}</p>
-    <p class="sub" style="flex-basis:100%">${cars?.length ? 'The truck\u2019s photo from My garage goes on the ballot.' : 'Add the truck with a photo in <a href="#/me">My garage</a> and it shows on the ballot.'}</p></div></div>`;
+    <div id="ssphoto" style="flex-basis:100%">${photoBit()}</div>
+    <p class="note" id="sspast" style="flex-basis:100%" ${regPast() ? '' : 'hidden'}>${regPast()}</p>` : '<p class="sub" style="flex-basis:100%">Show and Shine trucks come from <a href="#/me">My garage</a>, with a photo. Add your truck there, then come back to enter it.</p>'}</div></div>`;
+}
+// The chosen truck's photo: shown when fresh, else a prompt to take a new one right here (saved to My garage).
+function photoBit() {
+  const car = (ST().cars || []).find(x => x.id === REG.carId); if (!car) return '';
+  const why = photoProblem(car, C());
+  return why ? `<div class="note warnline">${esc(why)}<div class="row" style="margin-top:6px"><label class="btn sm pri">Take or choose a photo<input type="file" accept="image/*" capture="environment" data-ssf="photo" hidden></label></div></div>`
+    : `<div class="row"><img class="pzthumb" src="${esc(car.photo)}" alt=""><span class="sub">This photo goes on the ballot.</span></div>`;
+}
+const photoPaint = () => { const el = document.getElementById('ssphoto'); if (el) el.innerHTML = photoBit(); };
+async function newPhoto(t) {
+  const f = t.files?.[0], car = (ST().cars || []).find(x => x.id === REG.carId), uid = G.user()?.uid; if (!f || !car || !uid) return;
+  try { const photo = await G.shrink(f), photoAt = Date.now(); await G.db().set(`profiles/${uid}/cars/${car.id}`, {photo, photoAt}); Object.assign(car, {photo, photoAt}); photoPaint(); G.toast('Photo saved to My garage.'); }
+  catch (x) { G.toast('Could not save the photo: ' + (x?.message || x)); }
 }
 // The registration form's truck, when it already won this season.
 function regPast() {
@@ -71,8 +83,9 @@ const regPastPaint = () => { const el = document.getElementById('sspast'); if (e
 function ssField(t) {
   const k = t.dataset.ssf; REG.touched = true;
   if (k === 'on') { REG.on = t.checked; const f = document.getElementById('ssregf'); if (f) f.hidden = !t.checked; return; }
+  if (k === 'photo') { newPhoto(t); return; }
   REG[k] = t.value;
-  if (k === 'carId' || k === 'carName') regPastPaint();
+  if (k === 'carId' || k === 'carName') { regPastPaint(); photoPaint(); }
   if (k === 'carId') {
     const nm = document.querySelector('[data-ssf=carName]'); if (nm) nm.hidden = t.value !== '_typed';
     const car = (ST().cars || []).find(x => x.id === t.value);
@@ -83,8 +96,9 @@ function ssField(t) {
 export function ssCheck() {
   if (!C().showShine?.on || !REG.on) return '';
   const car = (ST().cars || []).find(x => x.id === REG.carId);
-  if (!car && !String(REG.carName || '').trim()) return 'Choose the truck for the Show and Shine, or untick it.';
+  if (!car) return 'Choose your Show and Shine truck from My garage, or untick it.';
   if (!REG.scale) return 'Choose the Show and Shine scale.';
+  { const why = photoProblem(car, C()); if (why) return 'Show and Shine: ' + why; }
   return '';
 }
 // After the registration saves: write or remove this contestant's one entry.

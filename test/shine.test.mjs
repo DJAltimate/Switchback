@@ -1,4 +1,4 @@
-import {seasonOf, truckKey, priorEvents, pastWinners, needEntries, pastWinOf, winnerTruck} from '../public/lib/shine.js';
+import {seasonOf, truckKey, priorEvents, pastWinners, needEntries, pastWinOf, winnerTruck, freshSince, photoProblem} from '../public/lib/shine.js';
 import assert from 'node:assert/strict';
 
 assert.equal(seasonOf({start: '2027-03-06'}), '2027', 'season defaults to the start year');
@@ -39,4 +39,12 @@ const labeled = contests.map(c => ({...c, season: '2026-27'}));
 assert.deepEqual(priorEvents(labeled, {compId: 'mrr', start: '2027-03-06', season: '2026-27'}, 'mar').map(x => x.id).sort(), ['dec', 'feb', 'jan']);
 // No competition: no season.
 assert.deepEqual(priorEvents(contests, {start: '2027-03-06'}, 'x'), []);
+// Fresh photos: on or after the later of registration opening and 90 days before the event.
+const ev = {start: '2027-03-01', regFrom: Date.parse('2026-12-15T00:00:00Z')};
+assert.equal(freshSince(ev), Date.parse('2026-12-15T00:00:00Z'), 'registration opened later than 90 days out');
+assert.equal(freshSince({start: '2027-03-01', regFrom: Date.parse('2026-10-01T00:00:00Z')}), Date.parse('2026-12-01T00:00:00Z'), '90 days before');
+assert.equal(photoProblem({photo: 'x', photoAt: Date.parse('2026-12-20T00:00:00Z')}, ev), '');
+assert.match(photoProblem({photo: 'x', photoAt: Date.parse('2026-12-01T00:00:00Z')}, ev), /older than/);
+assert.match(photoProblem({photo: 'x'}, ev), /older than/, 'no date: take a new one');
+assert.match(photoProblem({name: 'T'}, ev), /no photo/);
 console.log('shine ok');
