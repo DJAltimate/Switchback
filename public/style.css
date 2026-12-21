@@ -562,3 +562,10 @@ tr.inelig td{color:var(--mut)}.warnline{color:var(--warn)}
 .sspz .spz { margin: 4px 0 0 18px; gap: 6px; }
 .sspz .spzform { margin: 6px 0 0 18px; gap: 6px; }
 .sspz .spzform input:not([type=number]) { flex: 1 1 140px; }
+
+/* Car number per class on the registration form, checked live */
+.carrow .numin { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; }
+.carrow .numin input { width: 4.5em; }
+.numnote { font-size: .85em; margin: 2px 0 6px; }
+.numnote .good { color: var(--ok, #2e7d32); }
+.numnote .bad { color: var(--bad, #b3261e); font-weight: 600; }

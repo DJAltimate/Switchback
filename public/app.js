@@ -1,7 +1,7 @@
 import {init, DEMO} from './lib/store.js';
 import {initBugs, bugsPage, watchBugCount, blog, feedSeen} from './bugs.js';
 import {classRows, eventClassFrom, eventOnly, compClassOf} from './lib/classes.js';
-import {normNumber, numberDocId, wanted, clashes} from './lib/numbers.js';
+import {normNumber, numberError, numberDocId, wanted, clashes} from './lib/numbers.js';
 import {initOrgs, watchComps, watchTeam, onComps, compById, myComps, myModComps, isStaffOf, onTeamOf, canDo, roleOf, isOrgOf, applyPage, adminPage, compPage, orgClick, comps, contestSeasonId, seasonById, seasonsOf, seasonGroups, seasonPicker, seasonHead, seasonBody, SEASONVIEW, contestSeriesId, seriesById} from './orgs.js';
 import {seasonsOn as seasonsOnDate, rangeText} from './lib/seasons.js';
 import {usageLevel, eventUsage, limitsOf} from './lib/plans.js';
@@ -452,10 +452,44 @@ function carPickers(k, mine, kc) {
   const rows = []; for (let t = 0; t < mine; t++) rows.push({key: `s${t}`, who: mine > 1 ? `You, truck ${t + 1}` : 'You'});
   kc.forEach((n, j) => { for (let t = 0; t < (Number(n) || 0); t++) rows.push({key: `k${j}_${t}`, who: Number(n) > 1 ? `${regKid(j)}, truck ${t + 1}` : regKid(j)}); });
   if (!rows.length) return '';
+  setTimeout(liveNumbers, 0);
   const pick = reg.carsFor?.[k.id] || {}, dflt = ST.profile?.carNumber || '';
   const lab = x => `${carNum(x, dflt) ? '#' + carNum(x, dflt) + ' ' : ''}${x.name}`;
   return `<div class="carpicks">${rows.map(r => { const v = pick[r.key] || (r.key === 's0' ? reg.cars?.[k.id] || '' : ''), shared = v ? rows.filter(o => o.key !== r.key && (pick[o.key] || (o.key === 's0' ? reg.cars?.[k.id] : '')) === v).map(o => o.who) : [];
-    return `<div class="regrow carrow"><span class="sub">${esc(r.who)}: car</span><select data-rcar="${k.id}" data-key="${r.key}"><option value="">Not picked yet</option>${ST.cars.map(x => `<option value="${esc(x.id)}" ${v === x.id ? 'selected' : ''}>${esc(lab(x))}</option>`).join('')}</select></div>${shared.length ? `<div class="sharednote">Shared with ${esc(shared.join(', '))}</div>` : ''}`; }).join('')}</div>`;
+    const car = v && ST.cars.find(x => x.id === v), cc = ccFor(k), own = reg.numFor?.[k.id]?.[r.key];
+    const numIn = car && cc ? `<label class="sub numin"># in ${esc(k.name)} <input inputmode="numeric" maxlength="3" data-rnum="${k.id}" data-key="${r.key}" value="${esc(own ?? car.classNumbers?.[cc.id] ?? '')}" placeholder="${esc(carNum(car, dflt))}"></label>` : '';
+    return `<div class="regrow carrow"><span class="sub">${esc(r.who)}: car</span><select data-rcar="${k.id}" data-key="${r.key}"><option value="">Not picked yet</option>${ST.cars.map(x => `<option value="${esc(x.id)}" ${v === x.id ? 'selected' : ''}>${esc(lab(x))}</option>`).join('')}</select>${numIn}</div>${numIn ? `<div class="numnote" data-nn="${k.id}|${r.key}"></div>` : ''}${shared.length ? `<div class="sharednote">Shared with ${esc(shared.join(', '))}</div>` : ''}`; }).join('')}</div>`;
+}
+// The competition class an event class races for numbers in (none for event-only classes or one-off events).
+function ccFor(k) {
+  const comp = compById(ST.c?.compId || ''); if (!comp?.classes?.length) return null;
+  return eventOnly(k, comp.classes, seasonById(contestSeasonId(ST.c))) ? null : compClassOf(k, comp.classes);
+}
+// The number a truck races with in a class: what was typed on this form, else the truck's number for that class, else
+// its own number (or the driver's default).
+function slotNumber(k, key, car) {
+  const typed = reg.numFor?.[k.id]?.[key], cc = ccFor(k);
+  return String((typed != null && String(typed).trim() !== '' ? typed : '') || (cc && car?.classNumbers?.[cc.id]) || carNum(car, ST.profile?.carNumber) || '').trim();
+}
+// Live number check under each truck row: free, already yours, or someone else's.
+const NUMCACHE = {}; let numTimer = 0;
+function liveNumbers() {
+  clearTimeout(numTimer);
+  numTimer = setTimeout(async () => {
+    for (const el of document.querySelectorAll('[data-nn]')) {
+      const [kid, key] = el.dataset.nn.split('|'), k = (ST.c.classes || []).find(x => x.id === kid), id = reg.carsFor?.[kid]?.[key] || (key === 's0' ? reg.cars?.[kid] : ''), car = (ST.cars || []).find(x => x.id === id), cc = k && ccFor(k);
+      if (!k || !car || !cc) { el.innerHTML = ''; continue; }
+      const raw = slotNumber(k, key, car), num = normNumber(raw);
+      if (!raw) { el.innerHTML = '<span class="sub">No number yet: type one.</span>'; continue; }
+      if (num === null) { el.innerHTML = `<span class="bad">${esc(numberError(raw))}</span>`; continue; }
+      const docId = numberDocId(ST.c.compId, cc.id, num);
+      if (!(docId in NUMCACHE)) { try { NUMCACHE[docId] = await db.get('numbers/' + docId); } catch (e) { NUMCACHE[docId] = null; } }
+      const d = NUMCACHE[docId], cur = el.isConnected ? el : null; if (!cur) continue;
+      cur.innerHTML = !d ? `<span class="good">#${esc(num)} is free in ${esc(cc.name)}. It\u2019s yours once you register.</span>`
+        : d.uid === user?.uid ? `<span class="good">#${esc(num)} is yours in ${esc(cc.name)}.</span>`
+        : `<span class="bad">#${esc(num)} in ${esc(cc.name)} is taken${d.name ? ` (${esc(d.name)})` : ''}. Type another number.</span>`;
+    }
+  }, 300);
 }
 // The entry fee before any free entries: the registrant's entries at their rate, youth drivers' at the youth rate.
 function regTotalHTML() {
@@ -473,7 +507,7 @@ function migrateReg(m) {
 function regRedraw(part) {
   const F = formOf(ST.c);
   if (part !== 'cls') { const mb = $('#minorbox'); if (mb) mb.outerHTML = minorBox(); const pb = $('#parentbox'); if (pb && F.askYoung) pb.outerHTML = parentBox(F); }
-  const rc = $('#regcls'); if (rc) rc.innerHTML = classPicker(F);
+  const rc = $('#regcls'); if (rc) rc.innerHTML = classPicker(F); liveNumbers();
   const rt = $('#regtot'); if (rt) rt.innerHTML = regTotalHTML();
 }
 // "3 spots left", "Full: 2 waiting", or your place in the waitlist.
@@ -544,9 +578,13 @@ async function submitReg(form) {
   // season standings follow the same kid every time. Unnamed youth drivers go by their place in the list.
   const kidIds = youthIds(nk, kidNames);
   // The truck for each entry, with its name and number as they are now (results keep them even if the garage changes).
-  const carsFor = {}, carOf = id => { const x = (ST.cars || []).find(c => c.id === id); return x ? {id: x.id, name: x.name, number: carNum(x, ST.profile?.carNumber)} : null; };
+  const carsFor = {}, classNums = {}, carOf = (id, kid, key) => { const x = (ST.cars || []).find(c => c.id === id), k = (c.classes || []).find(q => q.id === kid); if (!x) return null;
+    const num = k ? slotNumber(k, key, x) : carNum(x, ST.profile?.carNumber), cc = k && ccFor(k);
+    // A number typed for this class is remembered on the truck for next time.
+    if (cc && String(r.numFor?.[kid]?.[key] ?? '').trim() !== '') { const n = normNumber(num); if (n && n !== normNumber(carNum(x))) (classNums[x.id] ||= {})[cc.id] = n; }
+    return {id: x.id, name: x.name, number: normNumber(num) ?? num}; };
   Object.keys(counts).forEach(k => { const keys = [...Array.from({length: Number(self[k]) || 0}, (_, t) => `s${t}`), ...(kidCounts[k] || []).flatMap((n, j) => Array.from({length: Number(n) || 0}, (_, t) => `k${j}_${t}`))];
-    keys.forEach(key => { const id = r.carsFor?.[k]?.[key] || (key === 's0' ? r.cars?.[k] : ''), c = id && carOf(id); if (c) carsFor[k] = {...(carsFor[k] || {}), [key]: c}; }); });
+    keys.forEach(key => { const id = r.carsFor?.[k]?.[key] || (key === 's0' ? r.cars?.[k] : ''), x = id && carOf(id, k, key); if (x) carsFor[k] = {...(carsFor[k] || {}), [key]: x}; }); });
   if (!r.ack) return bad('Please confirm you read the rules.');
   // Car numbers: 1 to 999, and one driver per number in each competition class (first claim wins).
   const nums = await numberCheck(c, counts, self, kidCounts, carsFor, kidIds, kidNames, `${r.first.trim()} ${r.last.trim()}`); if (typeof nums === 'string') return bad(nums);
@@ -569,6 +607,7 @@ async function submitReg(form) {
     await db.set(`contests/${ST.cid}/entries/${user.uid}`, entry, false);
     await ssSaveFromForm(user.uid, entry, ssSnap).catch(e => toast('Show and Shine entry not saved: ' + e.message));
     claimNumbers(c, nums).catch(() => {});
+    Object.entries(classNums).forEach(([id, m]) => { db.set(`profiles/${user.uid}/cars/${id}`, {classNumbers: m}).catch(() => {}); const x = (ST.cars || []).find(q => q.id === id); if (x) x.classNumbers = {...(x.classNumbers || {}), ...m}; });
     if (ST.newKids?.length) { const kids = [...(ST.profile?.kids || []), ...ST.newKids].slice(-12); ST.newKids = []; saveProfile(user.uid, {kids}).catch(() => {}); ST.profile = {...(ST.profile || {}), kids}; }
     if (!ST.profile?.first || ST.profile.first !== r.first.trim() || ST.profile.last !== r.last.trim()) { saveProfile(user.uid, {first: r.first.trim(), last: r.last.trim()}).catch(() => {}); ST.profile = {...(ST.profile || {}), first: r.first.trim(), last: r.last.trim()}; }
     let emailed = false;
@@ -2559,6 +2598,7 @@ document.addEventListener('input', e => {
   if (t.closest('#rf')) { if (t.dataset.q) readAnswer(t, reg.answers); else if (t.name === 'first' || t.name === 'last') { reg[t.name] = t.value; reg.typed = true; } else if (t.dataset.rself) { reg.self = {...(reg.self || {}), [t.dataset.rself]: t.type === 'checkbox' ? (t.checked ? 1 : 0) : Number(t.value)}; }
     else if (t.dataset.rkid) { const k = t.dataset.rkid, j = Number(t.dataset.j), a = [...(reg.kidCounts?.[k] || [])]; while (a.length <= j) a.push(0); a[j] = t.type === 'checkbox' ? (t.checked ? 1 : 0) : Number(t.value); reg.kidCounts = {...(reg.kidCounts || {}), [k]: a}; }
     else if (t.dataset.nick) { const a = [...(reg.kidNames || [])]; a[Number(t.dataset.nick)] = t.value.slice(0, 20); reg.kidNames = a; regRedraw('cls'); }
+    else if (t.dataset.rnum) { const k = t.dataset.rnum; reg.numFor = {...(reg.numFor || {}), [k]: {...(reg.numFor?.[k] || {}), [t.dataset.key]: t.value.trim()}}; liveNumbers(); }
     else if (t.dataset.rcar) { const k = t.dataset.rcar; reg.carsFor = {...(reg.carsFor || {}), [k]: {...(reg.carsFor?.[k] || {}), [t.dataset.key]: t.value}}; if (t.dataset.key === 's0') reg.cars = {...(reg.cars || {}), [k]: t.value}; }
     else if (t.dataset.car) { reg.cars = reg.cars || {}; reg.cars[t.dataset.car] = t.value; } else if (t.type === 'checkbox') reg[t.name] = t.checked; else if (t.name) reg[t.name] = t.value; }
 });
