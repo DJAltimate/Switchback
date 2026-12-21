@@ -1,14 +1,17 @@
 import {eventStart} from './lib/regwindow.js';
 import {normNumber, numberError} from './lib/numbers.js';
 import {pedigreeFrom, mergePedigree, pedigreeLine, pedigreeSummary, validEmail} from './lib/pedigree.js';
+import {SCALES, BRANDS, OTHER, CUSTOM, SORTS, modelsOf, findModel, isBrand, truckFields, pendingMatch, sortTrucks} from './lib/trucks.js';
 import {renderMyPrizes} from './myprizes.js';
 import {payCodesHTML, renderPayCodes} from './payments.js';
 // Driver profile and garage (#/me): name and car number that carry over between events, a garage of cars
 // with photos and build notes, and every past run, by event and by car.
-// profiles/{uid} = {first, last, carNumber, notifyReg, updatedAt}; profiles/{uid}/cars/{carId} = {name, number, model, scale, notes, photo, ts}
+// profiles/{uid} = {first, last, carNumber, notifyReg, updatedAt}; profiles/{uid}/cars/{carId} = {name, number, brand, kit, body, typed,
+// scale, model, notes, photo, ts} (brand to model: see lib/trucks.js)
 // Each truck has its own car number; the driver's number is the default for a truck that has none.
 let G = {};
-export function initProfile(deps) { G = deps; }
+export function initProfile(deps) { G = deps;
+  document.addEventListener('change', e => { const t = e.target; if (t.dataset?.cf) pickChanged(t.dataset.cf); else if (t.dataset?.gs) sortChanged(t); }); }
 const $ = s => document.querySelector(s);
 const esc = s => G.esc(s);
 
@@ -48,13 +51,53 @@ const ord = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 's
 // Edit turns that card into the form in place, Save and Cancel turn it back.
 let GAR = null;
 const dflt = () => GAR?.pr?.carNumber || '';
+const scaleText = s => (!s ? '' : s === OTHER ? 'Other scale' : s + ' scale');
 function carCard(c) {
   return `<div class="card car" id="car_${esc(c.id)}">${c.photo ? `<img class="carphoto" src="${esc(c.photo)}" alt="">` : '<div class="carphoto none">\u{1F699}</div>'}
-    <div class="grow"><b>${carNum(c, dflt()) ? `<span class="carnum">#${esc(carNum(c, dflt()))}</span> ` : ''}${esc(c.name)}</b><div class="sub">${esc([c.model, c.scale ? c.scale + ' scale' : ''].filter(Boolean).join(' \u00b7 '))}</div>${c.notes ? `<div class="carnotes">${esc(c.notes)}</div>` : ''}<div class="sub" id="carrec_${esc(c.id)}">${esc(GAR?.rec?.[c.id] || '')}</div></div>
+    <div class="grow"><b>${carNum(c, dflt()) ? `<span class="carnum">#${esc(carNum(c, dflt()))}</span> ` : ''}${esc(c.name)}</b><div class="sub">${esc([c.model, scaleText(c.scale)].filter(Boolean).join(' \u00b7 '))}</div>${matchBit(c)}${c.notes ? `<div class="carnotes">${esc(c.notes)}</div>` : ''}<div class="sub" id="carrec_${esc(c.id)}">${esc(GAR?.rec?.[c.id] || '')}</div>
     ${c.pedigree?.length ? `<details class="pedigree"><summary>Pedigree: ${esc(pedigreeSummary(c.pedigree))}</summary>${c.pedigree.map(p => `<div class="sub">${esc(pedigreeLine(p))}</div>`).join('')}</details>` : ''}
     ${giveBit(c)}</div>
     <div class="col"><button class="btn sm" data-a="caredit" data-id="${esc(c.id)}">Edit</button></div></div>`;
 }
+// A truck saved before the brand and model lists: show what its old text looks like and let the driver confirm it.
+function matchBit(c) {
+  const m = pendingMatch(c); if (!m) return '';
+  const id = esc(c.id), ok = (t, use = '') => `<button class="btn pri sm" data-a="carok" data-id="${id}" data-use="${use}">${t}</button>`, pick = t => `<button class="btn sm" data-a="caredit" data-id="${id}">${t}</button>`;
+  if (!m.sure) return `<div class="note carmatch">${m.brand === OTHER ? 'This truck isn\u2019t in our list as written.' : m.kit ? `We know <b>${esc(m.brand)}</b>, but \u201c${esc(m.kit)}\u201d isn\u2019t in our list.` : `Which <b>${esc(m.brand)}</b> is this?`}
+    <div class="row">${pick('Pick the model')}${m.kit ? `<button class="btn sm" data-a="carok" data-id="${id}">Keep as written</button>` : ''}</div></div>`;
+  const what = `<b>${esc(m.brand)} ${esc(m.kit)}</b>${m.body ? `, ${esc(m.body)}` : ''}`;
+  if (c.scale && c.scale !== m.listScale) return `<div class="note carmatch">Is this ${what}? You chose ${esc(c.scale)}, but our list has it as ${esc(m.listScale)}.
+    <div class="row">${ok('Yes, use ' + esc(m.listScale))}${ok('Yes, keep ' + esc(c.scale), 'mine')}${pick('Change')}</div></div>`;
+  return `<div class="note carmatch">Is this ${what} (${esc(m.listScale)})?<div class="row">${ok('Looks right')}${pick('Change')}</div></div>`;
+}
+// ---- sorting: remembered on this phone ----
+const SORTKEY = 'rcc_garage_sort';
+let SORT = {by: 'model', desc: false, group: true};
+try { SORT = {...SORT, ...JSON.parse(localStorage.getItem(SORTKEY) || '{}')}; } catch (e) {}
+const DIRS = {model: ['Smallest first', 'Largest first'], num: ['1 to 999', '999 to 1'], name: ['A to Z', 'Z to A']};
+function sortBar() {
+  if ((GAR?.cars || []).length < 2) return '';
+  return `<div class="row carsort"><label>Sort by <select data-gs="by">${SORTS.map(([k, t]) => `<option value="${k}" ${SORT.by === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <button class="btn sm" data-a="cardir" aria-label="Change the order. Now: ${(DIRS[SORT.by] || DIRS.model)[SORT.desc ? 1 : 0]}">\u21C5 ${(DIRS[SORT.by] || DIRS.model)[SORT.desc ? 1 : 0]}</button>
+    <label><input type="checkbox" data-gs="group" ${SORT.group ? 'checked' : ''}> Group by scale</label></div>`;
+}
+function carsHTML() {
+  const cars = GAR?.cars || []; if (!cars.length) return '<p class="muted" id="nocars">No cars yet.</p>';
+  if (cars.length < 2) return cars.map(carCard).join('');
+  return sortTrucks(cars, SORT, c => carNum(c, dflt())).map(g => `${g.scale === null ? '' : `<h3 class="scalehd">${g.scale ? esc(scaleText(g.scale)) : 'No scale set'} <span class="sub">${g.cars.length}</span></h3>`}${g.cars.map(carCard).join('')}`).join('');
+}
+const matchNote = () => { const n = (GAR?.cars || []).filter(pendingMatch).length;
+  return n ? `<div class="note">We\u2019ve added brand and model lists. Please check ${n === 1 ? 'the truck' : `the ${n} trucks`} marked below, so ${n === 1 ? 'it sorts' : 'they sort'} in the right place.</div>` : ''; };
+// Redraw the list in its order. show = a truck to keep in view when it moved.
+function drawCars(show) {
+  const el = document.querySelector('.cars'); if (!el) return;
+  el.innerHTML = carsHTML(); const b = $('#carsort'); if (b) b.innerHTML = sortBar();
+  const m = $('#matchnote'); if (m) m.innerHTML = matchNote(); const d = $('#dupnote'); if (d) d.innerHTML = dupNote(); const bn = $('#badnote'); if (bn) bn.innerHTML = badNote();
+  if (show) document.getElementById('car_' + show)?.scrollIntoView({block: 'nearest'});
+}
+const formOpen = () => { if (!document.querySelector('.carform')) return false; G.toast('Save or cancel the car you\u2019re editing first.'); return true; };
+function setSort(d) { if (!formOpen()) { SORT = {...SORT, ...d}; try { localStorage.setItem(SORTKEY, JSON.stringify(SORT)); } catch (e) {} drawCars(); } else { const b = $('#carsort'); if (b) b.innerHTML = sortBar(); } }
+const sortChanged = t => setSort(t.dataset.gs === 'group' ? {group: t.checked} : {by: t.value, desc: false});
 // ---- giving a truck to someone else ----
 // transfers/{id} = {fromUid, fromName, toEmail, carId, car, pedigree, status: offered | accepted | declined | cancelled | done, at}.
 // The new owner accepts in their garage; the truck keeps its id, so its Best in Show win this season goes with it.
@@ -81,12 +124,53 @@ async function loadTransfers(user) {
   for (const x of out.filter(x => x.status === 'accepted')) { await G.db().del(`profiles/${user.uid}/cars/${x.carId}`).catch(() => {}); await G.db().set('transfers/' + x.id, {status: 'done'}).catch(() => {}); }
   return {out: out.filter(x => x.status !== 'accepted'), inc};
 }
+// ---- the brand, model and scale part of the car form ----
+// PICK = what is chosen now: brand/kit are a list entry, '_other', '_custom' or ''; keep = a scale the driver chose
+// that differs from the list's, for the model it was chosen for.
+let PICK = {};
+function pickFrom(c) {
+  const p = c?.brand ? c : pendingMatch(c) || {brand: '', kit: '', body: ''}, listed = isBrand(p.brand), known = findModel(p.brand, p.kit);
+  return {brand: !p.brand ? '' : p.brand === CUSTOM ? '_custom' : listed ? p.brand : '_other', brandT: listed || [OTHER, CUSTOM].includes(p.brand) ? '' : p.brand,
+    kit: known ? known.name : p.kit ? '_other' : '', kitT: known ? '' : p.kit || '', body: p.body || '', scale: c?.scale || p.scale || '', keep: known && c?.scale && c.scale !== known.scale ? {kit: known.name, scale: c.scale} : null};
+}
+function pickHTML() {
+  const P = PICK, opt = (v, t) => `<option value="${esc(v)}" ${v === P.scale ? 'selected' : ''}>${esc(t)}</option>`, ms = modelsOf(P.brand), known = findModel(P.brand, P.kit);
+  const mopts = l => l.map(m => `<option value="${esc(m.name)}" ${P.kit === m.name ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
+  const now = ms.filter(m => !m.older), old = ms.filter(m => m.older), typeKit = P.brand === '_other' || P.brand === '_custom' || (P.brand && P.kit === '_other');
+  const keep = known && P.keep?.kit === P.kit ? P.keep.scale : '';
+  return `<div class="row wrap"><label class="f2">Brand<select id="cf_brand" data-cf="brand"><option value="">Choose\u2026</option>${BRANDS.map(b => `<option ${P.brand === b ? 'selected' : ''}>${esc(b)}</option>`).join('')}<option value="_other" ${P.brand === '_other' ? 'selected' : ''}>Other brand</option><option value="_custom" ${P.brand === '_custom' ? 'selected' : ''}>Custom Build</option></select></label>
+    ${ms.length ? `<label class="f2">Model<select id="cf_kit" data-cf="kit"><option value="">Choose\u2026</option>${old.length ? `<optgroup label="Current">${mopts(now)}</optgroup><optgroup label="Older">${mopts(old)}</optgroup>` : mopts(now)}<option value="_other" ${P.kit === '_other' ? 'selected' : ''}>Other</option></select></label>` : ''}
+    ${P.brand === '_other' ? `<label class="f2">Brand name<input id="cf_brandt" maxlength="40" value="${esc(P.brandT)}" placeholder="Type the brand"></label>` : ''}
+    ${typeKit ? `<label class="f2">${P.brand === '_custom' ? 'Chassis' : 'Model name'}<input id="cf_kitt" maxlength="60" value="${esc(P.kitT)}" placeholder="${P.brand === '_custom' ? 'Enter the chassis used' : 'Type the model'}"></label>` : ''}</div>
+    <div class="row wrap" style="margin-top:10px"><label class="f2">Body or version <input id="cf_body" maxlength="60" value="${esc(P.body)}" placeholder="Optional, e.g. Bronco"></label>
+    ${known ? `<div class="f2 scaleset"><b>Scale</b><div>${esc(keep || known.scale)} <span class="sub">${keep ? `you chose this; our list says ${esc(known.scale)} <button type="button" class="linkbtn" data-a="carscale">Use ${esc(known.scale)}</button>` : 'filled in for this model'}</span></div></div>`
+      : `<label class="f2">Scale<select id="cf_scale"><option value="">Choose\u2026</option>${SCALES.map(x => opt(x, x)).join('')}${P.scale && !SCALES.includes(P.scale) ? opt(P.scale, P.scale) : ''}</select></label>`}</div>`;
+}
+// Read the boxes back before a redraw or a save, so nothing typed is lost.
+function readPick() { const v = (id, k) => { const el = $('#' + id); if (el) PICK[k] = el.value; };
+  v('cf_brandt', 'brandT'); v('cf_kitt', 'kitT'); v('cf_body', 'body'); v('cf_scale', 'scale'); }
+function pickChanged(k) {
+  readPick(); PICK[k] = $('#cf_' + k).value;
+  if (k === 'brand') { PICK.kit = ''; PICK.kitT = ''; }
+  const el = $('#cf_pick'); if (el) { el.innerHTML = pickHTML(); $('#cf_' + k)?.focus({preventScroll: true}); }
+}
+// The fields to save, or a message saying what is missing.
+function pickFields() {
+  readPick(); const P = PICK, listed = isBrand(P.brand), kitT = P.kitT.trim(), brandT = P.brandT.trim();
+  if (!P.brand) return {d: {brand: '', kit: '', body: P.body.trim(), typed: false, scale: P.scale, model: P.body.trim()}};
+  if (listed && !P.kit) return {err: 'Choose the model, or Other to type it.'};
+  if (listed && P.kit === '_other' && !kitT) return {err: 'Type the model.'};
+  if (P.brand === '_custom' && !kitT) return {err: 'Enter the chassis used.'};
+  if (P.brand === '_other' && !brandT && !kitT) return {err: 'Type the brand and model.'};
+  const kit = listed && P.kit !== '_other' ? P.kit : kitT;
+  return {d: truckFields({brand: P.brand === '_custom' ? CUSTOM : listed ? P.brand : brandT || OTHER, kit, body: P.body, scale: P.scale, keepScale: P.keep && P.keep.kit === P.kit ? P.keep.scale : ''})};
+}
 function carForm(c) {
+  PICK = pickFrom(c);
   return `<div class="card carform" id="${c?.id ? 'carf_' + esc(c.id) : 'carf_new'}"><h3>${c?.id ? 'Edit car' : 'Add a car'}</h3>
     <div class="row wrap"><div class="grow"><label class="f">Name</label><input id="cf_name" maxlength="40" value="${esc(c?.name || '')}" placeholder="e.g. Blue Bronco or Turbo\u2019s TRX-4M"></div>
     <div><label class="f">Car number</label><input id="cf_num" maxlength="3" inputmode="numeric" style="width:90px" value="${esc(c?.number ?? (c?.id || GAR?.cars?.length ? '' : dflt()))}" placeholder="${esc(dflt())}"></div></div>
-    <label class="f">Make and model</label><input id="cf_model" maxlength="60" value="${esc(c?.model || '')}" placeholder="e.g. Axial SCX24 Bronco">
-    <label class="f">Scale <span class="muted">(for the Show and Shine)</span></label><select id="cf_scale"><option value="">Not set</option>${['1/18', '1/24', '1/30'].map(x => `<option ${c?.scale === x ? 'selected' : ''}>${x}</option>`).join('')}</select>
+    <div id="cf_pick" style="margin-top:10px">${pickHTML()}</div>
     <label class="f">Build details</label><textarea id="cf_notes" rows="3" maxlength="600" placeholder="Motor, tires, weights, upgrades…">${esc(c?.notes || '')}</textarea>
     <label class="f">Photo</label>${c?.photo ? `<img class="carphoto" src="${esc(c.photo)}" alt="">` : ''}<input type="file" id="cf_photo" accept="image/*">
     <p><button class="btn pri" data-a="carsave" data-id="${esc(c?.id || '')}">Save car</button> <button class="btn" data-a="carcancel" data-id="${esc(c?.id || '')}">Cancel</button>${c?.id ? ` <button class="btn warn" data-a="cardel" data-id="${esc(c.id)}">Remove</button>` : ''}</p></div>`;
@@ -117,8 +201,9 @@ export async function profilePage(app) {
   <h2>My prizes</h2><div id="myprizes"><p class="muted">Loading…</p></div>
   ${G.isOrg?.() ? payCodesHTML() : ''}
   <h2>Cars</h2>
-  <div id="badnote">${badNote()}</div><div id="dupnote">${dupNote()}</div>
-  <div class="cars">${cars.map(carCard).join('') || '<p class="muted" id="nocars">No cars yet.</p>'}</div>
+  <div id="badnote">${badNote()}</div><div id="dupnote">${dupNote()}</div><div id="matchnote">${matchNote()}</div>
+  <div id="carsort">${sortBar()}</div>
+  <div class="cars">${carsHTML()}</div>
   <p id="addcar"><button class="btn" data-a="caradd">+ Add a car</button></p>
   <h2>My events</h2><div id="hist"><p class="muted">Loading your results…</p></div>`;
   if (G.isOrg?.()) renderPayCodes(user.uid).catch(() => {});
@@ -160,7 +245,7 @@ export async function profileClick(a, t, app) {
     const me = `${GAR.pr.first || ''} ${GAR.pr.last ? GAR.pr.last[0] + '.' : ''}`.trim();
     const mine = pedigreeFrom(GAR.hist.flatMap(x => x.rows.map(r => ({...r, c: x.c}))), G.contests(), c.id, hide ? '' : me, eventStart);
     const id = 'tr' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    const rec = {fromUid: user.uid, fromName: hide ? '' : me, toEmail: to, carId: c.id, car: {name: c.name || '', number: c.number || '', model: c.model || '', scale: c.scale || '', notes: c.notes || '', photo: c.photo || ''}, pedigree: mergePedigree(c.pedigree, mine), status: 'offered', at: Date.now()};
+    const rec = {fromUid: user.uid, fromName: hide ? '' : me, toEmail: to, carId: c.id, car: {name: c.name || '', number: c.number || '', model: c.model || '', brand: c.brand || '', kit: c.kit || '', body: c.body || '', typed: !!c.typed, scale: c.scale || '', notes: c.notes || '', photo: c.photo || ''}, pedigree: mergePedigree(c.pedigree, mine), status: 'offered', at: Date.now()};
     try { await G.db().set('transfers/' + id, rec, false); } catch (e) { G.toast('Could not send: ' + (e.message || e)); return true; }
     GAR.out = [...(GAR.out || []), {id, ...rec}]; GAR.giving = null; redrawCar(c.id); G.toast(`Offered to ${to}. Tell them to open My garage to accept.`); return true;
   }
@@ -170,34 +255,40 @@ export async function profileClick(a, t, app) {
   if (a === 'giveaccept' || a === 'givedecline') {
     const x = (GAR.in || []).find(y => y.id === t.dataset.id); if (!x) return true;
     if (a === 'giveaccept') {
+      if (formOpen()) return true;
       if (GAR.cars.some(c => c.id === x.carId)) { G.toast('That truck is already in your garage.'); return true; }
       const car = {...x.car, ts: Date.now(), pedigree: x.pedigree || [], from: x.fromName || ''}; if (normNumber(car.number) === null) car.number = '';
       try { await G.db().set(`profiles/${user.uid}/cars/${x.carId}`, car, false); await G.db().set('transfers/' + x.id, {status: 'accepted', acceptedAt: Date.now()}); }
       catch (e) { G.toast('Could not add it: ' + (e.message || e)); return true; }
-      GAR.cars = [...GAR.cars, {...car, id: x.carId}]; $('#nocars')?.remove(); $('.cars')?.insertAdjacentHTML('beforeend', carCard({...car, id: x.carId}));
+      GAR.cars = [...GAR.cars, {...car, id: x.carId}]; drawCars(x.carId);
       G.toast(`${car.name} is in your garage. Its number came with it: change it if it isn\u2019t yours.`);
     } else await G.db().set('transfers/' + x.id, {status: 'declined'});
     x.status = a === 'giveaccept' ? 'accepted' : 'declined'; const el = $('#incoming'); if (el) el.innerHTML = incomingHTML(); return true;
   }
   if (a === 'caradd') { closeOpenForm(); const ad = $('#addcar'); if (ad) { ad.insertAdjacentHTML('beforebegin', carForm(null)); ad.hidden = true; } $('#cf_name')?.focus({preventScroll: true}); return true; }
   if (a === 'caredit') { closeOpenForm(); const c = GAR?.cars.find(x => x.id === t.dataset.id); if (c) swap($('#car_' + c.id), carForm(c)); return true; }
+  if (a === 'cardir') { setSort({desc: !SORT.desc}); return true; }
+  if (a === 'carscale') { readPick(); PICK.keep = null; $('#cf_pick').innerHTML = pickHTML(); return true; }
+  if (a === 'carok') {
+    const c = GAR.cars.find(x => x.id === t.dataset.id), m = pendingMatch(c); if (!m || formOpen()) return true;
+    const d = truckFields({...m, keepScale: t.dataset.use === 'mine' ? c.scale : ''}); t.disabled = true;
+    try { await G.db().set(`profiles/${user.uid}/cars/${c.id}`, d); } catch (e) { t.disabled = false; throw e; }
+    GAR.cars = GAR.cars.map(x => x.id === c.id ? {...x, ...d} : x); drawCars(c.id); G.toast('Thanks, that\u2019s saved.'); return true;
+  }
   if (a === 'carcancel') { closeOpenForm(); return true; }
   if (a === 'cardel') { if (!confirm('Remove this car from your garage? Past results keep its name.')) return true;
-    await G.db().del(`profiles/${user.uid}/cars/${t.dataset.id}`); GAR.cars = GAR.cars.filter(x => x.id !== t.dataset.id); document.getElementById('carf_' + t.dataset.id)?.remove();
-    const dn = $('#dupnote'); if (dn) dn.innerHTML = dupNote(); G.toast('Car removed.'); return true; }
+    await G.db().del(`profiles/${user.uid}/cars/${t.dataset.id}`); GAR.cars = GAR.cars.filter(x => x.id !== t.dataset.id); drawCars(); G.toast('Car removed.'); return true; }
   if (a === 'carsave') {
     const name = $('#cf_name').value.trim(); if (!name) { G.toast('Give the car a name.'); return true; }
-    const old = t.dataset.id, id = old || 'car' + Date.now().toString(36), f = $('#cf_photo').files[0], d = {name: name.slice(0, 40), number: normNumber($('#cf_num').value), model: $('#cf_model').value.trim().slice(0, 60), notes: $('#cf_notes').value.trim().slice(0, 600), scale: $('#cf_scale').value, ...(old ? {} : {ts: Date.now()})};
+    const pick = pickFields(); if (pick.err) { G.toast(pick.err); return true; }
+    const old = t.dataset.id, id = old || 'car' + Date.now().toString(36), f = $('#cf_photo').files[0], d = {name: name.slice(0, 40), number: normNumber($('#cf_num').value), notes: $('#cf_notes').value.trim().slice(0, 600), ...pick.d, ...(old ? {} : {ts: Date.now()})};
     if (d.number === null) { G.toast(numberError($('#cf_num').value)); return true; }
     if (f) { try { d.photo = await shrinkPhoto(f); d.photoAt = Date.now(); } catch (e) { G.toast(e.message); return true; } }
     t.disabled = true; t.textContent = 'Saving\u2026';
     try { await G.db().set(`profiles/${user.uid}/cars/${id}`, d); } catch (e) { t.disabled = false; t.textContent = 'Save car'; throw e; }
     const c = {...(GAR.cars.find(x => x.id === id) || {}), ...d, id};
     GAR.cars = old ? GAR.cars.map(x => x.id === id ? c : x) : [...GAR.cars, c];
-    const form = document.querySelector('.carform');
-    if (old) swap(form, carCard(c));
-    else { form?.remove(); $('#nocars')?.remove(); $('.cars')?.insertAdjacentHTML('beforeend', carCard(c)); const ad = $('#addcar'); if (ad) ad.hidden = false; }
-    const dn = $('#dupnote'); if (dn) dn.innerHTML = dupNote();
+    document.querySelector('.carform')?.remove(); const ad = $('#addcar'); if (ad) ad.hidden = false; drawCars(id);
     G.toast('Car saved.'); return true;
   }
   return false;

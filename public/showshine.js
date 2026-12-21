@@ -7,7 +7,7 @@
 // screen 3 one favorite per scale for each person, the trucks of the people they came with greyed out.
 // #/c/{cid}/vote/station = the voting station: no phone limit, resets for the next person.
 import {paint} from './lib/paint.js';
-import {seasonOf, pastWinners, needEntries, pastWinOf, winnerTruck, photoProblem} from './lib/shine.js';
+import {seasonOf, pastWinners, needEntries, pastWinOf, winnerTruck, photoProblem, shineScale, shineScaleName} from './lib/shine.js';
 let G = {};
 const $ = s => document.querySelector(s);
 const esc = s => G.esc(s);
@@ -56,7 +56,7 @@ export function ssRegHTML(cars) {
   return `<div class="card" id="ssreg"><h3 style="margin-top:0">Show and Shine <span class="sub">(optional)</span></h3><p class="sub">Enter one truck from My garage for Best in Show. After the runs, everyone votes for a favorite in each scale. Each contestant can enter one truck, in one scale.</p>
     <label class="f" style="font-weight:400"><input type="checkbox" data-ssf="on" ${REG.on ? 'checked' : ''}> Enter a truck in the Show and Shine</label>
     <div class="row wrap" ${REG.on ? '' : 'hidden'} id="ssregf">${cars?.length ? `<label class="f2">Truck<select data-ssf="carId"><option value="">Choose from My garage\u2026</option>${cars.map(x => `<option value="${esc(x.id)}" ${REG.carId === x.id ? 'selected' : ''}>${esc(x.name)}${x.scale ? ' (' + esc(x.scale) + ')' : ''}</option>`).join('')}</select></label>
-    <label class="f2">Scale<select data-ssf="scale"><option value="">Choose\u2026</option>${scalesOf(c).map(s => `<option ${REG.scale === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
+    <label class="f2">Scale<select data-ssf="scale"><option value="">Choose\u2026</option>${scalesOf(c).map(s => `<option value="${esc(s)}" ${REG.scale === s ? 'selected' : ''}>${esc(shineScaleName(s, scalesOf(c)))}</option>`).join('')}</select></label>
     <div id="ssphoto" style="flex-basis:100%">${photoBit()}</div>
     <p class="note" id="sspast" style="flex-basis:100%" ${regPast() ? '' : 'hidden'}>${regPast()}</p>` : '<p class="sub" style="flex-basis:100%">Show and Shine trucks come from <a href="#/me">My garage</a>, with a photo. Add your truck there, then come back to enter it.</p>'}</div></div>`;
 }
@@ -89,7 +89,7 @@ function ssField(t) {
   if (k === 'carId') {
     const nm = document.querySelector('[data-ssf=carName]'); if (nm) nm.hidden = t.value !== '_typed';
     const car = (ST().cars || []).find(x => x.id === t.value);
-    if (car?.scale && scalesOf(C()).includes(car.scale)) { REG.scale = car.scale; const sc = document.querySelector('[data-ssf=scale]'); if (sc) sc.value = car.scale; }
+    const g = shineScale(car?.scale, scalesOf(C())); if (g) { REG.scale = g; const sc = document.querySelector('[data-ssf=scale]'); if (sc) sc.value = g; }
   }
 }
 // Returns an error to show, or '' when fine.
@@ -122,7 +122,7 @@ function ckDialog(uid) {
   const e = (ST().entries || []).find(x => x.id === uid), s = (ST().ssEntries || []).find(x => x.id === uid) || {};
   const ov = document.createElement('div'); ov.className = 'modal'; ov.id = 'ssm';
   ov.innerHTML = `<div class="modalbox" style="max-width:460px"><h3 style="margin-top:0">Show and Shine: ${esc(e?.name || '')}</h3><p class="sub">One truck per contestant.</p>
-    <label class="f">Truck name</label><input id="sk_name" maxlength="40"><label class="f">Scale</label><select id="sk_scale">${scalesOf(C()).map(x => `<option ${s.scale === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+    <label class="f">Truck name</label><input id="sk_name" maxlength="40"><label class="f">Scale</label><select id="sk_scale">${scalesOf(C()).map(x => `<option value="${esc(x)}" ${s.scale === x ? 'selected' : ''}>${esc(shineScaleName(x, scalesOf(C())))}</option>`).join('')}</select>
     <label class="f">Photo <span class="muted">(optional)</span></label><div class="row"><img id="sk_img" class="pzthumb big" alt="" ${s.photo ? '' : 'hidden'}><label class="btn sm">Take or choose photo<input type="file" accept="image/*" capture="environment" id="sk_file" hidden></label></div>
     <div id="sk_err" class="sub"></div><div class="row" style="margin-top:12px"><button class="btn pri" data-ss="cksave" data-id="${esc(uid)}">Save</button><button class="btn" data-ss="close">Cancel</button>${s.scale ? `<button class="btn warn" data-ss="ckdel" data-id="${esc(uid)}" style="margin-left:auto">Remove entry</button>` : ''}</div></div>`;
   document.body.appendChild(ov);

@@ -569,3 +569,4 @@ tr.inelig td{color:var(--mut)}.warnline{color:var(--warn)}
 .numnote { font-size: .85em; margin: 2px 0 6px; }
 .numnote .good { color: var(--ok, #2e7d32); }
 .numnote .bad { color: var(--bad, #b3261e); font-weight: 600; }
+.carsort{gap:8px 14px;margin:6px 0 10px;font-size:14px}.carsort label{display:flex;align-items:center;gap:6px;font-weight:600}.carsort select{width:auto;padding:6px 10px}.scalehd{margin:16px 0 6px}.carmatch .row{margin-top:6px}.scaleset{flex:1;min-width:140px;font-size:14px}.scaleset>div{padding:9px 0;font-size:16px}
