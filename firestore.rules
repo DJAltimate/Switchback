@@ -255,7 +255,8 @@ service cloud.firestore {
       }
       match /cars/{car} {
         allow read, delete: if signedIn() && request.auth.uid == uid;
-        allow create, update: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['name', 'number', 'model', 'notes', 'photo', 'ts', 'scale'])
+        allow create, update: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['name', 'number', 'model', 'notes', 'photo', 'ts', 'scale', 'pedigree', 'from', 'photoAt'])
+          && request.resource.data.get('pedigree', []) is list && request.resource.data.get('pedigree', []).size() <= 200
           && carNumOk(request.resource.data.get('number', ''))
           && request.resource.data.get('scale', '') is string && request.resource.data.get('scale', '').size() <= 8
           && request.resource.data.name is string && request.resource.data.name.size() <= 40 && request.resource.data.get('photo', '') is string && request.resource.data.get('photo', '').size() <= 300000;
@@ -272,6 +273,20 @@ service cloud.firestore {
       allow update: if ((signedIn() && resource.data.uid == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastAt', 'name']))
         || isAdmin() || isOrg(resource.data.compId)) && request.resource.data.compId == resource.data.compId && request.resource.data.num == resource.data.num && request.resource.data.classId == resource.data.classId;
       allow delete: if (signedIn() && resource.data.uid == request.auth.uid) || isAdmin() || isOrg(resource.data.compId);
+    }
+    // Giving a truck to someone: the owner offers it to a sign-in email; that person accepts (copying it into their own
+    // garage) or declines; the owner can cancel. Only the two of them can see the offer.
+    function myEmail() { return request.auth.token.email.lower(); }
+    match /transfers/{id} {
+      allow read: if signedIn() && (resource.data.fromUid == request.auth.uid || (request.auth.token.email_verified == true && resource.data.toEmail == myEmail()));
+      allow create: if signedIn() && request.resource.data.fromUid == request.auth.uid && request.resource.data.status == 'offered'
+        && request.resource.data.toEmail is string && request.resource.data.toEmail == request.resource.data.toEmail.lower() && request.resource.data.toEmail != myEmail()
+        && request.resource.data.carId is string && exists(/databases/$(database)/documents/profiles/$(request.auth.uid)/cars/$(request.resource.data.carId))
+        && request.resource.data.get('pedigree', []) is list && request.resource.data.get('pedigree', []).size() <= 200;
+      allow update: if signedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedAt']) && (
+        (request.auth.token.email_verified == true && resource.data.toEmail == myEmail() && resource.data.status == 'offered' && request.resource.data.status in ['accepted', 'declined'])
+        || (resource.data.fromUid == request.auth.uid && ((resource.data.status == 'offered' && request.resource.data.status == 'cancelled') || (resource.data.status == 'accepted' && request.resource.data.status == 'done'))));
+      allow delete: if signedIn() && resource.data.fromUid == request.auth.uid;
     }
     match /bugs/{id} {
       allow create: if validBug(request.resource.data);

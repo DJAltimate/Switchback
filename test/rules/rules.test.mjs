@@ -791,3 +791,23 @@ test('car numbers: drivers claim a free number for themselves; holders and organ
   await assertSucceeds(deleteDoc(d(org, 'numbers/comp1~cc-a~7')), 'organizers release');
   await assertSucceeds(deleteDoc(d(me, 'numbers/comp1~cc-a~8')), 'holders give up');
 });
+
+test('truck transfers: the owner offers, only the named person accepts, the truck keeps its id', async () => {
+  const me = as(users.driver), them = as(users.driver2), other = as(users.desk);
+  const offer = { fromUid: 'driver1', fromName: 'Pat D.', toEmail: 'driver2@example.com', carId: 't1', car: { name: 'Blue truck' }, pedigree: [], status: 'offered', at: NOW };
+  await assertFails(setDoc(d(me, 'transfers/x0'), { ...offer, carId: 'nope' }), 'must own the truck');
+  await assertFails(setDoc(d(me, 'transfers/x0'), { ...offer, toEmail: 'driver@example.com' }), 'not to yourself');
+  await assertFails(setDoc(d(them, 'transfers/x0'), offer), 'only the owner offers');
+  await assertSucceeds(setDoc(d(me, 'transfers/x1'), offer));
+  await assertSucceeds(getDoc(d(them, 'transfers/x1')));
+  await assertFails(getDoc(d(other, 'transfers/x1')), 'nobody else sees it');
+  await assertFails(updateDoc(d(other, 'transfers/x1'), { status: 'accepted' }));
+  await assertFails(updateDoc(d(them, 'transfers/x1'), { status: 'accepted', toEmail: 'x@example.com' }), 'status only');
+  await assertSucceeds(setDoc(d(them, 'profiles/driver2/cars/t1'), { name: 'Blue truck', number: '12', ts: NOW, from: 'Pat D.', pedigree: [{ kind: 'result', event: 'MRR', place: 1 }] }), 'same car id in the new garage');
+  await assertSucceeds(updateDoc(d(them, 'transfers/x1'), { status: 'accepted', acceptedAt: NOW }));
+  await assertFails(updateDoc(d(them, 'transfers/x1'), { status: 'declined' }), 'already decided');
+  await assertSucceeds(updateDoc(d(me, 'transfers/x1'), { status: 'done' }));
+  await assertSucceeds(setDoc(d(me, 'transfers/x2'), offer));
+  await assertSucceeds(updateDoc(d(me, 'transfers/x2'), { status: 'cancelled' }));
+  await assertFails(updateDoc(d(them, 'transfers/x2'), { status: 'accepted' }), 'cancelled offers can\'t be accepted');
+});

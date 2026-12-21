@@ -1,0 +1,12 @@
+import {pedigreeFrom, mergePedigree, pedigreeLine, pedigreeSummary} from '../public/lib/pedigree.js';
+import assert from 'node:assert/strict';
+const c1 = {name: 'MRR 1', start: '2026-12-05', vote: {state: 'done', winnerTrucks: {'1/24': {carId: 'car1'}}}}, c2 = {name: 'MRR 2', start: '2027-01-16', vote: {state: 'open', winnerTrucks: {'1/24': {carId: 'car1'}}}};
+const rows = [{carId: 'car1', place: 1, of: 8, class: 'SCX24 Stock', c: c1}, {carId: 'car1', place: 5, class: 'SCX24 Stock', c: c2}, {carId: 'car2', place: 2, class: 'X', c: c2}, {carId: 'car1', place: 3, of: 6, class: 'Mod', c: c2}];
+const p = pedigreeFrom(rows, [c1, c2], 'car1', 'Pat D.');
+assert.deepEqual(p.map(x => [x.kind, x.event, x.place || x.scale]), [['result', 'MRR 1', 1], ['result', 'MRR 2', 3], ['bis', 'MRR 1', '1/24']], 'podiums only, and only confirmed votes');
+const m = mergePedigree([{kind: 'result', event: 'Old', date: '2026-01-01', cls: 'A', place: 2, driver: ''}, p[0]], p);
+assert.deepEqual(m.map(x => x.event), ['MRR 2', 'MRR 1', 'MRR 1', 'Old'], 'no repeats, newest first');
+assert.equal(pedigreeLine(p[0]), '1st in SCX24 Stock, MRR 1 (2026-12) \u00b7 driven by Pat D.');
+assert.equal(pedigreeLine({kind: 'bis', event: 'X', date: '', scale: '1/18', driver: ''}), 'Best in Show (1/18), X \u00b7 previous owner');
+assert.equal(pedigreeSummary(m), '1 win \u00b7 3 podiums \u00b7 1 Best in Show');
+console.log('pedigree ok');
