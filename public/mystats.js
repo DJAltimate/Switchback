@@ -2,6 +2,7 @@ import {eventStart} from './lib/regwindow.js';
 import {fmtTime} from './lib/scoring.js';
 import {pedigreeFrom, mergePedigree, pedigreeLine, recordOf, recordTotals, ownerMark} from './lib/pedigree.js';
 import {myLines, driversOf, summary, compareTrucks, truckTitles, runReport, finished, MIN_RUNS} from './lib/driverstats.js';
+import {announced} from './lib/awards.js';
 import {driverBadges, badgeLines, badgeNews, KEEPER} from './lib/badges.js';
 import {myLinks} from './walklinks.js';
 import {initGoalSetup, loadGoals, loadSetups, goalsHTML, setupHTML, formOpen, closeForm} from './goalsetup.js';
@@ -134,11 +135,13 @@ const runCard = (l, who) => `<a class="card ms-run" href="${runHref(l)}"><span c
 function statsHTML() {
   const head = `${back('#/me', 'My garage')}<h1>My stats</h1>${tabs('stats')}`; if (!D.lines.length) return head + empty;
   const {lines, html} = filtered(), s = summary(lines);
+  const won = G.seasons().flatMap(se => announced(se).filter(a => a.winners.some(w => w.driver === V.driver)).map(a => `<div class="ms-line"><span>${esc(se.name)}</span><b>${a.name}</b></div>`)).join('');
   return `${head}${html}
     <div class="ms-tiles">${tile(s.events, s.events === 1 ? 'event' : 'events')}${tile(s.runs, s.runs === 1 ? 'run' : 'runs')}${tile(s.wins, s.wins === 1 ? 'win' : 'wins')}${tile(s.podiums, s.podiums === 1 ? 'podium' : 'podiums')}</div>
     <div class="card"><h3>Field beaten</h3><div class="row ms-head"><span class="ms-big">${fieldBig(s)}</span><span class="sub grow">${s.others ? `You finished ahead of ${s.beat} of the ${s.others} drivers you faced, adding up every run.` : 'Nobody else has raced in your classes yet.'}</span></div>${trend(lines)}</div>
     <div class="card"><h3>What costs you points</h3><p class="sub">Penalty points over ${s.runs} run${s.runs === 1 ? '' : 's'}</p>${penaltyBars(s)}</div>
     <div class="card"><h3>More numbers</h3>${[['Best finish', s.bestPlace ? ord(s.bestPlace) : '\u2014'], ['Average finish', s.avgPlace ? one(s.avgPlace) : '\u2014'], ['Finished runs', `${s.finished} of ${s.runs}`], ['Clean runs (no penalties)', `${s.clean} of ${s.runs}`], ['Average drive time', clock(s.avgTimeMs)]].map(([l, v]) => `<div class="ms-line"><span>${l}</span><b>${v}</b></div>`).join('')}</div>
+    ${won ? `<div class="card"><h3>Season awards</h3>${won}</div>` : ''}
     <h2>Runs</h2>${[...lines].reverse().map(l => runCard(l)).join('')}`;
 }
 

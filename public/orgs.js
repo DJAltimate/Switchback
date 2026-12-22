@@ -7,6 +7,7 @@ import {initRulesets, standards, rulesetsAdmin, rulesetsCard, watchForComp, rule
 import {seasonStandings, titleOf, driverOf, DEFAULT_POINTS} from './lib/season.js';
 import {seedClaims, lapsed} from './lib/numbers.js';
 import {prizePlaces, seasonPrizeRecord, holdKey} from './lib/seasonprizes.js';
+import {initSeasonAwards, awardsBox} from './seasonawards.js';
 import {KINDS, kindName} from './lib/prizes.js';
 import {walkLinksCard, watchAsks} from './walklinks.js';
 import {fitFields, readFit, classFitText} from './classfit.js';
@@ -23,6 +24,7 @@ const $ = s => document.querySelector(s);
 export function initOrgs(deps) {
   G = deps;
   initRulesets({db: G.db, esc: G.esc, toast: G.toast, contests: G.contests, onContests: G.onContests, comp: compById, push: startPush, pushCard});
+  initSeasonAwards({db: G.db, esc: G.esc, toast: G.toast});
   document.addEventListener('click', rulesetClick); document.addEventListener('input', rulesetInput);
 }
 export const comps = () => COMPS;
@@ -321,13 +323,13 @@ function prizesBox(sc, s) {
 async function standingsFor(c, sc, counted) {
   const {se} = sc, events = []; let missed = false;
   for (const e of counted.filter(x => x.published)) {
-    try { const [runs, scores] = await Promise.all([G.db().list(`contests/${e.id}/runs`), G.db().list(`contests/${e.id}/scores`)]); events.push({id: e.id, name: e.name, date: eventStart(e) || '', classes: (e.classes || []).filter(k => classCounts(k, c.classes, se)), runs, scores}); } catch (x) { missed = true; }
+    try { const [runs, scores] = await Promise.all([G.db().list(`contests/${e.id}/runs`), G.db().list(`contests/${e.id}/scores`)]); events.push({id: e.id, name: e.name, date: eventStart(e) || '', classes: (e.classes || []).filter(k => classCounts(k, c.classes, se)), scoreButtons: e.scoreButtons || [], runs, scores}); } catch (x) { missed = true; }
   }
   events.sort((a, b) => a.date.localeCompare(b.date));
   const held = events.filter(e => e.scores.some(s => s.status === 'final')).length, all = counted.filter(x => x.published).length;
   const over = sc.final || seasonStatus(se, today()) === 'past';
   const min = sc.x ? seriesMinimum(over ? all : held, sc.x.minRule) : minOf(se, held, all);
-  return {at: Date.now(), missed, se: se.id, scope: sc.id, min, held, s: seasonStandings(oneName(events.filter(e => e.scores.some(s => s.status === 'final')), c.classes), {points: sc.points, bestN: sc.bestN, minEvents: min})};
+  return {at: Date.now(), missed, se: se.id, scope: sc.id, min, held, events: events.filter(e => e.scores.some(s => s.status === 'final')), s: seasonStandings(oneName(events.filter(e => e.scores.some(s => s.status === 'final')), c.classes), {points: sc.points, bestN: sc.bestN, minEvents: min})};
 }
 const countedIn = (sc, evs) => evs.filter(e => contestSeasonId(e) === sc.se.id && (sc.x ? contestSeriesId(e) === sc.x.id : e.countsSeason !== false));
 // The titles an account's drivers hold in seasons and series marked final with champions shown. Not while 1st place is
@@ -367,7 +369,7 @@ async function loadSeason(c, se, evs) {
   const {s, min, held} = SEASON[key], el = document.getElementById('season'); if (!el) return;
   if (staff && !sc.x) releaseNumbers(c, se, s);
   if (!s.byClass.length) { el.innerHTML = chips + `<p class="muted">No results yet ${sc.x ? 'in this series' : 'this season'}.</p>`; return; }
-  const champs = (sc.awards ? seasonChamps(sc, s) : '') + (sc.prizes ? prizesBox(sc, s) : '');
+  const champs = (sc.awards ? seasonChamps(sc, s) : '') + (sc.prizes ? prizesBox(sc, s) : '') + (sc.x ? '' : awardsBox(se, SEASON[key].events, {staff, over: sc.final || seasonStatus(se, today()) === 'past', missed: SEASON[key].missed}));
   const evh = s.events.map(e => `<th title="${esc(e.name)}">${esc(e.date ? e.date.slice(5) : e.name.slice(0, 6))}</th>`).join('');
   const why = r => r.tie ? ' <span class="pill w">tied</span>' : r.tb ? `<small class="muted"> (${esc(r.tb)})</small>` : '';
   const table = rows => `<div class="card scroll"><table class="ntab season"><tr><th>#</th><th>Driver</th>${evh}<th>Ran</th><th>Points</th></tr>${rows.map(r => `<tr class="${r.rank <= 3 && r.eligible ? 'sstop' : ''} ${r.eligible ? '' : 'inelig'}"><td><b>${r.rank}</b></td><td>${r.carNumber ? '#' + esc(r.carNumber) + ' ' : ''}${esc(r.name)}${r.eligible ? '' : ' *'}${why(r)}</td>${s.events.map(e => { const x = r.perEvent[e.id]; return `<td>${x ? `${x.points}${x.place && x.place < 99 ? `<small> (${x.place})</small>` : ''}` : '\u2013'}</td>`; }).join('')}<td>${r.events}</td><td><b>${r.points}</b></td></tr>`).join('')}</table></div>`;
