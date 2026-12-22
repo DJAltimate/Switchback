@@ -23,7 +23,7 @@ export async function emailsBox(box) {
   const [s, cs] = await Promise.all([G.db().get('config/emails'), G.db().list('contests')]), n = cs.filter(c => c.emailsAt).length, off = !!s?.off;
   box.innerHTML = off
     ? `<b>Driver emails: moved back.</b> ${n ? `${n} event${n === 1 ? '' : 's'} still to do; the server does this within about 10 minutes.` : 'Older registrations have their emails in them again, so every moderator\u2019s phone can load them.'}<br><button class="btn sm" data-em="on">Protect them again</button>`
-    : `<b>Driver emails: protected.</b> ${n} of ${cs.length} event${cs.length === 1 ? '' : 's'} done${n < cs.length ? '; the server works through the rest, every 10 minutes' : ''}. Only organizers and moderators with \u201cDriver contact details\u201d can load them.<br><button class="btn sm" data-em="off">Undo: put them back in the registrations</button>`;
+    : `<b>Driver emails: ${n < cs.length ? `${n} of ${cs.length} events protected` : 'protected in every event'}.</b> ${n < cs.length ? 'The server works through the rest, every 10 minutes. ' : ''}Once protected, only organizers and moderators with \u201cDriver contact details\u201d can load them.<br><button class="btn sm" data-em="off">Undo: put them back in the registrations</button>`;
 }
 async function click(t) {
   const off = t.dataset.em === 'off';
