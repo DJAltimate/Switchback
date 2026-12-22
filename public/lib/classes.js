@@ -1,12 +1,13 @@
 // Classes: one list per competition that trickles down. Pure logic, tested in Node.
 //
-// competition.classes = [{id, name, scale, feeAdult, feeYoung, rules}]: every class the competition runs, with its
+// competition.classes = [{id, name, scale, fit, feeAdult, feeYoung, rules}] (fit = which trucks: lib/fit.js): every class the competition runs, with its
 // default fees and rules. A season can switch some off (season.classesOff = [ids]); each event picks which classes it
 // runs (contest.classes, each linked back with compClassId) and keeps its own course, driver limit and fee changes.
 // An event can also run a class the season has off, or one that isn't on the competition's list at all: an
 // event-only class. Event-only classes don't count toward season or series standings unless the organizer ticks
 // "counts" on that event's class.
-export const SCALES = ['1/18', '1/24', '1/30', '1/10', 'Other'];
+import {SCALES} from './trucks.js';
+import {cleanFit} from './fit.js';
 export const normName = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const slug = s => normName(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'class';
 
@@ -67,7 +68,7 @@ export function compClassList(list) {
   for (const c of list || []) {
     const name = String(c?.name || '').trim().slice(0, 60); if (!name) continue;
     if (seen.has(normName(name))) return `Two classes are called "${name}".`; seen.add(normName(name));
-    out.push({id: String(c.id || 'cc-' + slug(name)).slice(0, 40), name, scale: SCALES.includes(c.scale) ? c.scale : '', feeAdult: Math.max(0, Number(c.feeAdult) || 0), feeYoung: Math.max(0, Number(c.feeYoung) || 0), rules: String(c.rules || '').slice(0, 4000)});
+    out.push({id: String(c.id || 'cc-' + slug(name)).slice(0, 40), name, scale: c.fit ? c.fit.scales?.[0] || '' : SCALES.includes(c.scale) ? c.scale : '', feeAdult: Math.max(0, Number(c.feeAdult) || 0), feeYoung: Math.max(0, Number(c.feeYoung) || 0), rules: String(c.rules || '').slice(0, 4000), ...(c.fit ? {fit: cleanFit(c.fit)} : {})});
   }
   if (out.length > 60) return 'Up to 60 classes.';
   return out;

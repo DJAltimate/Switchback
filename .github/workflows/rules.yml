@@ -52,6 +52,7 @@ jobs:
           NODE_PATH=/tmp/pw/node_modules node test/smoke/tabs.mjs
           NODE_PATH=/tmp/pw/node_modules node test/smoke/stats.mjs
           NODE_PATH=/tmp/pw/node_modules node test/smoke/rulespush.mjs
+          NODE_PATH=/tmp/pw/node_modules node test/smoke/trucks.mjs
           NODE_PATH=/tmp/pw/node_modules node test/smoke/rulesets.mjs
 
       - name: Look for rules tests
