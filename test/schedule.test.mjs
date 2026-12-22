@@ -115,3 +115,13 @@ console.log('schedule ok');
   assert.deepEqual(openSeats({courses, seats: {}, slots: 1, runs: [R('x', 'A', 'c1', 1, {state: 'running'})]}), [{courseId: 'c1', seat: 'lead'}]);
   console.log('open seats ok');
 }
+
+// Rivals: a barred judge is swapped out for that run only, a hand-picked one is changed, and nobody is better than a rival.
+{
+  const barred = (j, r) => j === 'J2' && r.uid === 'B', plan = (onDuty, o = {}) => planSchedule({now, courses: [{id: 'c1'}], cycle, nameOf, barred, runs: [R('b1', 'B', 'c1', 1, o), R('d1', 'D', 'c1', 2)], onDuty, seats: {c1: ['J2']}, balance: 0}).rows;
+  let q = plan(['J2', 'J3']); assert.deepEqual(q.map(r => r.judges[0]), ['J3', 'J2']); assert.ok(q[0].flags.includes('swap-in'));
+  q = plan(['J2', 'J3'], {judges: ['J2'], judgesPinned: true}); assert.equal(q[0].judges[0], 'J3'); assert.ok(q[0].flags.includes('judge-changed'));
+  q = plan(['J2']); assert.deepEqual(q.map(r => r.judges[0]), [null, 'J2']); assert.ok(q[0].flags.includes('no-judge'));
+  q = plan(['J2', 'J3'], {state: 'called', calledAt: now}); assert.equal(q[0].judges[0], 'J3', 'also when the rival is already at the line');
+  console.log('rivals ok');
+}

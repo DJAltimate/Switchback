@@ -4,6 +4,7 @@
 // Rules, in order of strength:
 //  - A judge never scores someone who shares their last name (family), and never their own run.
 //    personOf(uid) ties accounts of one person together (Google and email-code sign-ins with the same email).
+//  - A judge never scores a run they're barred from (barred(judge, run): the two are rivals, see lib/rivals.js).
 //  - A driver gets at least `minGap` other runs' worth of time between their own runs, across all courses.
 //    Each youth driver a parent brings is their own driver here, though they share the parent's account (uid).
 //  - Judges stay on their course; standby judges rotate in to keep the number of runs per judge even.
@@ -36,7 +37,7 @@ const overlaps = (list, s, e) => (list || []).some(([a, b]) => a < e && s < b);
 // Who is driving a run: the registrant, or one of the youth drivers on their registration (run.kid).
 export const driverKey = r => r.kid == null ? r.uid : `${r.uid}#k${r.kid}`;
 
-export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle = {}, nameOf = () => '', personOf = u => u, onDuty = [], seats = {}, loads = {}, balance = 4}) {
+export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle = {}, nameOf = () => '', personOf = u => u, onDuty = [], seats = {}, loads = {}, balance = 4, barred = () => false}) {
   const cyc = id => cycle[id] || 360e3, rows = [], lastEnd = {}, T = {}, lists = {};
   // Drivers who just finished a run need their rest too, counted from when that run really ended.
   const lastDone = {};
@@ -80,13 +81,13 @@ export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle =
   rows.forEach(x => { const pad = cyc(x.r.courseId) / 2, d = personOf(x.r.uid); (drive[d] = drive[d] || []).push([x.start - pad, x.end + pad]); });
   const seatedNow = () => new Set(Object.values(cur).flat().filter(Boolean));
   const free = (j, x) => !overlaps(busy[j], x.start, x.end) && !overlaps(drive[personOf(j)], x.start, x.end);
-  const fits = (j, x, used) => j && duty.has(j) && personOf(j) !== personOf(x.r.uid) && !used.has(j) && !sameFamily(nameOf(j), nameOf(x.r.uid)) && free(j, x);
+  const fits = (j, x, used) => j && duty.has(j) && personOf(j) !== personOf(x.r.uid) && !used.has(j) && !sameFamily(nameOf(j), nameOf(x.r.uid)) && !barred(j, x.r) && free(j, x);
   const best = (list, co) => list.sort((a, b) => ((home[b] === co) - (home[a] === co)) || ((load[a] || 0) - (load[b] || 0)) || String(nameOf(a)).localeCompare(String(nameOf(b))))[0] || null;
   const standby = (x, used) => onDuty.filter(j => !seatedNow().has(j) && fits(j, x, used));
   rows.forEach(x => {
     const co = x.r.courseId, used = new Set(), out = [];
     // Running: whoever is in the seats is scoring it. A run that is only called (at the line, clock not started) is still
-    // planned like a waiting one, so a judge who should hand over their seat (rotation, driving, family) is still asked to.
+    // planned like a waiting one, so a judge who should hand over their seat (rotation, driving, family, a rival) is still asked to.
     if (x.r.state === 'running') {
       for (let s = 0; s < slots; s++) { const j = (seats[co] || [])[s] || null; out.push(j); if (j) { used.add(j); load[j] = (load[j] || 0) + 1; (busy[j] = busy[j] || []).push([x.start, x.end]); } }
       x.judges = out; x.swap = out.map(() => false); return;
@@ -112,7 +113,7 @@ export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle =
           }
         }
         if (base && fits(base, x, used)) j = base;
-        else if (base) {   // same family, or driving around then: someone else sits in for just this run
+        else if (base) {   // same family, a rival, or driving around then: someone else sits in for just this run
           j = best(standby(x, used), co);
           if (!j) j = best(onDuty.filter(k => k !== base && fits(k, x, used) && !Object.values(cur).some(v => v.includes(k))), co);
           x.flags.push(j ? 'swap-in' : 'no-judge');

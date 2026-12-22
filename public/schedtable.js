@@ -5,6 +5,7 @@ import {pushCard, pushState} from './push.js';
 import {sameFamily} from './lib/schedule.js';
 import {ROSTER, judgeStatus, nextRun, sortRoster} from './lib/roster.js';
 import {ask} from './lib/ask.js';
+import {isRival} from './judgerivals.js';
 let G = {};
 export function initSchedTable(g) { G = g; }
 // ---- the schedule table ----
@@ -17,7 +18,7 @@ function schedHTML(rows, staff) {
   const when = r => r.state === 'running' ? '<b>Running</b>' : r.state === 'called' ? '<b>At the line</b>' : `${G.fmtClock(r.start)}<small>${r.start - t < 60e3 ? 'next' : `in ${Math.round((r.start - t) / 60e3)} min`}</small>`;
   const flag = (r) => [
     staff && r.flags.includes('tight') ? '<span class="pill w" title="Less time than the setting between this driver’s runs">close to their other run</span>' : '',
-    staff && r.flags.includes('swap-in') ? '<span class="pill" title="The usual judge is family or busy, so someone sits in for this run">swap for this run</span>' : '',
+    staff && r.flags.includes('swap-in') ? '<span class="pill" title="The usual judge is family, a rival or busy, so someone sits in for this run">swap for this run</span>' : '',
     staff && r.flags.includes('no-judge') ? '<span class="pill w">no judge available</span>' : '',
     staff && r.flags.includes('judge-changed') ? '<span class="pill w" title="The judge you picked can’t do this run now">picked judge changed</span>' : ''].join('');
   const jcell = r => {
@@ -27,7 +28,7 @@ function schedHTML(rows, staff) {
     return `<div class="sj">${Array.from({length: slots}, (_, s) => { const auto = r.judges?.[s];
       return `<span class="sjslot" data-r="${r.id}" data-s="${s}">${slots > 1 ? `<small>${s ? '2nd' : 'Lead'}</small>` : ''}<select data-a="sjudge" data-r="${r.id}" data-s="${s}" aria-label="Judge for ${G.esc(r.display)}">
         <option value="">${pins[s] ? 'Auto' : 'Auto: ' + G.esc(auto ? G.judgeLabel(auto) : 'none')}</option>
-        ${duty.map(u => { const own = G.samePerson(u, r.uid), fam = own || sameFamily(G.personName(u), who); return `<option value="${u}" ${pins[s] === u ? 'selected' : ''} ${fam ? 'disabled' : ''}>${G.esc(G.shortName(G.personName(u)))}${own ? ' (own run)' : fam ? ' (family)' : ` · ${loads[u] || 0}`}</option>`; }).join('')}
+        ${duty.map(u => { const own = G.samePerson(u, r.uid), fam = own || sameFamily(G.personName(u), who), riv = !fam && isRival(u, run); return `<option value="${u}" ${pins[s] === u ? 'selected' : ''} ${fam || riv ? 'disabled' : ''}>${G.esc(G.shortName(G.personName(u)))}${own ? ' (own run)' : fam ? ' (family)' : riv ? ' (rival)' : ` · ${loads[u] || 0}`}</option>`; }).join('')}
       </select>${r.swap?.[s] ? '<span class="pill" title="Not the judge in this seat right now; they’ll be asked to swap in">swap in</span>' : ''}</span>`; }).join('')}</div>`;
   };
   const body = list.map(({r, n}) => `<div class="srow ${G.isMe(r.uid) ? 'mine' : ''} st-${r.state}" data-r="${r.id}" data-st="${r.state}">
@@ -89,6 +90,7 @@ async function removeJudge(uid) {
     for (const r of G.ST.runs.filter(r => r.state !== 'done' && r.judgesPinned && (r.judges || []).includes(uid))) {
       const arr = (r.judges || []).map(x => x === uid ? null : x); await G.db.set(`contests/${G.ST.cid}/runs/${r.id}`, {judges: arr, judgesPinned: arr.some(Boolean)});
     }
+    G.db.del(`contests/${G.ST.cid}/judgeRivals/${uid}`).catch(() => {});
     G.db.del(`contests/${G.ST.cid}/pinTries/${uid}`).catch(() => {});   // a fresh set of PIN tries when they come back
     G.logAct('judges', `Removed judge ${name}`);
     G.toast(`${name} removed from judging. They need the PIN to come back.`);
@@ -126,7 +128,7 @@ function nudgeRun(id, d) {
 }
 async function pinJudge(rid, s, uid) {
   const run = G.ST.runs.find(x => x.id === rid); if (!run) return;
-  if (uid) { const who = G.personName(run.uid); if (G.samePerson(uid, run.uid)) return G.toast(`${G.shortName(G.personName(uid))} can’t judge their own run.`); if (sameFamily(G.personName(uid), who)) return G.toast(`${G.shortName(G.personName(uid))} can’t judge ${run.display}: same family.`); }
+  if (uid) { const who = G.personName(run.uid); if (G.samePerson(uid, run.uid)) return G.toast(`${G.shortName(G.personName(uid))} can’t judge their own run.`); if (sameFamily(G.personName(uid), who)) return G.toast(`${G.shortName(G.personName(uid))} can’t judge ${run.display}: same family.`); if (isRival(uid, run)) return G.toast(`${G.shortName(G.personName(uid))} can’t judge ${run.display}: they’re rivals.`); }
   const arr = Array.from({length: G.TWO() ? 2 : 1}, (_, k) => (run.judgesPinned ? (run.judges || [])[k] : null) || null);
   arr[s] = uid || null;
   if (uid && arr.filter(x => x === uid).length > 1) arr[1 - s] = null;   // one judge can't hold both seats
