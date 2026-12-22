@@ -63,7 +63,7 @@ const score = async () => Number(await page.innerText('#tot'));
 const made = (i, v) => tap(`[data-a=bmark][data-i="${i}"][data-v=${v}]`), label = () => page.textContent('#stopbtn');
 // Off: one step, as before.
 await go('judge'); await page.waitForSelector('#stopbtn'); check(await label() === 'Finish: stop timer & compare' && await apart(), 'no bonus after the finish: the button stops the timer and compares; Menu is top left, away from Pause');
-await page.setViewportSize({width: 375, height: 548}); check(await fits() && await apart(), 'the usual card fits an iPhone SE'); await shot('usual-se'); await page.setViewportSize({width: 390, height: 844}); await shot('usual');
+await page.setViewportSize({width: 375, height: 548}); check(await fits() && await apart(), 'the usual card fits an iPhone SE'); { const wide = await page.addStyleTag({content: "*{font-family:'DejaVu Sans'!important}"}); check(await fits(), 'and with a wider font'); await wide.evaluate(e => e.remove()); } await shot('usual-se'); await page.setViewportSize({width: 390, height: 844}); await shot('usual');
 await tap('[data-a=jfinish]'); await page.waitForSelector('[data-a=jconf]'); { const c = await mine('A'); check(!('fin' in c) && c.atFinish, 'straight to comparing, and nothing about the bonus is saved'); }
 await edit({[E + '/runs/A']: {state: 'done'}});
 // Setup.

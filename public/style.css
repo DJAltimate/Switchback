@@ -684,7 +684,7 @@ a.ms-run{display:flex;gap:10px;align-items:center;color:inherit;text-decoration:
 /* Menu is in the top left corner, on the sync line. Pause is pressed in a hurry: it has the right of the header to itself. */
 .jltop{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 2px 4px}.jltop .syncrow{margin:0}
 .judgev .jl .jlbtns{align-self:center}.judgev .jl .jlpause{min-width:112px;min-height:64px;font-size:20px;border-width:2px}
-@media(max-height:640px){.jl:not(.jlg) .jlrows{grid-template-rows:repeat(var(--n),minmax(50px,1fr))}.judgev .jl .jlpause{min-width:100px;min-height:50px}.judgev .jl .jlfoot .btn.big{min-height:48px}.jltop{margin-bottom:2px}.jltop .jlmenu-b{min-height:32px;padding:4px 14px}}
+@media(max-height:640px){.jl:not(.jlg) .jlrows{grid-template-rows:repeat(var(--n),minmax(50px,1fr))}.judgev .jl .jlpause{min-width:100px;min-height:50px}.judgev .jl .jlfoot .btn.big{min-height:48px;padding:6px 8px;font-size:18px;letter-spacing:.02em}.jltop{margin-bottom:2px}.jltop .jlmenu-b{min-height:32px;padding:4px 14px}}
 /* The sync line already says when the phone is offline, so the banner doesn't take room from the scoring rows. */
 body:has(.jl:not(.jlmenu)) #net:is(.off,.on){display:none}
 /* After the finish line (public/finish.js): the run is over, only the bonus obstacles are left. */
