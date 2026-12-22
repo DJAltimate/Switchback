@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, serverTimestamp, Timestamp, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, serverTimestamp, Timestamp, writeBatch, query, where } from 'firebase/firestore';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':');
@@ -860,4 +860,30 @@ test('season prizes: organizers plan and hand them over, holds live on the seaso
   await assertFails(updateDoc(d(mod, 'seasons/sp1'), { prizeHold: 'x' }), 'prizeHold must be a map');
   await assertFails(deleteDoc(d(drv, 'seasonPrizes/a')));
   await assertSucceeds(deleteDoc(d(mod, 'seasonPrizes/a')));
+});
+
+test('rulesets: a competition\'s own stay private to its organizers; admins publish the standard ones', async () => {
+  const mod = as(users.mod), other = as(users.otherMod), help = as(users.helper), drv = as(users.driver), adm = as(users.admin);
+  const r = { compId: 'comp1', name: 'Winter rules', scoreButtons: [{ id: 'a', label: 'Gate', pts: 10 }], rev: 1 };
+  await assertSucceeds(setDoc(d(mod, 'rulesets/r1'), r));
+  await assertSucceeds(setDoc(d(adm, 'rulesets/loose'), { ...r, compId: '' }));
+  await assertFails(setDoc(d(other, 'rulesets/r2'), r), 'not their competition');
+  await assertFails(setDoc(d(help, 'rulesets/r2'), r), 'moderators don\'t manage rulesets');
+  const mine = (db, id) => getDocs(query(collection(db, 'rulesets'), where('compId', '==', id)));
+  await assertSucceeds(mine(mod, 'comp1'));
+  await assertFails(mine(other, 'comp1')); await assertFails(mine(drv, 'comp1')); await assertFails(mine(mod, ''));
+  await assertSucceeds(mine(adm, ''));
+  await assertFails(getDocs(collection(mod, 'rulesets')), 'no listing everyone\'s');
+  await assertFails(getDoc(d(other, 'rulesets/r1')));
+  await assertSucceeds(updateDoc(d(mod, 'rulesets/r1'), { rev: 2 }));
+  await assertFails(updateDoc(d(mod, 'rulesets/r1'), { compId: 'comp2' }), 'can\'t hand it to another competition');
+  await assertFails(updateDoc(d(other, 'rulesets/r1'), { rev: 3 })); await assertFails(deleteDoc(d(other, 'rulesets/r1')));
+  await assertSucceeds(updateDoc(d(mod, 'competitions/comp1'), { defaultRuleset: 's:r1' }));
+  await assertSucceeds(deleteDoc(d(mod, 'rulesets/r1')));
+
+  await assertSucceeds(setDoc(d(adm, 'standards/sorrca-2024'), { name: 'SORRCA', rev: 2 }));
+  await assertSucceeds(getDocs(collection(mod, 'standards'))); await assertFails(getDocs(collection(anon(), 'standards')));
+  await assertFails(setDoc(d(mod, 'standards/sorrca-2024'), { rev: 3 }));
+  await assertSucceeds(setDoc(d(adm, 'rulesetDrafts/sorrca-2024'), { name: 'SORRCA' }));
+  await assertFails(getDoc(d(mod, 'rulesetDrafts/sorrca-2024')), 'drafts are admin-only');
 });

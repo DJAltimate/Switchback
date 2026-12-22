@@ -7,7 +7,9 @@ import {seasonsOn as seasonsOnDate, rangeText} from './lib/seasons.js';
 import {usageLevel, eventUsage, limitsOf} from './lib/plans.js';
 import {deriveQueue, applyFree} from './lib/queue.js';
 import {calcTotal, rankClass, fmtTime, tvClock, runElapsed, endPause, runMarks} from './lib/scoring.js';
-import {RULESETS} from './lib/rulesets.js';
+import {watchStandards, watchOwn, findRuleset, rulesetOptions, newerRuleset, newerRulesetHTML, saveScoringAs, askRulesetName} from './rulesets.js';
+import {rulesetPatch, stampOf} from './lib/rulesetops.js';
+import {pushPatch} from './lib/pushdown.js';
 import {formOf, fieldsHTML, readAnswer, missingAnswers, cleanAnswers, answersText, builderHTML, BUILT_IN_FORMS, newFieldId} from './forms.js';
 import {cardSig, compareCards, canFinalize} from './lib/twojudge.js';
 import {BUILD} from './build.js';
@@ -218,7 +220,10 @@ function staffSubs() {
   const cid = ST.cid; if (!cid || ST.staffOn || !TEAM()) return; ST.staffOn = true;
   const full = STAFF();
   if (full || CAN(['judges', 'editscore'])) judgeWatch(cid);
-  if (full) unsubs.push(db.watch('rulesets', r => { ST.rulesets = r.sort((a, b) => a.name.localeCompare(b.name)); const sel = $('#rssel'); if (sel) { const v = sel.value; sel.innerHTML = rsOptions(); sel.value = v; } }));
+  if (full) {
+    const fresh = () => { const sel = $('#rssel'); if (sel) { const v = sel.value; sel.innerHTML = rulesetOptions(ST.c?.compId || ''); sel.value = v; } const n = $('#rsnew'); if (n && D) n.innerHTML = newerRulesetHTML(D, rulesLocked()); };
+    unsubs.push(watchStandards(fresh), watchOwn(ST.c?.compId || '', fresh));
+  }
   unsubs.push(db.watch(`contests/${cid}/judges`, j => { ST.unlocked = j; if (ST.tab === 'run') draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/checks`, x => { ST.checks = x; if (['run', 'dash'].includes(ST.tab) && !ST.dragging) draw(ST.tab); }));
   if (full || CAN('prizes') || CAN('editscore')) unsubs.push(() => { clearTimeout(settleT); settleT = null; }, db.watch(`contests/${cid}/results`, x => { ST.results = x; settleSoon(); }));
@@ -1646,9 +1651,8 @@ async function formAction(t) {
     await db.add('forms', {name: name.trim(), regForm: JSON.parse(JSON.stringify(F)), compId: ST.c.compId || '', createdBy: user.uid, ts: Date.now()}); toast(`Saved "${name.trim()}".`); return; }
   ST.drawn = null; setup();
 }
-const rsOptions = () => `<option value="">Choose a ruleset\u2026</option>
-  <optgroup label="Standard rulesets">${RULESETS.map(r => `<option value="b:${r.id}">${esc(r.name)} \u00b7 ${esc(r.version)}</option>`).join('')}</optgroup>
-  ${(ST.rulesets || []).length ? `<optgroup label="Saved rulesets">${ST.rulesets.map(r => `<option value="s:${r.id}">${esc(r.name)}</option>`).join('')}</optgroup>` : ''}`;
+// Once a run is scored or a judge has a card open, a new version of the ruleset isn't offered.
+const rulesLocked = () => (ST.scores || []).length > 0 || (ST.cards || []).length > 0;
 function soundSetOptions() {
   watchSets(); const cur = D?.soundSet || '', sets = visibleSets(D?.compId || ''), comp = compById(D?.compId);
   return `<option value="">${comp ? `${esc(comp.name)} pack` : 'Built-in sounds'}</option>${sets.map(x => `<option value="${esc(x.id)}" ${x.id === cur ? 'selected' : ''}>Saved set: ${esc(x.name)}${x.compId !== D?.compId ? ` (from ${esc(compById(x.compId)?.name || 'another competition')})` : ''}</option>`).join('')}
@@ -1848,9 +1852,10 @@ function setup() {
    <label class="f">Rules for this class (shown on the sign-up page and in the confirmation email)</label><textarea data-p="classes.${i}.rules">${esc(k.rules)}</textarea></div>`; }).join('')}<button class="btn sm" data-a="addclass">${compById(D.compId)?.classes?.length ? '+ Event-only class' : '+ Add class'}</button></div>
   ${builderHTML(D.regForm, esc, formTemplates())}
   <div class="card"><h3>Scoring (lowest total wins)</h3>
-  <div class="rsbox"><label class="f" style="margin-top:0">Start from a ruleset</label><div class="row"><select id="rssel" class="grow">${rsOptions()}</select><button class="btn sm" data-a="applyrs">Apply</button></div>
+  <div class="rsbox"><label class="f" style="margin-top:0">Start from a ruleset</label><div class="row"><select id="rssel" class="grow">${rulesetOptions(D.compId || '')}</select><button class="btn sm" data-a="applyrs">Apply</button></div>
   ${D.ruleset?.name ? `<p class="sub">Using <b>${esc(D.ruleset.name)}</b>${D.ruleset.version ? ` (${esc(D.ruleset.version)})` : ''}. Changes below are fine: they only affect this contest.</p>` : ''}
-  <button class="btn sm" data-a="savers">Save this scoring as a ruleset</button></div>
+  <div id="rsnew">${newerRulesetHTML(D, rulesLocked())}</div>
+  <button class="btn sm" data-a="savers">Save this scoring as a ruleset</button>${D.compId ? ` <a class="btn sm" href="#/k/${esc(D.compId)}">Manage rulesets</a>` : ''}</div>
   <p class="sub">Each button adds its points per tap; the judge can also tap minus. Negative points are awards, such as gate progress.</p><div id="sbrows">${(D.scoreButtons || []).map((b, i) => `<div class="row sbrow" data-i="${i}"><button type="button" class="grip" data-grip="${i}" aria-label="Drag to reorder ${esc(b.label)} (or use the arrow keys)" title="Drag to reorder">\u2630</button><input type="text" class="grow" data-p="scoreButtons.${i}.label" value="${esc(b.label)}"><span class="sub">pts</span><input type="number" style="width:80px" data-p="scoreButtons.${i}.pts" data-n="1" value="${b.pts}"><button class="rm" data-a="delbtn" data-i="${i}">remove</button></div>`).join('')}</div><p class="sub">Drag \u2630 to change the order judges see the buttons in.</p><button class="btn sm" data-a="addbtn">+ Add scoring button</button>
   ${t('timeLimitSec', 'Run time limit (seconds)', 'number')}
   <label class="f">When time runs out</label><select data-p="timeoutRule"><option value="penalty" ${D.timeoutRule === 'dnf' ? '' : 'selected'}>Add penalty points</option><option value="dnf" ${D.timeoutRule === 'dnf' ? 'selected' : ''}>Score it as a DNF</option></select>
@@ -2682,15 +2687,16 @@ document.addEventListener('click', async e => {
   else if (a === 'bigscreen') { e.preventDefault(); document.body.classList.toggle('big-screen'); }
   else if (a === 'fbnoop') {}
   else if (a === 'applyrs') { const v = $('#rssel')?.value; if (!v) return toast('Choose a ruleset first.');
-    const r = v.startsWith('b:') ? RULESETS.find(x => x.id === v.slice(2)) : (ST.rulesets || []).find(x => x.id === v.slice(2)); if (!r) return;
+    const r = findRuleset(v, D.compId || ''); if (!r) return;
     if (!confirm(`Use ${r.name} scoring? This replaces the scoring buttons, time limit, point out and DNF settings. Press Save afterwards to keep it.`)) return;
-    Object.assign(D, {scoreButtons: r.scoreButtons.map(x => ({...x})), timeLimitSec: r.timeLimitSec, pointOut: r.pointOut || 0, dnfScore: r.dnfScore ?? null, timeoutRule: r.timeoutRule || 'penalty', timePenalty: r.timePenalty || 0,
-      scoringSummary: r.summary || '', ruleset: {id: v, name: r.name, version: r.version || '', source: r.source || r.site || ''}});
+    Object.assign(D, rulesetPatch(v, r));
     ST.drawn = null; setup(); toast(`${r.name} scoring loaded. Press Save to keep it.`); }
-  else if (a === 'savers') { const name = await ask({title: 'Save ruleset', message: 'Name for this ruleset:', placeholder: 'Mini Rock Rumble', value: D.ruleset?.name || D.name || '', ok: 'Save'}); if (!name?.trim()) return;
-    await db.add('rulesets', {name: name.trim(), version: 'Saved ' + new Date().toLocaleDateString(), summary: D.scoringSummary || '', scoreButtons: (D.scoreButtons || []).map(x => ({...x})), timeLimitSec: Number(D.timeLimitSec) || 180,
-      pointOut: Number(D.pointOut) || 0, dnfScore: D.dnfScore ?? null, timeoutRule: D.timeoutRule || 'penalty', timePenalty: Number(D.timePenalty) || 0, compId: ST.c.compId || '', createdBy: user.uid, ts: Date.now()});
-    toast(`Saved "${name.trim()}". It's now in the ruleset list for every contest.`); }
+  else if (a === 'rsupdate') { const n = newerRuleset(D); if (!n || rulesLocked()) return; Object.assign(D, pushPatch(D, n.row.todo)); ST.drawn = null; setup(); toast(`${n.r.name} updated here. Press Save to keep it.`); }
+  else if (a === 'rskeep') { const n = newerRuleset(D); if (!n) return; const kept = {...D.ruleset, kept: n.r.rev || 1}; D.ruleset = kept; await db.set('contests/' + ST.cid, {ruleset: {kept: kept.kept}}); ST.drawn = null; setup(); toast('Kept. You can still pick the new version from the list.'); }
+  else if (a === 'savers') { const name = await askRulesetName(D.ruleset?.name || D.name || ''); if (!name?.trim()) return;
+    const s = await saveScoringAs(D, name.trim(), user.uid); if (!s) return;
+    D.ruleset = stampOf(s.ref, s.r); ST.drawn = null; setup();
+    toast(`Saved "${s.r.name}" for this competition\u2019s events. Press Save to keep this event linked to it.`); }
   else if (a === 'accreset') { D.accent = ''; await db.set('contests/' + ST.cid, {accent: ''}); ST.drawn = null; setup(); }
   else if (a === 'ckgo') { ST.ckf = t.dataset.f; ST.q = ''; }
   else if (a === 'excsv') exportCSV();

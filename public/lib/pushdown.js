@@ -5,6 +5,7 @@
 // A change = {id, label, from, to, get(event), set(event)}:
 //   from, to   the competition's text before and after ('from' undefined = unknown, so any difference is the event's own)
 //   get        the event's current text, or undefined when the change doesn't apply to it (it doesn't run that class)
+//   from and label can also be functions of the event, when each event may start from a different version (rulesets)
 //   set        the event with the change made, as {field: value}; changes are applied one after another
 import {compClassOf} from './classes.js';
 
@@ -14,7 +15,7 @@ export const sameText = (a, b) => { const n = s => String(s ?? '').replace(/\r\n
 // locked, on: ticked to start with}. Events with scores are locked. An event with its own wording starts unticked.
 export function pushRows(events, changes, locked = () => false) {
   return (events || []).map(event => {
-    const todo = (changes || []).filter(c => { const v = c.get(event); return v !== undefined && !sameText(v, c.to); });
+    const todo = (changes || []).map(c => ({...c, from: typeof c.from === 'function' ? c.from(event) : c.from, label: typeof c.label === 'function' ? c.label(event) : c.label})).filter(c => { const v = c.get(event); return v !== undefined && !sameText(v, c.to); });
     const edited = todo.filter(c => c.from === undefined || !sameText(c.get(event), c.from)), lock = !!locked(event);
     return {id: event.id, event, todo, edited, locked: lock, on: !lock && todo.length > 0 && !edited.length};
   });
