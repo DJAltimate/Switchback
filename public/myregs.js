@@ -1,6 +1,7 @@
 // My registrations on a competition page: every upcoming date the signed-in driver is entered in or has asked for,
 // with "Edit this date" (that event's Register tab), "Skip this date" (withdraw, or drop a request), "Withdraw from all
 // remaining dates", and the whole-series sign-up. Skipping one date never touches the others.
+import {syncReg} from './regsync.js';
 import {regState, eventStart, eventDays, fmtDays} from './lib/regwindow.js';
 import {subId} from './lib/multidate.js';
 import {DEMO} from './lib/store.js';
@@ -59,6 +60,7 @@ async function skip(c, quiet) {
   else if (row.kind === 'entry' && !row.e.present) {
     const {id: _i, ...rest} = row.e;
     await db.set(`contests/${c.id}/entries/${uid}`, {...rest, counts: {}, wait: {}, withdrawn: true, ts: Date.now()}, false);
+    syncReg({db}, c.id, uid);
     if (!DEMO) fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: c.id})}).catch(() => {});
   }
   if (!quiet) G.toast(`Skipped ${c.name}.`);

@@ -8,6 +8,8 @@
 import {digestTick} from './sponsorupdate.js';
 import {hasSA, getDoc, listDocs, patchDoc, allDocs} from './gfs.js';
 import {promotions, classUsage} from '../public/lib/waitlist.js';
+import {regChanged} from './regchange.js';
+import * as gfs from './gfs.js';
 import {regState} from '../public/lib/regwindow.js';
 import {regTick} from './regjobs.js';
 import {resultsTick} from './resultsmail.js';
@@ -43,6 +45,8 @@ export async function syncContest(env, cid, site, moved = []) {
       <p><a href="${site}/#/c/${cid}/register">See your registration</a></p></div>`);
   }
   if (done.length) await mail(env, env.ADMIN_EMAIL || env.BUG_EMAIL, `Waitlist: ${done.length} moved in at ${c.name}`, `<div style="font-family:system-ui,sans-serif"><p>Moved in from the waitlist:</p><ul>${done.map(d => `<li>${esc(d.e.name)}: ${esc((classes.find(x => x.id === d.classId) || {}).name)}</li>`).join('')}</ul></div>`);
+  // Someone already checked in who gets a spot needs their new entry ticked at the desk, like any other change.
+  for (const d of done.filter(d => d.e.present).slice(0, 3)) await regChanged(env, gfs, cid, d.e.id, site).catch(() => {});
   return {moved: done.length};
 }
 export async function onRegSync({request, env}) {

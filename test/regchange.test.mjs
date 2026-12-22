@@ -17,4 +17,12 @@ assert.equal(regChange(before, {...after, ts: 1}, classes), null);
 assert.equal(regChange(before, {...before, ts: 5, carNumber: '12'}, classes), null);
 assert.equal(regChange(before, {...after, withdrawn: true}, classes), null);
 assert.equal(regChange(undefined, after, classes), null);
+// Someone added ahead of the others: only they are new.
+const sam = {...before, young: 1, kidConsent: true, kidNames: ['Sam'], kidIds: ['ys'], kidCounts: {k0: [1]}, counts: {k0: 2}};
+ch = regChange(sam, {...sam, ts: 2, young: 2, kidNames: ['Zoe', 'Sam'], kidIds: ['yz', 'ys'], kidCounts: {k0: [1, 1]}, counts: {k0: 3}}, classes);
+assert.deepEqual([ch.added.map(x => x.label), ch.removed], [['Zoe, Box Stock'], []]);
+// A youth driver swapped for another; one who only gets a name; a second truck.
+ch = regChange(sam, {...sam, ts: 2, kidNames: ['Zoe'], kidIds: ['yz']}, classes); assert.deepEqual([ch.added[0].label, ch.removed[0].label], ['Zoe, Box Stock', 'Sam, Box Stock']);
+assert.equal(regChange({...sam, kidNames: [], kidIds: [''], kidConsent: false}, {...sam, ts: 2}, classes), null);
+ch = regChange(before, {...before, ts: 2, self: {k0: 2}, counts: {k0: 2}}, classes); assert.deepEqual([ch.added.map(x => x.label), ch.removed], [['Pat Parker \u00b7 truck 2, Box Stock'], []]);
 console.log('regchange ok');

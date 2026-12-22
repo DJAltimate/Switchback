@@ -3,6 +3,7 @@
 import {DEMO} from './lib/store.js';
 import {formOf, answersText} from './forms.js';
 import {paint} from './lib/paint.js';
+import {pushCard, pushState} from './push.js';
 import {presentTick} from './audio.js';
 import {classUsage} from './lib/waitlist.js';
 import {ssCheckinBit} from './showshine.js';
@@ -18,10 +19,10 @@ function checkin() {
   G.ST.entries.forEach(e => { let o = 0, c = 0; G.slotsFor(e).forEach(s => { if (!s.free) { o += s.fee; if (s.run.paid) c += s.fee; } }); owed += o; coll += G.collectedOf(e, o, c); });
   const here = G.ST.entries.filter(e => e.present).length, f = G.ST.ckf || 'all';
   // The search box and filters are drawn once, so live updates never steal the cursor while typing.
-  if (!G.$('#ckhead')) paint(G.$('#tabbody'), `<div id="ckhead"><div class="row" id="ckstats"></div>
+  if (!G.$('#ckhead')) { paint(G.$('#tabbody'), `<div id="ckhead"><div class="row" id="ckstats"></div>
     <div class="row ckbar"><input type="search" id="q" class="grow" placeholder="Search first or last name…" autocomplete="off" enterkeyhint="search" value="${G.esc(G.ST.q || '')}"><button class="btn" data-a="walkin">+ Walk-in</button></div>
     <div class="row"><button class="btn sm" data-a="ckscan">\u{1F4F7} Scan a check-in code</button></div>
-    <div class="seg ckf">${[['all', 'All'], ['away', 'Not here yet'], ['owes', 'Owes money'], ['tech', 'Needs tech'], ['changed', 'Changed after check-in']].map(([k, l]) => `<button data-a="ckf" data-f="${k}">${l}</button>`).join('')}</div></div><div id="cklist"></div>`);
+    <div class="seg ckf">${[['all', 'All'], ['away', 'Not here yet'], ['owes', 'Owes money'], ['tech', 'Needs tech'], ['changed', 'Changed after check-in']].map(([k, l]) => `<button data-a="ckf" data-f="${k}">${l}</button>`).join('')}</div>${pushCard()}</div><div id="cklist"></div>`); pushState(); }
   const late = G.ST.entries.filter(e => G.lateSlots(e).length).length;
   G.$('#ckstats').innerHTML = (late ? `<button class="pill w" data-a="ckf" data-f="changed">${late} changed after check-in</button>` : '') + `<span class="pill">${here}/${G.ST.entries.length} here</span><span class="pill" data-job="money">Collected $${coll} of $${owed}</span>` + waitlistHTML();
   document.querySelectorAll('.ckf button').forEach(x => x.classList.toggle('on', x.dataset.f === f));

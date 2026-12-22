@@ -1,8 +1,8 @@
 // Moving one entry to another class at check-in, adding one, or taking one out. Pure logic, tested in Node.
 //
-// Entries in a class are numbered: the registrant's first, then each youth driver's (lib/youth.js), and a run's id is
-// {entry}_{class}_{number}. So moving one entry can renumber the family's other entries in both classes; map says which
-// run goes where.
+// Entries in a class are numbered: the registrant's first, then each youth driver's (lib/youth.js). Moving one entry can
+// renumber the family's other entries in both classes; map says which goes where. Their runs stay as they are, because a
+// run belongs to its driver and not to a number (lib/runmatch.js).
 import {slotWho, slotCar, carKey} from './youth.js';
 
 const listOf = (e, k) => Array.from({length: Number(e.counts?.[k]) || 0}, (_, i) => { const w = slotWho(e, k, i); return {kid: w.kid, car: slotCar(e, k, i), old: {k, i}}; });
@@ -54,15 +54,16 @@ export const addEntry = (e, k, kid = null) => layout(e, {[k]: [...listOf(e, k), 
 // The number of a person's last entry in a class, or -1.
 export const lastEntry = (e, k, kid = null) => listOf(e, k).reduce((n, s, i) => (s.kid === kid ? i : n), -1);
 
-// The runs to save and delete. rid(k, i) = a run's id, runs = {id: run}, moved = extra fields for the entry that moved.
-// Returns {set: {id: run}, del: [ids]}, or {busy: run} when a run that would be renumbered was already called or scored.
-export function moveRuns(map, rid, runs, movedTo, moved) {
-  const set = {}, gone = new Set(), changed = map.filter(m => m.from && (!m.to || m.from.k !== m.to.k || m.from.i !== m.to.i));
-  for (const m of changed) {
-    const r = runs[rid(m.from.k, m.from.i)]; if (!r) continue;
+// The runs to save and delete for the one entry that moved or was taken out. idAt(k, i) = the run id of an entry as it was,
+// freeId(k, i) = an unused run id in a class, runs = {id: run}, moved = extra fields for the run in its new class.
+// Returns {set: {id: run}, del: [ids]}, or {busy: run} when that entry was already called or scored.
+export function moveRuns(map, idAt, freeId, runs, moved) {
+  const set = {}, del = [];
+  for (const m of map.filter(m => m.from && m.from.k !== m.to?.k)) {
+    const id = idAt(m.from.k, m.from.i), r = runs[id]; if (!r) continue;
     if ((r.state || 'waiting') !== 'waiting') return {busy: r};
-    gone.add(rid(m.from.k, m.from.i));
-    if (m.to) { const {id, ...d} = r; set[rid(m.to.k, m.to.i)] = {...d, k: m.to.i, ...(movedTo && m.to.k === movedTo && m.from.k !== movedTo ? moved : {})}; }
+    del.push(id);
+    if (m.to) { const {id: _i, ...d} = r; set[freeId(m.to.k, m.to.i)] = {...d, k: m.to.i, ...moved}; }
   }
-  return {set, del: [...gone].filter(id => !set[id])};
+  return {set, del};
 }
