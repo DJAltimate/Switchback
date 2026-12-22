@@ -8,6 +8,7 @@ import {quickTruckHTML, saveQuickTruck, carNum} from './profile.js';
 import {eventStart, fmtDays, regState} from './lib/regwindow.js';
 import {ssRegHTML} from './showshine.js';
 import {datesHTML} from './multidate.js';
+import {regFor} from './early.js';
 let G = {}, H = {};
 let Q = {};   // {cid, step: 'who' | 'trucks' | 'classes', hist: null while loading, adding, note, typed}
 let COPY = null;   // {cid, from: {contest, entry}}: "use the same answers" for another event
@@ -115,7 +116,7 @@ async function click(t) {
 // Other open events of this competition with the new form that they haven't entered: one tap brings these answers along.
 export async function quickNext() {
   const cid = ST().cid, c = ST().c, mine = ST().mine; if (!mine || mine.withdrawn || !c.compId || !document.getElementById('rqnext')) return;
-  const l = (G.contests() || []).filter(x => x.id !== cid && x.compId === c.compId && quickOn(x) && x.published && regState(x, G.now()).open).sort((a, b) => eventStart(a).localeCompare(eventStart(b))).slice(0, 6);
+  const l = (G.contests() || []).filter(x => x.id !== cid && x.compId === c.compId && quickOn(x) && x.published && regFor(x, G.now()).open).sort((a, b) => eventStart(a).localeCompare(eventStart(b))).slice(0, 6);
   const has = await Promise.all(l.map(x => G.db.get(`contests/${x.id}/entries/${G.user.uid}`).then(e => !!e && !e.withdrawn, () => true))), el = document.getElementById('rqnext');
   if (!el || ST().cid !== cid) return; const open = l.filter((x, i) => !has[i]);
   el.innerHTML = open.length ? `<div class="card"><h3>Coming to another one?</h3><p class="sub">We\u2019ll fill in the same answers. You check them and submit.</p>${open.map(x => `<p><button type="button" class="btn" data-rq="next" data-cid="${esc(x.id)}">Register for ${esc(x.name)}</button>${x.name.includes(eventStart(x).slice(0, 4)) ? '' : ` <span class="sub">${esc(fmtDays(x))}</span>`}</p>`).join('')}</div>` : '';

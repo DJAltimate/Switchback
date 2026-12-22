@@ -15,6 +15,7 @@ import {ssRegInit, ssRegHTML, ssCheck, ssSnapshot, ssSaveFromForm} from './shows
 import {truckOptions, truckNote, onlyTruck, fitLine} from './classfit.js';
 import {initQuick, quickOn, quickStart, quickHTML, quickSubmit, quickNext} from './regquick.js';
 import {initDates, moreDatesCheck, moreDatesSave} from './multidate.js';
+import {regFor} from './early.js';
 let G = {};
 export function initRegister(g) { G = g; initQuick(g, {reg, redraw: () => register(), radio, minorBox, parentBox, classPicker, totalHTML: regTotalHTML, perClass, isMinor}); initDates(g, {prepareEntry, claimNumbers, saveTruckNumbers}); }
 // ---------- registration ----------
@@ -22,7 +23,7 @@ const reg = {};
 function register() {
   const c = G.ST.c, body = G.$('#tabbody');
   if (!G.user) { body.innerHTML = `<div class="card"><p>Please sign in to register.</p><a class="btn pri" href="#/signin">Sign in</a></div>`; return; }
-  const mine = G.ST.mine, rs = regState(c, G.now()), wd = !!mine?.withdrawn; G.regTimer(c);
+  const mine = G.ST.mine, rs = regFor(c, G.now()), wd = !!mine?.withdrawn; G.regTimer(c);
   if (!rs.open && (!mine || wd)) { body.innerHTML = `<div class="card"><span class="pill w">${G.esc(regLine(rs))}</span>${wd ? '<p>You withdrew from this event.</p>' : ''}</div>`; return; }
   const locked = !rs.open;   // closed, but already registered: details can change, classes can't
   if (G.ST.profile === undefined) { G.ST.profile = null; Promise.all([loadProfile(G.user.uid), loadCars(G.user.uid)]).then(([p, cars]) => { G.ST.profile = p || {}; G.ST.cars = cars;
@@ -280,7 +281,7 @@ async function prepareEntry(c, r, {mine = null, usage = {}, other = false, kidId
   const ssSnap = other ? null : ssSnapshot();
   const answers = cleanAnswers(F, r.answers);
   // After registration closes, an entry keeps its classes, drivers and fee group exactly; only details change.
-  const locked = !regState(c, G.now()).open && mine && !mine.withdrawn;
+  const locked = !regFor(c, G.now()).open && mine && !mine.withdrawn;
   const split = locked ? {fit: mine.counts || {}, wait: mine.wait} : splitRequest(counts, c.classes || [], usage, mine?.withdrawn ? {} : mine?.wait || {}, Date.now(), mine?.withdrawn ? {} : mine?.counts || {});
   const entry = {uid: G.user.uid, name: `${r.first.trim()} ${r.last.trim()}`, email: G.user.email, heard: String(answers.heard || ''), prev: answers.prev === 'Yes',
     setup: F.setup ? String(r.setup).startsWith('Yes') : false, judge: F.judge ? r.judge : 'no', adult: locked ? !!mine.adult : r.adult.startsWith('Yes'), young: locked ? Number(mine.young || 0) : nk, self: locked ? (mine.self || self) : self, kidCounts: locked ? (mine.kidCounts || kidCounts) : kidCounts, kidConsent: !!(nk && r.kidConsent), kidNames, kidIds, carsFor, counts: split.fit, wait: split.wait, ack: true,
