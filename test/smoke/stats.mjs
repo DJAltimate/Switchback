@@ -128,6 +128,26 @@ check(/Most Improved.*Demo A\. beat 6% of the field, then 56%/.test(t) && /Clean
 await page.click('.saw [data-saw=give][data-k=improved]'); await page.waitForSelector('.saw [data-saw=undo]'); check(/Demo A\. announced/.test(await saw()), 'an award is announced');
 await page.goto(base + '#/me/stats'); await page.waitForSelector('.ms-tiles'); await page.selectOption('[data-dst=driver]', {label: 'Me'}); check(/Fall 2026\s*Most Improved/.test(await text()), 'the winner sees it in My stats');
 
+// driver card: off until turned on, holds only what is ticked, and turning it off ends the link
+const store = () => page.evaluate(() => JSON.parse(localStorage.getItem('rcc_demo'))), cards = async () => Object.entries(await store()).filter(([k]) => k.startsWith('driverCards/'));
+await page.goto(base + '#/me/card'); await page.waitForSelector('.dcard'); t = await text(); await shot('card-off');
+check(/It.s off/.test(t) && !(await cards()).length, 'the driver card is off by default and nothing is public');
+await page.click('[data-dcb=on]'); await page.waitForTimeout(200); check(!(await cards()).length, 'it needs the 18 or older tick');
+await edit({'profiles/demo-admin/cars/g1': {photo: await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 400; c.height = 300; const g = c.getContext('2d'); g.fillStyle = '#7a8f6a'; g.fillRect(0, 0, 400, 300); g.fillStyle = '#2f5f9e'; g.fillRect(80, 120, 240, 90); return c.toDataURL('image/jpeg', .7); })}}); await page.goto(base + '#/me/stats'); await page.waitForSelector('.ms-tiles'); await page.goto(base + '#/me/card'); await page.waitForSelector('.dcard');
+await page.check('#dc_adult'); await page.check('[data-dc=truck]'); await page.selectOption('#dc_car', 'g1'); check(await page.isChecked('#dc_adult') && !(await cards()).length, 'choosing what shows publishes nothing');
+await page.click('[data-dcb=on]'); await page.waitForSelector('[data-dcb=off]'); let [[cardKey, cardData]] = await cards(); await shot('card-on');
+check(/^driverCards\/[a-z0-9]{20}$/.test(cardKey) && cardData.stats.runs === 8 && cardData.truck.name === 'Blue Bronco' && cardData.truck.photo.startsWith('data:image/jpeg') && !/Mia|k1|example\.com/.test(JSON.stringify(cardData)), 'the public card holds the driver\'s own results, nothing about a youth driver');
+const dl = page.waitForEvent('download'); await page.click('[data-dcb=pic]'); const pic = await dl; check(pic.suggestedFilename() === 'driver-card.png', 'the card can be shared as a picture'); if (SHOTS) await pic.saveAs(join(SHOTS, 'card-picture.png'));
+await page.uncheck('[data-dc=badges]'); await page.waitForTimeout(300); check(!('badges' in (await cards())[0][1]), 'unticking a part takes it off the public card');
+const guest = await browser.newContext({viewport: {width: 390, height: 844}}), gp = await guest.newPage(); await guest.route(/^https?:\/\/(?!localhost)/, r => r.abort()); gp.on('pageerror', e => errors.push('guest: ' + e.message));
+await gp.goto(base); await gp.waitForTimeout(500); await gp.close(); const g2 = await guest.newPage(); await g2.goto(base + 'favicon.svg'); await g2.evaluate(([k, v]) => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'); d[k] = {...v, name: '<img src=x onerror=alert(1)>'}; localStorage.setItem('rcc_demo', JSON.stringify(d)); }, (await cards())[0]);
+await g2.goto(base + '#/' + cardKey.replace('driverCards', 'd')); await g2.waitForSelector('.dcard'); check(/<img src=x onerror/i.test(await g2.innerText('.dcard')) && /8\s*runs/.test(await g2.innerText('.dcard')) && !(await g2.$('[data-dcb]')), 'signed out, the link shows the card and nothing else');
+await g2.goto(base + '#/d/abcdefgh12345678'); await g2.waitForFunction(() => /isn.t available/i.test(document.querySelector('#app').innerText)); await guest.close();
+await page.goto(base + '#/me/stats'); await page.waitForSelector('.ms-tiles'); await page.goto(base + '#/me/card'); await page.waitForSelector('[data-dcb=off]'); await page.click('[data-dcb=off]'); await page.waitForSelector('[data-dcb=on]');
+check(!(await cards()).length && !(await page.isChecked('#dc_adult')), 'turning it off deletes the public card');
+await edit({'contests/st3/entries/demo-admin': {form: {adult: 'No, 17 or younger'}}}); await page.goto(base + '#/me/stats'); await page.waitForSelector('.ms-tiles'); await page.goto(base + '#/me/card'); await page.waitForFunction(() => /18 and older/.test(document.querySelector('#app').innerText)); check(!(await page.$('[data-dcb]')), 'no card for a driver who registered as 17 or younger');
+await edit({'contests/st3/entries/demo-admin': {form: null}});
+
 await page.goto(base + '#/c/st3/dash'); await page.waitForTimeout(500);
 await edit({'contests/st3/scores/s1': {total: -90}}); await page.waitForTimeout(3000);
 check((await saved('st3'))?.rows[0].runId === 's1', 'a corrected score updates the saved results');

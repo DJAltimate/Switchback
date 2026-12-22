@@ -606,3 +606,12 @@ a.ms-run{display:flex;gap:10px;align-items:center;color:inherit;text-decoration:
 .saw h3 { margin-top: 0; }
 .saw .saw-a { padding: 10px 0; border-top: 1px solid var(--line); }
 .saw .saw-a .row { margin-top: 8px; }
+
+/* Driver card (#/me/card and the public #/d/{id}) */
+.dcard { border-top: 5px solid var(--acc); }
+.dcard h2 { margin: 2px 0 12px; font-size: 34px; }
+.dcard h3 { margin: 16px 0 4px; }
+.dc-f { margin: 12px 0 0; } .dc-f b { font: 800 26px/1 var(--head); }
+.dc-t { display: flex; gap: 12px; align-items: center; margin-top: 14px; } .dc-t img { width: 130px; height: 98px; object-fit: cover; border-radius: 10px; flex: none; }
+.dc-b { display: flex; flex-wrap: wrap; gap: 6px; }
+.dc-o { display: flex; gap: 12px; align-items: flex-start; padding: 9px 0; font-weight: 400; } .dc-o input { width: 22px; height: 22px; margin: 1px 0 0; flex: none; } .dc-o .sub { display: block; }
