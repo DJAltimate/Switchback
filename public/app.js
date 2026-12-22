@@ -15,6 +15,21 @@ import {formOf, fieldsHTML, readAnswer, missingAnswers, cleanAnswers, answersTex
 import {cardSig, compareCards, canFinalize} from './lib/twojudge.js';
 import {BUILD} from './build.js';
 import {paint, afterPaint} from './lib/paint.js';
+import {initBoard, exportCSV, exportText, resultsExtras, shareResult, podium, boardHTML} from './board.js';
+import {initPush, isIOS, standalone, pushCard, pushState, pushOn, pushTest, pushOff} from './push.js';
+import {initDevCheck, CHK, checkTab, runChecks, saveCheck, checksHTML, practiceTab, practiceClick} from './devcheck.js';
+import {initScoreHist, audit, historyHTML, disputesHTML, saveScore} from './scorehist.js';
+import {initScoreEdit, scoresTab} from './scoreedit.js';
+import {initQrCheckin, ckCodeHTML, ckTab, ckScan, ckScanStop, myCard, myAlerts} from './qrcheckin.js';
+import {initSchedTable, schedHTML, notReady, rosterStatus, judgeRoster, removeJudge, scheduleTab, nudgeRun, pinJudge} from './schedtable.js';
+import {initPublish, publishSoon, sendPush, schedArrived} from './publish.js';
+import {initRegister, reg, register, isMinor, isAdultReg, ccFor, liveNumbers, regRedraw, spotsPill, submitReg, calKey, calUpdate} from './register.js';
+import {initCheckin, checkin, publishClassUse, ckList, entryById, slotById, setPresent} from './checkin.js';
+import {initRunControl, dn, runsNow, queueNow, runControl, truckPick, setTruck, kidNamesHTML, saveKidName, collectedOf, noShowTimer, setState, callRun, callNextAfter, pushCalled, judgeEdit} from './runcontrol.js';
+import {initInfoTab, gateCountText, courseMapSVG, info} from './infotab.js';
+import {initSlots, slotsFor, runCar, baseRun, lateSlots, regChangeAlert, joinLine, patchRun} from './slots.js';
+import {initHome, CONTESTS, watchContests, onContests, listPage, newContest} from './home.js';
+import {initAudio, audioState, oscCapture, oscTake, pauseSnd, resumeSnd, sset, saveSnd, audio, unlockAudio, stopPack, followPack, stopPreview, previewSlot, beepLow, beepHigh, clink, warnTick, doubleBeep, buzzerEnd, pointOutSnd, submitChime, undoBloop, dingDong, onDeckChime, deckSnd, reliefAlert, checkTick, presentTick, popNew, sndPanel, runSounds, resultSounds} from './audio.js';
 import {planSchedule, cycleTimes, orderChanged, sameFamily, openSeats} from './lib/schedule.js';
 import {ROSTER, judgeStatus, nextRun, sortRoster} from './lib/roster.js';
 import {eventStats} from './lib/stats.js';
@@ -42,10 +57,22 @@ import {initWalkLinks, watchAsks, askNote} from './walklinks.js';
 import {initPay, payCheckinHTML, byMethod, PAY, methodsOf} from './payments.js';
 import {initSounds, soundsPage, watchSets, onSets, visibleSets, setById} from './sounds.js';
 const $ = s => document.querySelector(s), app = $('#app');
+initHome({get app() { return app; }, get esc() { return esc; }, get uid8() { return uid8; }, get slug() { return slug; }, get db() { return db; }, get user() { return user; }, get unsubs() { return unsubs; }, get skLines() { return skLines; }, get dateStr() { return dateStr; }, get regPill() { return regPill; }, get browserTz() { return browserTz; }, get toast() { return toast; }});
+initSlots({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get ST() { return ST; }, get disp() { return disp; }, get TEAM() { return TEAM; }, get CAN() { return CAN; }});
+initInfoTab({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get unsubs() { return unsubs; }, get ST() { return ST; }, get STAFF() { return STAFF; }, get draw() { return draw; }, get dateStr() { return dateStr; }, get regTimer() { return regTimer; }, get now() { return now; }});
+initRunControl({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get disp() { return disp; }, get draw() { return draw; }, get slotsFor() { return slotsFor; }, get runCar() { return runCar; }, get patchRun() { return patchRun; }, get schedRows() { return schedRows; }, get schedRank() { return schedRank; }, get callable() { return callable; }, get dutyMap() { return dutyMap; }, get seatCourse() { return seatCourse; }, get now() { return now; }, get TWO() { return TWO; }, get seatDoc() { return seatDoc; }, get leadFirst() { return leadFirst; }, get toast() { return toast; }, get snapDocs() { return snapDocs; }});
+initCheckin({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get ST() { return ST; }, get TEAM() { return TEAM; }, get slotsFor() { return slotsFor; }, get baseRun() { return baseRun; }, get lateSlots() { return lateSlots; }, get joinLine() { return joinLine; }, get truckPick() { return truckPick; }, get kidNamesHTML() { return kidNamesHTML; }, get collectedOf() { return collectedOf; }});
+initRegister({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get shortDay() { return shortDay; }, get regTimer() { return regTimer; }, get youthIds() { return youthIds; }, get now() { return now; }, get toast() { return toast; }});
+initPublish({get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get TEAM() { return TEAM; }, get draw() { return draw; }, get DEVICE() { return DEVICE; }, get personName() { return personName; }, get isMe() { return isMe; }, get shortName() { return shortName; }, get fmtClock() { return fmtClock; }, get schedRows() { return schedRows; }, get swapBanner() { return swapBanner; }, get now() { return now; }, get toast() { return toast; }});
+initSchedTable({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get STAFF() { return STAFF; }, get CAN() { return CAN; }, get draw() { return draw; }, get logAct() { return logAct; }, get lateSlots() { return lateSlots; }, get dn() { return dn; }, get runsNow() { return runsNow; }, get judgeEdit() { return judgeEdit; }, get personName() { return personName; }, get samePerson() { return samePerson; }, get isMe() { return isMe; }, get shortName() { return shortName; }, get judgeLabel() { return judgeLabel; }, get fmtClock() { return fmtClock; }, get onDutyJudges() { return onDutyJudges; }, get seatsNow() { return seatsNow; }, get freeRunIds() { return freeRunIds; }, get checkStatus() { return checkStatus; }, get PLAN() { return PLAN; }, get schedRows() { return schedRows; }, get dutyMap() { return dutyMap; }, get seatCourse() { return seatCourse; }, get dutyCourse() { return dutyCourse; }, get courseName() { return courseName; }, get courseBusy() { return courseBusy; }, get now() { return now; }, get TWO() { return TWO; }, get seatDoc() { return seatDoc; }, get toast() { return toast; }});
+initQrCheckin({get $() { return $; }, get esc() { return esc; }, get user() { return user; }, get ST() { return ST; }, get CAN() { return CAN; }, get slotsFor() { return slotsFor; }, get entryById() { return entryById; }, get setPresent() { return setPresent; }, get noShowTimer() { return noShowTimer; }, get myRuns() { return myRuns; }, get toast() { return toast; }});
+initScoreEdit({get $() { return $; }, get esc() { return esc; }, get ST() { return ST; }, get queueNow() { return queueNow; }, get toLabel() { return toLabel; }});
+initScoreHist({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get queueNow() { return queueNow; }, get pauseTxt() { return pauseTxt; }, get toast() { return toast; }, get rulesOf() { return rulesOf; }, get scoresTab() { return scoresTab; }});
+initDevCheck({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get DEVICE() { return DEVICE; }, get OFFSET() { return OFFSET; }, get now() { return now; }, get CLOCK_RTT() { return CLOCK_RTT; }, get syncClock() { return syncClock; }, get jName() { return jName; }, get sigPad() { return sigPad; }, get wl() { return wl; }, get wake() { return wake; }, get rulesOf() { return rulesOf; }});
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid8 = () => Math.random().toString(36).slice(2, 8);
 const slug = n => n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
-let db, user = null, unsubs = [], ST = {}, tmr = null, wt = null, tvt = null, tvi = 0, J = {}, actx = null; // ST = live data for the current contest
+let db, user = null, unsubs = [], ST = {}, tmr = null, wt = null, tvt = null, tvi = 0, J = {}; // ST = live data for the current contest
 
 // Leaving a contest also hides its judge banners: a left-over "Take the lead seat" button would write to no contest.
 function clearSubs() { stopPack(); unsubs.forEach(u => u()); unsubs = []; ST = {}; for (const id of ['#brk', '#swp']) { const el = $(id); if (el) { el.hidden = true; el.innerHTML = ''; } } clearInterval(tmr); clearTimeout(wt); clearInterval(tvt); tvt = null; }
@@ -53,6 +80,9 @@ function disp(name) { const p = String(name).trim().split(/\s+/); return p.lengt
 
 async function main() {
   db = await init();
+  initAudio({db: () => db, ST: () => ST, now: () => now(), counting: () => !!CD?.t});
+  initPush({db: () => db, ST: () => ST, user: () => user, toast: (...x) => toast(...x)});
+  initBoard({ST: () => ST, user: () => user, toast: (...x) => toast(...x), CAN: p => CAN(p), STAFF: () => STAFF(), dateStr: c => dateStr(c), dn: x => dn(x), isMe: u => isMe(u)});
   // Every live feed notes when it last delivered data, so a bug report can show a stalled feed.
   { const w = db.watch.bind(db); db.watch = (p, cb) => w(p, v => { feedSeen(p); cb(v); }); }
   initBugs({db: () => db, user: () => user, esc, toast, state: diagState});
@@ -146,45 +176,6 @@ function route() {
   if (p[0] === 'k' && p[1] && p[2] === 'sounds') return soundsPage(app, unsubs, p[1]);
   if (p[0] === 'k' && p[1]) return compPage(app, unsubs, p[1]);
   listPage();
-}
-
-// ---------- contest list ----------
-// All events are watched once, for the home page and competition pages.
-let CONTESTS = null; const contestListeners = new Set();
-function watchContests() { db.watch('contests', cs => { CONTESTS = cs; contestListeners.forEach(f => { try { f(cs); } catch (e) {} }); }); }
-function onContests(f) { contestListeners.add(f); return () => contestListeners.delete(f); }
-function listPage() {
-  const draw = () => {
-    if (!CONTESTS) { app.innerHTML = '<h1>Events</h1>' + skLines(3); return; }
-    const mine = myComps(), byDate = (a, b) => (eventStart(a) || '').localeCompare(eventStart(b) || '');
-    const vis = CONTESTS.filter(c => c.published || onTeamOf(c)).sort(byDate), helps = myModComps().filter(k => !mine.includes(k));
-    const card = c => `<a class="card ev" href="#/c/${c.id}/info"><div class="band"></div><div class="in"><h3>${esc(c.name)} ${c.published ? '' : '<span class="pill w">draft</span>'}${regPill(c)}</h3><div class="sub">${dateStr(c) || 'Dates coming soon'}${c.location ? ' \u00b7 ' + esc(c.location) : ''}</div></div></a>`;
-    const groups = comps().map(k => ({k, evs: vis.filter(c => c.compId === k.id)})).filter(g => g.evs.length || mine.includes(g.k));
-    const loose = vis.filter(c => !c.compId || !compById(c.compId));
-    // Each competition: its Season dropdown (Current, Future, Past; opens on Current), then that season's events.
-    const compHTML = g => { const staff = !!user?.admin || isOrgOf(g.k.id), when = SEASONVIEW['h:' + g.k.id] || 'current';
-      const evs = g.evs.filter(c => { const se = seasonById(contestSeasonId(c)); return staff || onTeamOf(c) || !se || se.published; });
-      const sg = seasonGroups(g.k.id, evs, when, staff), several = sg.length > 1 || sg.some(x => x.season);
-      return `${seasonsOf(g.k.id).length ? seasonPicker('h:' + g.k.id, when) : ''}${sg.map(x => (several ? seasonHead(x.season) : '') + seasonBody('h:' + g.k.id, x, card)).join('') || `<p class="muted">${seasonsOf(g.k.id).length ? `No ${when} events.` : 'No events yet.'}</p>`}`; };
-    app.innerHTML = `<h1>Events</h1>${mine.length && !user?.admin ? `<p class="sub">You organize ${mine.map(k => `<a href="#/k/${k.id}">${esc(k.name)}</a>`).join(', ')}.</p>` : ''}${helps.length && !user?.admin ? `<p class="sub">You help run ${helps.map(k => esc(k.name)).join(', ')} as a moderator. Open an event and use its Manage tab.</p>` : ''}
-      ${groups.map(g => `<div class="compgrp"><div class="row" style="justify-content:space-between;align-items:baseline"><h2><a href="#/k/${g.k.id}">${esc(g.k.name)}</a></h2>${mine.includes(g.k) ? `<a class="btn sm" href="#/k/${g.k.id}">Manage</a>` : ''}</div>${compHTML(g)}</div>`).join('')}
-      ${loose.length ? `${groups.length ? '<h2>Other events</h2>' : ''}${loose.map(card).join('')}` : ''}
-      ${!vis.length && !groups.length ? '<div class="empty">No events yet.</div>' : ''}
-      ${user?.admin ? '<button class="btn pri" data-a="newc">+ New contest</button> ' : ''}
-      <div class="card applycta"><b>Run RC crawling events?</b> Set up your own competition on Switchback: registration, check-in, judging and live results. <a href="#/apply">Apply to run a competition</a></div>`;
-  };
-  draw(); unsubs.push(onContests(draw)); unsubs.push(onComps(draw));
-}
-async function newContest(base = {}) {
-  const id = slug('contest') + '-' + uid8();
-  await db.set('contests/' + id, {name: 'New contest', location: '', about: '', published: false, regOpen: false,
-    dates: [{date: '', label: 'Contest day'}], courses: [{id: 'c1', name: 'Course 1'}, {id: 'c2', name: 'Course 2'}],
-    classes: [], generalRules: '', playlistUrl: '', timeLimitSec: 180, timePenalty: 10, penaltyNote: '', requireTech: false, deckSize: 2, judgesPerRun: 2,
-    scoreButtons: [{id: 'b1', label: 'Gate touch', pts: 1}, {id: 'b2', label: 'Missed gate', pts: 5}, {id: 'b3', label: 'Rescue / hand touch', pts: 3}], createdBy: user.uid, ...base, published: false, regOpen: false, dates: [], start: '', end: '', tz: base.tz || browserTz(), regMode: 'auto', regOpenAt: {date: '', time: ''}, regCloseAt: {date: '', time: ''}, regFrom: 0, regUntil: 0, regAnnounced: 0}, false);
-  // A competition's default prize plan starts the new event's prize table.
-  const plan = base.compId && compById(base.compId)?.defaultPrizePlan;
-  if (plan) { try { const r = await applyPlan(db, plan, id, {classes: base.classes || []}); if (r.added) toast(`Started with ${r.added} prize${r.added === 1 ? '' : 's'} from the competition's prize plan.`); } catch (e) {} }
-  location.hash = `#/c/${id}/setup`;
 }
 
 // ---------- sign in ----------
@@ -369,552 +360,6 @@ function regTimer(c) {
   if (next && next - now() < 864e5) ST.regT = setTimeout(() => { if (ST.c) { ST.drawn = null; draw(ST.tab); } }, next - now() + 500);
 }
 
-// ---------- course maps (from the Crawlagon builder) ----------
-// Gate markers exactly as placed in the builder (start, numbered, bonus) and the driving line, drawn from above.
-function gateCountText(m) { const c = m.counts || {}, nums = Object.keys(c).filter(k => /^\d+$/.test(k)).sort((a, b) => a - b);
-  return [c.start ? `${c.start} start` : '', nums.length ? `numbered ${nums.map(n => `${n}\u00d7${c[n]}`).join(', ')}` : '', c.bonus ? `${c.bonus} bonus` : ''].filter(Boolean).join(' \u00b7 ') + ' markers'; }
-function courseMapSVG(m) {
-  if (!m?.bounds) return '';
-  const [x0, y0, x1, y1] = m.bounds, pad = 60, w = x1 - x0 + 2 * pad, h = y1 - y0 + 2 * pad, r = Math.max(w, h) / 45;
-  const col = {start: '#1f7a14', number: '#d9480f', bonus: '#1c7ed6', finish: '#111', other: '#888'};
-  return `<svg class="cmap" viewBox="${x0 - pad} ${y0 - pad} ${w} ${h}" role="img" aria-label="Course map with gate markers">
-    ${m.line?.length ? `<polyline points="${m.line.map(p => p.join(',')).join(' ')}" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="${r / 2.5}" stroke-dasharray="${r} ${r / 1.5}" stroke-linecap="round" stroke-linejoin="round"/>` : ''}
-    ${(m.gates || []).map(g => `<g><circle cx="${g.x}" cy="${g.y}" r="${r}" fill="${col[g.kind] || '#888'}"/><text x="${g.x}" y="${g.y}" dy=".35em" text-anchor="middle" font-size="${r * 1.15}" font-weight="700" fill="#fff">${g.kind === 'number' ? esc(g.label) : g.kind === 'start' ? 'S' : g.kind === 'bonus' ? 'B' : g.kind === 'finish' ? 'F' : '?'}</text></g>`).join('')}
-  </svg><div class="cmkey"><span style="--k:#1f7a14">Start</span><span style="--k:#d9480f">Numbered gate</span><span style="--k:#1c7ed6">Bonus</span><span class="sub">dashes: driving line</span></div>`;
-}
-function regBlock(c) {
-  const r = regState(c, now()); regTimer(c);
-  if (r.open) return `<div class="row" style="align-items:center"><a class="btn pri" href="#/c/${ST.cid}/register">${ST.mine && !ST.mine.withdrawn ? 'My registration' : 'Register'}</a><span class="sub">${esc(regLine(r))}</span></div>`;
-  return `<div class="row" style="align-items:center"><span class="pill w">${esc(regLine(r))}</span>${ST.mine && !ST.mine.withdrawn ? `<a class="btn sm" href="#/c/${ST.cid}/register">My registration</a>` : ''}</div>`;
-}
-// Discount codes are readable once this driver is checked in.
-function perksWatch() {
-  if (!ST.mine?.present || ST.perkW || STAFF()) return; ST.perkW = true;
-  unsubs.push(db.watch(`contests/${ST.cid}/perks`, l => { ST.perks = l || []; if (ST.tab === 'info') { ST.drawn = null; draw('info'); } }));
-}
-const voteBanner = c => c.showShine?.on && c.vote?.state === 'open' ? `<div class="card good"><b>Best in Show voting is open!</b> <a class="btn pri" href="#/c/${esc(ST.cid)}/vote">Vote now</a></div>` : '';
-function info() {
-  const c = ST.c; perksWatch();
-  paint($('#tabbody'), `${ST.mine && !ST.mine.present && user ? `<details class="card ckcode"><summary><b>My check-in code</b> <span class="sub">show it at the check-in table</span></summary>${ckCodeHTML(user.uid)}</details>` : ''}${voteBanner(c)}${myCard()}${ST.mine?.present ? perksDriverHTML(ST.perks) : ''}${c.theme === 'rumble' ? '<div class="mrrlogo"><img src="mrr/logo-full.jpg" alt="Mini Rock Rumble"></div>' : ''}${c.scoringSummary ? `<details class="card"><summary><b>How scoring works</b>${c.ruleset?.name ? ` <span class="sub">\u00b7 ${esc(c.ruleset.name)}${c.ruleset.version ? ' ' + esc(c.ruleset.version) : ''}</span>` : ''}</summary><div class="rules">${esc(c.scoringSummary)}</div>${c.ruleset?.source ? `<p class="sub"><a href="${esc(c.ruleset.source)}" target="_blank" rel="noopener">Official rules</a></p>` : ''}</details>` : ''}<div class="card"><div>${dateStr(c)}</div><div class="sub">${esc(c.location)}</div><p class="rules">${esc(c.about)}</p>
-   ${regBlock(c)}</div>
-   ${(c.courses || []).some(co => co.map) ? `<h2>Courses</h2>${(c.courses || []).filter(co => co.map).map(co => `<details class="card"><summary><b>${esc(co.name)}</b> <span class="sub">${esc(gateCountText(co.map))}</span></summary>${courseMapSVG(co.map)}${co.crawlagon ? `<p><a href="${esc(co.crawlagon)}" target="_blank" rel="noopener">Open in the Crawlagon builder (3D)</a></p>` : ''}</details>`).join('')}` : ''}
-   ${c.generalRules ? `<h2>General rules</h2><div class="card rules">${esc(c.generalRules)}</div>` : ''}
-   ${prizeInfoHTML()}${bisWinnersHTML()}${c.compId ? sponsorStrip(c.compId) : ''}
-   <h2>Classes &amp; Class Rules</h2>${(c.classes || []).map(k => `<details class="card"><summary>${esc(k.name)} <span class="sub">· $${k.feeAdult} (18+) / $${k.feeYoung} (17 &amp; under)</span></summary><div class="rules">${esc(k.rules || 'No class rules posted.')}</div></details>`).join('') || '<p class="muted">Classes coming soon.</p>'}`);
-}
-
-// ---------- registration ----------
-const reg = {};
-function register() {
-  const c = ST.c, body = $('#tabbody');
-  if (!user) { body.innerHTML = `<div class="card"><p>Please sign in to register.</p><a class="btn pri" href="#/signin">Sign in</a></div>`; return; }
-  const mine = ST.mine, rs = regState(c, now()), wd = !!mine?.withdrawn; regTimer(c);
-  if (!rs.open && (!mine || wd)) { body.innerHTML = `<div class="card"><span class="pill w">${esc(regLine(rs))}</span>${wd ? '<p>You withdrew from this event.</p>' : ''}</div>`; return; }
-  const locked = !rs.open;   // closed, but already registered: details can change, classes can't
-  if (ST.profile === undefined) { ST.profile = null; Promise.all([loadProfile(user.uid), loadCars(user.uid)]).then(([p, cars]) => { ST.profile = p || {}; ST.cars = cars;
-    if (!ST.mine && p?.first && reg.cid === ST.cid && !reg.typed) { reg.first = p.first; reg.last = p.last || reg.last; } if (ST.tab === 'register') register(); }); }
-  if (!reg.init || reg.cid !== ST.cid) {
-    Object.assign(reg, {init: true, cid: ST.cid, cars: {}, first: ST.profile?.first || (user.name || '').split(' ')[0] || '', last: ST.profile?.last || (user.name || '').split(' ').slice(1).join(' '), heard: '', prev: '', setup: '', judge: '', adult: '', young: 0, counts: {}, self: {}, kidCounts: {}, carsFor: {}, parent: false, kidNames: [], kidConsent: false, ack: false, age13: false, freeAsk: false, answers: {}}, mine ? mine.form || {} : {});
-    if (mine && !mine.form?.self) migrateReg(mine);
-    // Older entries kept these two answers as their own fields.
-    reg.answers = {...(reg.heard ? {heard: reg.heard} : {}), ...(reg.prev ? {prev: reg.prev} : {}), ...(reg.answers || {})};
-    ssRegInit(ST.cid, (ST.ssEntries || []).find(x => x.id === user.uid), true);
-  }
-  ssRegInit(ST.cid, (ST.ssEntries || []).find(x => x.id === user.uid));
-  const F = formOf(c);
-  const maxD = 1 + (F.askYoung ? Number(reg.young || 0) : 0);
-  const untilTxt = rs.until ? ` until ${esc(fmtWhen(closeShown(rs.until, rs.tz), rs.tz))}` : ' while registration is open';
-  body.innerHTML = `${wd ? '<div class="note">You withdrew from this event. If your plans change, register again below.</div>'
-    : locked ? '<div class="note"><b>Registration is closed.</b> You can still update your details or withdraw. Classes can\u2019t be changed now; ask an organizer if you need to.</div>'
-    : mine ? `<div class="good">You are registered. You can change your entries${untilTxt}.${ST.regMsg?.cid === ST.cid ? '' : calButtons({...mine, uid: user.uid})}</div>` : ''}
-  <form id="rf">
-  <label class="f">First name</label><input type="text" name="first" value="${esc(reg.first)}" required maxlength="40">
-  <label class="f">Last name</label><input type="text" name="last" value="${esc(reg.last)}" required maxlength="40">
-  <label class="f">Email</label><input type="email" value="${esc(user.email)}" disabled>
-  ${fieldsHTML(F, reg.answers, esc)}
-  <label class="f">Are you 18 or older? (sets your entry fee)</label>${radio('adult', ['Yes, 18 or older', 'No, 17 or younger'])}
-  ${minorBox()}
-  ${F.askYoung ? parentBox(F) : ''}
-  ${F.setup ? `<label class="f">${esc(F.setupLabel)}</label>${radio('setup', ['Yes, happy to help', 'No'])}` : ''}
-  ${F.judge ? `<label class="f">${esc(F.judgeLabel)}</label>${radio('judge', [['confident', 'Yes, I feel confident judging'], ['learn', "I haven't judged before but I'm willing to learn"], ['no', 'No']])}` : ''}
-  ${F.freeAsk && F.freeAskLabel ? `<label class="f"><input type="checkbox" name="freeAsk" ${reg.freeAsk ? 'checked' : ''}> ${esc(F.freeAskLabel)}</label>` : ''}
-  <h2>Classes</h2>${ST.cars && !ST.cars.length ? '<p class="sub">Tip: add your cars in <a href="#/me">My garage</a> to pick which car runs each class, and keep your car number between events.</p>' : ''}${F.classIntro ? `<p>${esc(F.classIntro)}</p>` : ''}<p class="sub">${perClass(F) > 1 ? `Choose how many entries (trucks) each driver enters in each class, up to ${perClass(F)}.` : 'Tick the classes each driver enters.'}</p>
-  <div id="regcls">${classPicker(F)}</div>
-  <div class="regtot" id="regtot">${regTotalHTML()}</div>
-  ${ssRegHTML(ST.cars)}
-  <label class="f"><input type="checkbox" name="ack" ${reg.ack ? 'checked' : ''}> I have read the rules for the classes I chose.</label>
-  <p><button class="btn pri big" type="submit">${mine && !wd ? 'Update registration' : 'Submit registration'}</button></p>
-  ${mine && !wd ? (mine.present ? '<p class="sub">You\u2019re checked in. To withdraw now, see the check-in table.</p>' : '<p><button type="button" class="btn warn" data-a="withdraw">Withdraw from this event</button></p>') : ''}<div id="rmsg">${ST.regMsg && ST.regMsg.cid === ST.cid ? ST.regMsg.html : ''}</div></form>`;
-  if (locked) body.querySelectorAll('[data-rself], [data-rkid], select[name=young], input[name=adult], input[name=parent]').forEach(x => { x.disabled = true; });
-}
-// Only someone 17 or younger sees the 12-and-under note and must certify they're 13 or older.
-const isMinor = () => String(reg.adult || '').startsWith('No');
-const isAdultReg = () => String(reg.adult || '').startsWith('Yes');
-function minorBox() {
-  if (!isMinor()) return '<div id="minorbox"></div>';
-  return `<div id="minorbox"><div class="note minornote">Drivers 12 and under can\u2019t register themselves. A parent or legal guardian registers in their own name and adds them as youth drivers. If you\u2019re 12 or under, please ask your parent or guardian to register for you.</div>
-    <label class="f"><input type="checkbox" name="age13" ${reg.age13 ? 'checked' : ''}> I certify that I am 13 years of age or older. <span class="req">*</span></label></div>`;
-}
-const perClass = F => Math.max(1, Math.min(6, Number(F.perClass) || 1));
-const maxKids = F => Math.max(1, Math.min(6, Number(F.maxYoung) || 5));
-const kidsOn = () => isAdultReg() && !!reg.parent;
-const nKids = F => kidsOn() ? Math.max(1, Math.min(maxKids(F), Number(reg.young) || 1)) : 0;
-function parentBox(F) {
-  const on = isAdultReg(), n = nKids(F);
-  return `<div id="parentbox"><label class="f ${on ? '' : 'off'}"><input type="checkbox" name="parent" ${on ? '' : 'disabled'} ${on && reg.parent ? 'checked' : ''}> Check here if you are a parent bringing youth drivers (12 and under)</label>
-  ${kidsOn() ? `<div class="kidbox"><label class="f">How many youth drivers are you bringing?</label><select name="young">${Array.from({length: maxKids(F)}, (_, i) => `<option ${n === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select>
-    <label class="f" style="font-weight:400"><input type="checkbox" name="kidConsent" ${reg.kidConsent ? 'checked' : ''}> I agree my youth drivers\u2019 first names or nicknames may be shown on the event scoreboard, results and score cards.</label>
-    ${reg.kidConsent ? `<p class="sub">First name or nickname only, never a last name. Optional.</p>${Array.from({length: n}, (_, j) => `<div class="row kidnick"><span>Youth Driver ${j + 1}</span><input type="text" data-nick="${j}" maxlength="20" placeholder="e.g. Sam or Turbo" value="${esc(reg.kidNames?.[j] || '')}" autocomplete="off"></div>`).join('')}` : '<p class="sub">Without this, they show as Youth Driver 1, 2\u2026 everywhere.</p>'}</div>` : ''}</div>`;
-}
-const regKid = j => (reg.kidConsent && nick(reg.kidNames?.[j])) || `Youth Driver ${j + 1}`;
-function entryCtl(F, val, attrs, fee) {
-  const m = perClass(F);
-  return m > 1 ? `<select ${attrs}>${Array.from({length: m + 1}, (_, n) => `<option value="${n}" ${Number(val) === n ? 'selected' : ''}>${n ? `${n} entr${n > 1 ? 'ies' : 'y'} \u00d7 $${fee}` : 'Not entering'}</option>`).join('')}</select>`
-    : `<label class="ck"><input type="checkbox" ${attrs} ${Number(val) ? 'checked' : ''}> $${fee}</label>`;
-}
-function classPicker(F) {
-  const c = ST.c, n = nKids(F), adult = !isMinor();
-  return (c.classes || []).map(k => {
-    const mine = Number(reg.self?.[k.id]) || 0, kc = reg.kidCounts?.[k.id] || [], any = mine + kc.slice(0, n).reduce((a, x) => a + (Number(x) || 0), 0);
-    return `<div class="regcls"><div class="regclsh"><b>${esc(k.name)}</b> <span class="sub">$${k.feeAdult} adult \u00b7 $${k.feeYoung} youth</span> <span class="spots" data-k="${k.id}">${spotsPill(k)}</span></div>
-      <div class="regrow"><span>${n ? 'You' : 'Enter'}</span>${entryCtl(F, mine, `data-rself="${k.id}"`, adult ? k.feeAdult : k.feeYoung)}</div>
-      ${Array.from({length: n}, (_, j) => `<div class="regrow"><span>${esc(regKid(j))}</span>${entryCtl(F, kc[j] || 0, `data-rkid="${k.id}" data-j="${j}"`, k.feeYoung)}</div>`).join('')}
-      ${any > 0 ? fitLine(k, ST.cars) : ''}${carPickers(k, mine, kc.slice(0, n))}
-      ${any > 0 && k.rules ? `<details><summary>Rules for ${esc(k.name)}</summary><div class="rules">${esc(k.rules)}</div></details>` : ''}</div>`;
-  }).join('');
-}
-// One truck picker per entry. The same truck can run for more than one driver ("shared with ...").
-function carPickers(k, mine, kc) {
-  if (!ST.cars?.length) return '';
-  const rows = []; for (let t = 0; t < mine; t++) rows.push({key: `s${t}`, who: mine > 1 ? `You, truck ${t + 1}` : 'You'});
-  kc.forEach((n, j) => { for (let t = 0; t < (Number(n) || 0); t++) rows.push({key: `k${j}_${t}`, who: Number(n) > 1 ? `${regKid(j)}, truck ${t + 1}` : regKid(j)}); });
-  if (!rows.length) return '';
-  setTimeout(liveNumbers, 0);
-  // A row nobody has touched starts with the one truck that fits, when there's only one.
-  if (ST.profile) rows.forEach(r => { const now = reg.carsFor?.[k.id] || {}; if (now[r.key] !== undefined || (r.key === 's0' && reg.cars?.[k.id])) return;
-    const id = onlyTruck(ST.cars, k, Object.values(now)); if (id) reg.carsFor = {...(reg.carsFor || {}), [k.id]: {...now, [r.key]: id}}; });
-  const pick = reg.carsFor?.[k.id] || {}, dflt = ST.profile?.carNumber || '';
-  const lab = x => `${carNum(x, dflt) ? '#' + carNum(x, dflt) + ' ' : ''}${x.name}`;
-  return `<div class="carpicks">${rows.map(r => { const v = pick[r.key] || (r.key === 's0' ? reg.cars?.[k.id] || '' : ''), shared = v ? rows.filter(o => o.key !== r.key && (pick[o.key] || (o.key === 's0' ? reg.cars?.[k.id] : '')) === v).map(o => o.who) : [];
-    const car = v && ST.cars.find(x => x.id === v), cc = ccFor(k), own = reg.numFor?.[k.id]?.[r.key];
-    const numIn = car && cc ? `<label class="sub numin"># in ${esc(k.name)} <input inputmode="numeric" maxlength="3" data-rnum="${k.id}" data-key="${r.key}" value="${esc(own ?? car.classNumbers?.[cc.id] ?? '')}" placeholder="${esc(carNum(car, dflt))}"></label>` : '';
-    return `<div class="regrow carrow"><span class="sub">${esc(r.who)}: car</span><select data-rcar="${k.id}" data-key="${r.key}"><option value="">Not picked yet</option>${truckOptions(ST.cars, k, v, lab)}</select>${numIn}</div>${truckNote(car, k)}${numIn ? `<div class="numnote" data-nn="${k.id}|${r.key}"></div>` : ''}${shared.length ? `<div class="sharednote">Shared with ${esc(shared.join(', '))}</div>` : ''}`; }).join('')}</div>`;
-}
-// The competition class an event class races for numbers in (none for event-only classes or one-off events).
-function ccFor(k) {
-  const comp = compById(ST.c?.compId || ''); if (!comp?.classes?.length) return null;
-  return eventOnly(k, comp.classes, seasonById(contestSeasonId(ST.c))) ? null : compClassOf(k, comp.classes);
-}
-// The number a truck races with in a class: what was typed on this form, else the truck's number for that class, else
-// its own number (or the driver's default).
-function slotNumber(k, key, car) {
-  const typed = reg.numFor?.[k.id]?.[key], cc = ccFor(k);
-  return String((typed != null && String(typed).trim() !== '' ? typed : '') || (cc && car?.classNumbers?.[cc.id]) || carNum(car, ST.profile?.carNumber) || '').trim();
-}
-// Live number check under each truck row: free, already yours, or someone else's.
-const NUMCACHE = {}; let numTimer = 0;
-function liveNumbers() {
-  clearTimeout(numTimer);
-  numTimer = setTimeout(async () => {
-    for (const el of document.querySelectorAll('[data-nn]')) {
-      const [kid, key] = el.dataset.nn.split('|'), k = (ST.c.classes || []).find(x => x.id === kid), id = reg.carsFor?.[kid]?.[key] || (key === 's0' ? reg.cars?.[kid] : ''), car = (ST.cars || []).find(x => x.id === id), cc = k && ccFor(k);
-      if (!k || !car || !cc) { el.innerHTML = ''; continue; }
-      const raw = slotNumber(k, key, car), num = normNumber(raw);
-      if (!raw) { el.innerHTML = '<span class="sub">No number yet: type one.</span>'; continue; }
-      if (num === null) { el.innerHTML = `<span class="bad">${esc(numberError(raw))}</span>`; continue; }
-      const docId = numberDocId(ST.c.compId, cc.id, num);
-      if (!(docId in NUMCACHE)) { try { NUMCACHE[docId] = await db.get('numbers/' + docId); } catch (e) { NUMCACHE[docId] = null; } }
-      const d = NUMCACHE[docId], cur = el.isConnected ? el : null; if (!cur) continue;
-      cur.innerHTML = !d ? `<span class="good">#${esc(num)} is free in ${esc(cc.name)}. It\u2019s yours once you register.</span>`
-        : d.uid === user?.uid ? `<span class="good">#${esc(num)} is yours in ${esc(cc.name)}.</span>`
-        : `<span class="bad">#${esc(num)} in ${esc(cc.name)} is taken${d.name ? ` (${esc(d.name)})` : ''}. Type another number.</span>`;
-    }
-  }, 300);
-}
-// The entry fee before any free entries: the registrant's entries at their rate, youth drivers' at the youth rate.
-function regTotalHTML() {
-  const F = formOf(ST.c), n = nKids(F), adult = !isMinor(); let tot = 0, cnt = 0;
-  (ST.c.classes || []).forEach(k => { const m = Number(reg.self?.[k.id]) || 0, kids = (reg.kidCounts?.[k.id] || []).slice(0, n).reduce((a, x) => a + (Number(x) || 0), 0);
-    tot += m * (adult ? k.feeAdult : k.feeYoung) + kids * k.feeYoung; cnt += m + kids; });
-  return cnt ? `<b>Total: $${tot}</b> <span class="sub">for ${cnt} entr${cnt === 1 ? 'y' : 'ies'}, paid at check-in</span>` : '<span class="sub">No classes chosen yet.</span>';
-}
-// Older registrations only had a count per class: the first entry was the registrant's (if 18+), the rest youth drivers.
-function migrateReg(m) {
-  const self = {}, kc = {}; let kids = Number(m.young) || 0;
-  Object.entries(m.counts || {}).forEach(([k, n]) => { n = Number(n) || 0; const mine = m.adult ? Math.min(1, n) : n; if (mine) self[k] = mine; const rest = n - mine; if (rest > 0) { kc[k] = Array.from({length: rest}, () => 1); kids = Math.max(kids, rest); } });
-  Object.assign(reg, {self, kidCounts: kc, parent: !!(m.adult && kids), young: kids || 0, kidNames: m.kidNames || [], kidConsent: !!m.kidConsent});
-}
-function regRedraw(part) {
-  const F = formOf(ST.c);
-  if (part !== 'cls') { const mb = $('#minorbox'); if (mb) mb.outerHTML = minorBox(); const pb = $('#parentbox'); if (pb && F.askYoung) pb.outerHTML = parentBox(F); }
-  const rc = $('#regcls'); if (rc) rc.innerHTML = classPicker(F); liveNumbers();
-  const rt = $('#regtot'); if (rt) rt.innerHTML = regTotalHTML();
-}
-// "3 spots left", "Full: 2 waiting", or your place in the waitlist.
-function othersUsage() {
-  const u = JSON.parse(JSON.stringify(ST.classUse || {})), m = ST.mine;
-  if (m) Object.entries(m.counts || {}).forEach(([k, n]) => { if (u[k]) u[k].used -= n; });
-  if (m) Object.keys(m.wait || {}).forEach(k => { if (u[k]) u[k].line = (u[k].line || []).filter(w => w.id !== m.id); });
-  return u;
-}
-function spotsPill(k) {
-  const lim = Number(k.limit) || 0; if (!lim) return '';
-  const u = ST.classUse?.[k.id], mineWait = ST.mine?.wait?.[k.id];
-  if (mineWait?.n) return `<span class="pill w">waitlist: you\u2019re #${placeInLine(ST.classUse || {}, k.id, ST.mine.id) || '?'}</span>`;
-  if (!u) return `<span class="pill">limit ${lim}</span>`;
-  const left = lim - u.used;
-  return left > 0 && !u.waiting ? `<span class="pill">${left} spot${left > 1 ? 's' : ''} left</span>` : `<span class="pill w">full${u.waiting ? ` \u00b7 ${u.waiting} waiting` : ''}: you can join the waitlist</span>`;
-}
-function radio(name, opts) {
-  return '<div class="radio">' + opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<label><input type="radio" name="${name}" value="${esc(v)}" ${reg[name] === v ? 'checked' : ''}> ${esc(l)}</label>`; }).join('') + '</div>';
-}
-// The numbers this registration races with in competition classes: [{classId, num, holder, name, id, doc}], or a
-// string saying what's wrong (a bad number, two of the family on one number, or a number another driver holds).
-async function numberCheck(c, counts, self, kidCounts, carsFor, kidIds, kidNames, name) {
-  const comp = compById(c.compId || ''), se = seasonById(contestSeasonId(c)), slots = [], dflt = ST.profile?.carNumber || '';
-  for (const k of c.classes || []) {
-    if (!Number(counts[k.id])) continue;
-    const cc = comp?.classes?.length && !eventOnly(k, comp.classes, se) ? compClassOf(k, comp.classes) : null;
-    const one = (key, holder, who) => { const car = carsFor[k.id]?.[key], num = car ? car.number : key === 's0' ? dflt : '';
-      if (num && normNumber(num) === null) throw `${car ? `${car.name}\u2019s number` : 'Your default car number'} "${num}" isn\u2019t a car number any more. Numbers are 1 to 999, digits only, and 666 isn\u2019t allowed. Change it in My garage, then register.`;
-      slots.push({compClassId: cc?.id || '', num, holder, name: who, cls: k.name}); };
-    try {
-      for (let t = 0; t < (Number(self[k.id]) || 0); t++) one(`s${t}`, `${user.uid}#self`, name);
-      (kidCounts[k.id] || []).forEach((n, j) => { for (let t = 0; t < (Number(n) || 0); t++) if (kidIds[j]) one(`k${j}_${t}`, `${user.uid}#kid:${kidIds[j]}`, `${kidNames[j] || 'Youth driver'} (${name})`); });
-    } catch (e) { return String(e); }
-  }
-  if (!c.compId) return [];
-  const list = wanted(slots), clash = clashes(list);
-  if (clash.length) { const [cid, num] = clash[0].split('~'); return `Two of your drivers would both race #${num} in ${comp.classes.find(x => x.id === cid)?.name || 'one class'}. Each driver in a class needs their own number.`; }
-  for (const s of list) {
-    s.id = numberDocId(c.compId, s.classId, s.num);
-    try { s.doc = await db.get('numbers/' + s.id); } catch (e) { s.doc = null; }
-    if (s.doc && s.doc.holder !== s.holder) return `#${s.num} in ${comp.classes.find(x => x.id === s.classId)?.name || 'this class'} belongs to ${s.doc.name || 'another driver'}. Pick a truck with another number, or change the number in My garage.`;
-  }
-  return list;
-}
-// Claims new numbers and marks held ones as still in use.
-async function claimNumbers(c, list) {
-  for (const s of list || []) await (s.doc ? db.set('numbers/' + s.id, {lastAt: Date.now(), name: s.name})
-    : db.set('numbers/' + s.id, {compId: c.compId, classId: s.classId, num: s.num, uid: user.uid, holder: s.holder, name: s.name, at: Date.now(), lastAt: Date.now()}, false));
-}
-async function submitReg(form) {
-  const c = ST.c, msg = $('#rmsg'), r = reg;
-  // The message sits under the form, below the fold on a phone, so bring it into view.
-  const bad = t => { msg.innerHTML = `<div class="note">${esc(t)}</div>`; msg.scrollIntoView({behavior: 'smooth', block: 'center'}); };
-  if (!r.first || !r.last) return bad('Please enter your name.');
-  const F = formOf(c), miss = missingAnswers(F, r.answers);
-  if (!r.adult || (F.setup && !r.setup) || (F.judge && !r.judge)) return bad('Please answer every question.');
-  if (miss.length) return bad('Please answer: ' + miss.join(', '));
-  if (isMinor() && !r.age13) return bad('Please certify that you are 13 or older. If you are 12 or under, a parent or guardian needs to register for you.');
-  // Who's entered where: the registrant's own entries, and each youth driver's (only when a parent is bringing them).
-  const nk = F.askYoung ? nKids(F) : 0, cap = perClass(F), self = {}, kidCounts = {};
-  (c.classes || []).forEach(k => { const m = Math.min(cap, Number(r.self?.[k.id]) || 0); if (m) self[k.id] = m;
-    const a = (r.kidCounts?.[k.id] || []).slice(0, nk).map(x => Math.min(cap, Number(x) || 0)); if (a.some(Boolean)) kidCounts[k.id] = a; });
-  const counts = totals(self, kidCounts, nk), total = Object.values(counts).reduce((a, n) => a + n, 0);
-  if (!total) return bad('Choose at least one class.');
-  const kidNames = r.kidConsent ? Array.from({length: nk}, (_, j) => nick(r.kidNames?.[j])) : [];
-  // Each named youth driver keeps one id across events (saved with the parent's profile, matched by nickname), so
-  // season standings follow the same kid every time. Unnamed youth drivers go by their place in the list.
-  const kidIds = youthIds(nk, kidNames);
-  // The truck for each entry, with its name and number as they are now (results keep them even if the garage changes).
-  const carsFor = {}, classNums = {}, carOf = (id, kid, key) => { const x = (ST.cars || []).find(c => c.id === id), k = (c.classes || []).find(q => q.id === kid); if (!x) return null;
-    const num = k ? slotNumber(k, key, x) : carNum(x, ST.profile?.carNumber), cc = k && ccFor(k);
-    // A number typed for this class is remembered on the truck for next time.
-    if (cc && String(r.numFor?.[kid]?.[key] ?? '').trim() !== '') { const n = normNumber(num); if (n && n !== normNumber(carNum(x))) (classNums[x.id] ||= {})[cc.id] = n; }
-    return {id: x.id, name: x.name, number: normNumber(num) ?? num, build: x.build || '', scale: x.scale || ''}; };
-  Object.keys(counts).forEach(k => { const keys = [...Array.from({length: Number(self[k]) || 0}, (_, t) => `s${t}`), ...(kidCounts[k] || []).flatMap((n, j) => Array.from({length: Number(n) || 0}, (_, t) => `k${j}_${t}`))];
-    keys.forEach(key => { const id = r.carsFor?.[k]?.[key] || (key === 's0' ? r.cars?.[k] : ''), x = id && carOf(id, k, key); if (x) carsFor[k] = {...(carsFor[k] || {}), [key]: x}; }); });
-  if (!r.ack) return bad('Please confirm you read the rules.');
-  // Car numbers: 1 to 999, and one driver per number in each competition class (first claim wins).
-  const nums = await numberCheck(c, counts, self, kidCounts, carsFor, kidIds, kidNames, `${r.first.trim()} ${r.last.trim()}`); if (typeof nums === 'string') return bad(nums);
-  { const ssErr = ssCheck(); if (ssErr) return bad(ssErr); }
-  const ssSnap = ssSnapshot();
-  const answers = cleanAnswers(F, r.answers);
-  // After registration closes, an entry keeps its classes, drivers and fee group exactly; only details change.
-  const locked = !regState(c, now()).open && ST.mine && !ST.mine.withdrawn;
-  const split = locked ? {fit: ST.mine.counts || {}, wait: ST.mine.wait} : splitRequest(counts, c.classes || [], othersUsage(), ST.mine?.withdrawn ? {} : ST.mine?.wait || {}, Date.now(), ST.mine?.withdrawn ? {} : ST.mine?.counts || {});
-  const entry = {uid: user.uid, name: `${r.first.trim()} ${r.last.trim()}`, email: user.email, heard: String(answers.heard || ''), prev: answers.prev === 'Yes',
-    setup: F.setup ? String(r.setup).startsWith('Yes') : false, judge: F.judge ? r.judge : 'no', adult: locked ? !!ST.mine.adult : r.adult.startsWith('Yes'), young: locked ? Number(ST.mine.young || 0) : nk, self: locked ? (ST.mine.self || self) : self, kidCounts: locked ? (ST.mine.kidCounts || kidCounts) : kidCounts, kidConsent: !!(nk && r.kidConsent), kidNames, kidIds, carsFor, counts: split.fit, wait: split.wait, ack: true,
-    freeAsk: !!(F.freeAsk && r.freeAsk), answers,
-    carNumber: String(ST.profile?.carNumber || ''), cars: Object.fromEntries(Object.keys(carsFor).filter(k => carsFor[k].s0).map(k => [k, carsFor[k].s0])),
-    ts: Date.now(), present: ST.mine ? !!ST.mine.present : false, free: ST.mine ? ST.mine.free || 0 : 0, ...(ST.mine?.perkMailed ? {perkMailed: ST.mine.perkMailed} : {}),
-    ...(ST.mine?.payments ? {payments: ST.mine.payments} : {}), ...(ST.mine?.donations ? {donations: ST.mine.donations} : {}),   // organizers' records stay as they are
-    form: {cars: r.cars || {}, carsFor: r.carsFor || {}, first: r.first, last: r.last, setup: r.setup, judge: r.judge, adult: r.adult, young: nk, parent: !!nk, self, kidCounts, kidNames, kidConsent: !!(nk && r.kidConsent), counts, ack: true, age13: true, freeAsk: !!r.freeAsk, answers}};
-  if (entry.wait === undefined) delete entry.wait;
-  msg.innerHTML = '<p class="muted">Saving…</p>';
-  try {
-    await db.set(`contests/${ST.cid}/entries/${user.uid}`, entry, false);
-    await ssSaveFromForm(user.uid, entry, ssSnap).catch(e => toast('Show and Shine entry not saved: ' + e.message));
-    claimNumbers(c, nums).catch(() => {});
-    Object.entries(classNums).forEach(([id, m]) => { db.set(`profiles/${user.uid}/cars/${id}`, {classNumbers: m}).catch(() => {}); const x = (ST.cars || []).find(q => q.id === id); if (x) x.classNumbers = {...(x.classNumbers || {}), ...m}; });
-    if (ST.newKids?.length) { const kids = [...(ST.profile?.kids || []), ...ST.newKids].slice(-12); ST.newKids = []; saveProfile(user.uid, {kids}).catch(() => {}); ST.profile = {...(ST.profile || {}), kids}; }
-    if (!ST.profile?.first || ST.profile.first !== r.first.trim() || ST.profile.last !== r.last.trim()) { saveProfile(user.uid, {first: r.first.trim(), last: r.last.trim()}).catch(() => {}); ST.profile = {...(ST.profile || {}), first: r.first.trim(), last: r.last.trim()}; }
-    let emailed = false;
-    if (!DEMO) { try { const res = await fetch('/api/confirm', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({contestId: ST.cid, idToken: await db.idToken()})}); emailed = res.ok; } catch (e) {} }
-    if (!DEMO) fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid})}).catch(() => {});
-    const waitK = Object.keys(split.wait).map(k => (c.classes.find(x => x.id === k) || {}).name).filter(Boolean);
-    msg.innerHTML = (ST.regMsg = {cid: ST.cid, html: `<div class="good"><h3>${Object.keys(split.fit).length ? 'You\u2019re in!' : 'You\u2019re on the waitlist'}</h3>${waitK.length ? `<p><b>Waitlist:</b> ${esc(waitK.join(', '))} ${waitK.length > 1 ? 'are' : 'is'} full. You\u2019re in line and will be moved in automatically, with an email, if a spot opens.</p>` : ''}${emailed ? 'A confirmation email with your class rules is on its way.' : DEMO ? '(Demo: an email would be sent here.)' : 'We could not send the confirmation email, but your entry is saved.'}${emailed ? ' It includes a calendar invite.' : ''}${calButtons({...entry, uid: user.uid})}</div>`}).html;
-    { const el = $('#rmsg'); if (el) { el.innerHTML = ST.regMsg.html; el.scrollIntoView({behavior: 'smooth', block: 'center'}); } }   // the form may have been redrawn while saving
-  } catch (e) { bad('Could not save: ' + e.message); }
-}
-
-// Add-to-calendar buttons for a registration: Google Calendar (one link per day) and an .ics file for Apple and Outlook.
-function calButtons(entry) {
-  const c = ST.c; if (!c || !calEvents(c, entry, ST.cid).length) return '';
-  const links = googleLinks(c, entry, ST.cid, location.origin), ics = icsText(c, {...entry, email: ''}, {cid: ST.cid, site: location.origin, method: 'PUBLISH', seq: c.calSeq || 0});
-  const fname = String(c.name || 'event').replace(/[^\w ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 40) || 'event';
-  return `<div class="calbtns"><b>Add it to your calendar:</b> ${links.map(l => `<a class="btn sm" href="${esc(l.url)}" target="_blank" rel="noopener">Google Calendar${links.length > 1 ? ' \u00b7 ' + esc(shortDay(l.date)) : ''}</a>`).join(' ')}
-    <a class="btn sm" href="data:text/calendar;charset=utf-8,${encodeURIComponent(ics)}" download="${esc(fname)}.ics">Apple / Outlook (.ics)</a></div>`;
-}
-// The calendar changes for drivers when the dates, times, setup days or place change.
-const calKey = c => JSON.stringify([c.name, eventDays(c).start || '', eventDays(c).end || '', c.dayStart || '', c.dayEnd || '', tzOf(c), c.location || '', (c.dates || []).filter(d => /set\s*-?up/i.test(d.label || '')).map(d => d.date)]);
-async function calUpdate() {
-  const n = (ST.entries || []).filter(e => !e.withdrawn).length; if (!n) return;
-  const go = await ask({title: 'Update drivers\u2019 calendars?', message: `The date, time or place changed. Send the ${n} registered driver${n === 1 ? '' : 's'} an updated calendar invite by email? Each one counts toward the email plan\u2019s 100 a day.`, ok: 'Send updates', cancel: 'Not now'});
-  if (!go) return;
-  if (DEMO) return toast(`Demo: ${n} updated invite${n === 1 ? '' : 's'} would be emailed.`);
-  let from = 0, sent = 0, err = '';
-  try { while (from !== null) { const r = await (await fetch('/api/calendar', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, idToken: await db.idToken(), mode: 'update', from})})).json(); sent += r.sent || 0; err = r.error || ''; from = r.next ?? null; if (err && /limit/.test(err)) break; } }
-  catch (x) { err = x.message; }
-  toast(err ? `Sent ${sent} updated invite${sent === 1 ? '' : 's'}. ${err}` : `Sent ${sent} updated calendar invite${sent === 1 ? '' : 's'}.`);
-}
-
-// ---------- shared helpers: slots ----------
-function slotsFor(e) {
-  const c = ST.c, out = [], byRun = Object.fromEntries(ST.runs.map(r => [r.id, r]));
-  (c.classes || []).forEach(k => { for (let i = 0; i < (e.counts?.[k.id] || 0); i++) {
-    const id = `${e.id}_${k.id}_${i}`, run = byRun[id] || {}, who = slotWho(e, k.id, i);
-    const young = run.young ?? (who.kid !== null || !e.adult);
-    out.push({id, run, k, i, young, kid: who.kid, label: slotLabel(e, k.id, i), fee: young ? k.feeYoung : k.feeAdult, uid: e.id});
-  } });
-  applyFree(out, e.free || 0); return out;
-}
-// The truck an entry runs: its own number and name, or the registrant's default number when none is picked.
-const runCar = (e, s) => { const c = slotCar(e, s.k.id, s.i); return {carNumber: String(c?.number || e.carNumber || ''), carId: c?.id || '', carName: c?.name || ''}; };
-const baseRun = (e, s) => ({uid: e.id, classId: s.k.id, courseId: s.k.courseId, k: s.i, young: s.young, ...runCar(e, s), kid: s.kid ?? null, kidId: s.kid == null ? '' : String(e.kidIds?.[s.kid] || ''), display: s.kid == null ? disp(e.name) : `${kidName(e, s.kid)} (${disp(e.name)})`, present: !!e.present, seq: Date.now() + s.i, state: 'waiting', paid: false, tech: false});
-// A run joins the end of its course's line the moment it becomes fully checked in (present, teched, paid or free),
-// so someone finishing check-in late doesn't push back people who were ready earlier.
-const ready = (r, free) => !!(r.present && r.tech && (r.paid || free));
-// Entries a checked-in driver added to their registration afterwards: marking them present made a run for every entry
-// they had then, so a newer one has no run yet and won't reach the schedule until someone ticks it on Check-in.
-const lateSlots = e => e.present && !e.withdrawn ? slotsFor(e).filter(s => !s.run.uid) : [];
-// The check-in desk hears about it at once: a chime and a note on every open screen that can check people in.
-const ckDesk = () => TEAM() && ['present', 'tech', 'pay', 'walkin'].some(p => CAN(p));
-function regChangeAlert(before, after) {
-  if (!ST.c || !ckDesk()) return;
-  const old = new Map(before.map(e => [e.id, e]));
-  const notes = after.map(e => ({e, ch: regChange(old.get(e.id), e, ST.c.classes || [])})).filter(x => x.ch);
-  if (!notes.length) return;
-  dingDong(); try { navigator.vibrate?.([300, 120, 300]); } catch (x) {}
-  const el = $('#regchg') || Object.assign(document.createElement('div'), {id: 'regchg', className: 'note regchg'}); el.setAttribute('role', 'alert');
-  if (!el.isConnected) document.body.appendChild(el);
-  const line = ({e, ch}) => `<div><b>${esc(e.name)}</b> changed their registration after check-in.${ch.added.length ? ` Added: ${ch.added.map(x => esc(x.label)).join('; ')}.` : ''}${ch.removed.length ? ` Removed: ${ch.removed.map(x => esc(x.label)).join('; ')}.` : ''}
-    <button class="btn sm" data-a="regchgopen" data-id="${e.id}">Open on Check-in</button></div>`;
-  el.innerHTML = notes.map(line).join('') + (el.dataset.more ? el.dataset.more : '') + '<button class="btn sm" data-a="regchgx">Dismiss</button>';
-  el.dataset.more = notes.map(line).join('') + (el.dataset.more || '');
-  el.hidden = false;
-}
-function joinLine(s, before, after) { return !ready(before, s.free) && ready(after, s.free) && (after.state || 'waiting') === 'waiting' ? {seq: Date.now() + s.i} : {}; }
-async function patchRun(e, s, patch) { const base = s.run.uid ? s.run : baseRun(e, s); await db.set(`contests/${ST.cid}/runs/${s.id}`, {...(s.run.uid ? {} : base), ...patch, ...joinLine(s, base, {...base, ...patch})}); }
-
-// ---------- check-in (admin) ----------
-function checkin() {
-  const c = ST.c;
-  let owed = 0, coll = 0;
-  ST.entries.forEach(e => { let o = 0, c = 0; slotsFor(e).forEach(s => { if (!s.free) { o += s.fee; if (s.run.paid) c += s.fee; } }); owed += o; coll += collectedOf(e, o, c); });
-  const here = ST.entries.filter(e => e.present).length, f = ST.ckf || 'all';
-  // The search box and filters are drawn once, so live updates never steal the cursor while typing.
-  if (!$('#ckhead')) paint($('#tabbody'), `<div id="ckhead"><div class="row" id="ckstats"></div>
-    <div class="row ckbar"><input type="search" id="q" class="grow" placeholder="Search first or last name…" autocomplete="off" enterkeyhint="search" value="${esc(ST.q || '')}"><button class="btn" data-a="walkin">+ Walk-in</button></div>
-    <div class="row"><button class="btn sm" data-a="ckscan">\u{1F4F7} Scan a check-in code</button></div>
-    <div class="seg ckf">${[['all', 'All'], ['away', 'Not here yet'], ['owes', 'Owes money'], ['tech', 'Needs tech'], ['changed', 'Changed after check-in']].map(([k, l]) => `<button data-a="ckf" data-f="${k}">${l}</button>`).join('')}</div></div><div id="cklist"></div>`);
-  const late = ST.entries.filter(e => lateSlots(e).length).length;
-  $('#ckstats').innerHTML = (late ? `<button class="pill w" data-a="ckf" data-f="changed">${late} changed after check-in</button>` : '') + `<span class="pill">${here}/${ST.entries.length} here</span><span class="pill" data-job="money">Collected $${coll} of $${owed}</span>` + waitlistHTML();
-  document.querySelectorAll('.ckf button').forEach(x => x.classList.toggle('on', x.dataset.f === f));
-  ckList();
-}
-// Waitlists, for organizers: who is waiting for each full class, in order, with a button to move someone in by hand.
-function waitlistHTML() {
-  const use = classUsage(ST.entries, ST.c.classes || []), rows = (ST.c.classes || []).filter(k => use[k.id]?.line.length);
-  if (!rows.length) return '';
-  return `<details class="card wl" ${ST.wlOpen ? 'open' : ''} data-a="wlopen"><summary><b>Waitlists</b> <span class="sub">${rows.map(k => `${esc(k.name)}: ${use[k.id].waiting} waiting`).join(' \u00b7 ')}</span></summary>
-    ${rows.map(k => `<div class="sec">${esc(k.name)} <span class="sub">${use[k.id].used}/${use[k.id].limit || '\u221e'} entered</span></div>${use[k.id].line.map((w, i) => { const e = ST.entries.find(x => x.id === w.id) || {};
-      return `<div class="deck row"><b style="width:26px">${i + 1}</b><div class="grow">${esc(e.name || w.id)} <span class="sub">${w.n} driver${w.n > 1 ? 's' : ''} \u00b7 since ${new Date(w.ts).toLocaleDateString([], {month: 'short', day: 'numeric'})}</span></div><button class="btn sm" data-a="wlin" data-id="${w.id}" data-k="${k.id}">Move in</button></div>`; }).join('')}`).join('')}</details>`;
-}
-document.addEventListener('toggle', e => { if (e.target.matches?.('details[data-a=actopen]')) ST.actOpen = e.target.open; if (e.target.matches?.('details.wl')) ST.wlOpen = e.target.open; if (e.target.matches?.('details.cmapj')) ST.cmapOpen = e.target.open; }, true);
-// Organizer screens keep the public spots-left numbers up to date.
-function publishClassUse() {
-  if (!TEAM() || !ST.c || !ST.entries) return;
-  const use = classUsage(ST.entries, ST.c.classes || []); Object.values(use).forEach(u => { u.line = u.line.map(w => ({id: w.id, n: w.n, ts: w.ts})); });
-  if (JSON.stringify(use) === JSON.stringify(ST.classUse)) return;
-  ST.classUse = use; db.set(`contests/${ST.cid}/live/classes`, {use, at: Date.now()}, false).catch(() => {});
-}
-function ckList() {
-  const c = ST.c, f = ST.ckf || 'all', words = (ST.q || '').toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const owes = e => slotsFor(e).some(s => !s.free && !s.run.paid), noTech = e => slotsFor(e).some(s => !s.run.tech);
-  const es = ST.entries.filter(e => words.every(w => e.name.toLowerCase().split(/\s+/).some(p => p.startsWith(w)) || e.name.toLowerCase().includes(w)))
-    .filter(e => f === 'all' || (f === 'away' && !e.present) || (f === 'owes' && owes(e)) || (f === 'tech' && e.present && noTech(e)) || (f === 'changed' && lateSlots(e).length))
-    .sort((a, b) => a.name.split(' ').pop().localeCompare(b.name.split(' ').pop()));
-  if (es.length === 1 && words.length) ST.open = {...(ST.open || {}), [es[0].id]: true};   // one match: open it straight away
-  $('#cklist').innerHTML = (words.length || f !== 'all' ? `<div class="sub">${es.length} match${es.length === 1 ? '' : 'es'}</div>` : '') + (es.map(e => { const ss = slotsFor(e), bal = ss.filter(s => !s.free && !s.run.paid).reduce((a, s) => a + s.fee, 0), open = ST.open?.[e.id];
-    return `<div class="card ${e.present ? 'here' : ''}"><div class="row" data-a="tog" data-id="${e.id}" style="cursor:pointer"><div class="grow"><b>${esc(e.name)}</b><div class="sub">${e.withdrawn ? '<span class="pill w">withdrew</span> ' : ''}${ss.length} entr${ss.length === 1 ? 'y' : 'ies'}${e.free ? ' · ' + e.free + ' free' : ''}${e.present ? ' · here' : ''}</div></div><b style="color:var(--${bal ? 'warn' : 'ok'})">${bal ? 'Owes $' + bal : 'Paid'}</b></div>
-    ${open ? `<div class="row" style="margin:10px 0"><button class="btn ${e.present ? 'ok' : 'herebtn'}" data-a="here" data-id="${e.id}">${e.present ? '✓ Present' : 'Mark present'}</button>
-     ${ssCheckinBit(e)}<span class="step" style="margin-left:auto">Free <button data-a="fm" data-id="${e.id}">−</button><b>${e.free || 0}</b><button data-a="fp" data-id="${e.id}">+</button></span></div>
-     ${payCheckinHTML(e)}
-     ${kidNamesHTML(e)}
-     <div>${e.freeAsk ? `<span class="pill">${esc(formOf(c).freeAskLabel || 'free entry question')}</span>` : ''}${e.setup ? '<span class="pill">setup help</span>' : ''}${e.judge !== 'no' ? '<span class="pill">judge</span>' : ''}${e.young ? `<span class="pill">${e.young} young driver${e.young > 1 ? 's' : ''}</span>` : ''}</div>
-     ${ss.map(s => `<div class="ent"><div><b>${esc(s.k.name)}</b><div class="sub">${esc(s.label)} ${e.present && !s.run.uid ? '<span class="pill w">added after check-in</span> ' : ''}${s.free ? '<span class="fee free">FREE</span>' : `<button class="fee" data-a="rate" data-id="${e.id}" data-s="${s.id}">${s.young ? 'youth · $' + s.k.feeYoung : '18+ · $' + s.k.feeAdult}</button>`}</div>${truckPick(e, s)}${moveBit(e, s)}</div>
-       <div class="cks">${ck(e.id, s.id, 'paid', 'Paid', s.free || s.run.paid, s.free || methodsOf(ST.c).length > 0)}${ck(e.id, s.id, 'tech', 'Tech', s.run.tech)}</div></div>`).join('')}
-     ${(t => t ? `<details class="ans" data-job="contacts"><summary>Form answers</summary>${t}</details>` : '')(answersText(formOf(c), e.answers || (e.heard ? {heard: e.heard, prev: e.prev ? 'Yes' : 'No'} : {}), esc))}<details class="drv" data-id="${e.id}" ${ST.drvOpen?.[e.id] ? 'open' : ''}><summary>Add/Remove Classes</summary>${classSteps(e, c.classes || [])}</details>
-     <button class="rm" data-a="delentry" data-id="${e.id}">Delete this registration</button>` : ''}</div>`; }).join('') || `<p class="muted">${ST.entries.length ? 'Nobody matches.' : 'No registrations yet.'}</p>`);
-}
-const ck = (eid, sid, f, l, on, dis) => `<label class="ck"><input type="checkbox" ${on ? 'checked' : ''} ${dis ? 'disabled' : ''} data-a="ck" data-id="${eid}" data-s="${sid}" data-f="${f}">${l}</label>`;
-const entryById = id => ST.entries.find(e => e.id === id);
-const slotById = (e, sid) => slotsFor(e).find(s => s.id === sid);
-async function setPresent(e) {
-  const on = !e.present; presentTick(); await db.set(`contests/${ST.cid}/entries/${e.id}`, {present: on});
-  if (on && !e.perkMailed && !DEMO) db.idToken().then(t => fetch('/api/perk-email', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, uid: e.id, idToken: t})})).catch(() => {});
-  const ee = {...e, present: on};
-  for (const s of slotsFor(ee)) { const base = s.run.uid ? s.run : baseRun(ee, s); await db.set(`contests/${ST.cid}/runs/${s.id}`, {...(s.run.uid ? {} : base), present: on, ...joinLine(s, base, {...base, present: on})}); }
-}
-// ---------- run control (admin) ----------
-// A driver's name with their car number in front, when they have one: "#12 Alex R."
-const dn = x => (x?.carNumber ? '#' + x.carNumber + ' ' : '') + (x?.display || '');
-const runsNow = () => ST.runs.map(r => ({...r, courseId: r.courseId || (ST.c.classes.find(k => k.id === r.classId) || {}).courseId}));
-function queueNow() {
-  const c = ST.c;
-  const runs = runsNow();
-  // Anyone who can judge: checked-in volunteers, plus anyone who unlocked the Judge tab with the PIN (standby).
-  const vols = ST.entries.filter(e => e.present && e.judge && e.judge !== 'no').map(e => ({uid: e.id, name: e.name, tag: 'volunteer', pending: runs.filter(r => r.uid === e.id && r.state === 'waiting').length}));
-  (ST.unlocked || []).forEach(j => { const v = vols.find(x => x.uid === j.id); if (v) v.tag = seatCourse(j.id) ? 'seated' : 'standby';
-    else vols.push({uid: j.id, name: j.name || (j.email || 'Judge').split('@')[0], tag: seatCourse(j.id) ? 'seated' : 'standby', pending: runs.filter(r => r.uid === j.id && r.state === 'waiting').length}); });
-  const rank = schedRank();
-  return {runs, q: deriveQueue({runs, courses: c.courses || [], judges: dutyMap(), volunteers: vols, deckSize: c.deckSize || 2, requireTech: !!c.requireTech, rank, ok: callable()}), vols};
-}
-function runControl() {
-  const c = ST.c, {q, vols} = queueNow(), nm = uid => (ST.entries.find(e => e.id === uid) || {}).name || (ST.seats || []).flatMap(x => [x.lead, x.second]).find(x => x?.uid === uid)?.name || (ST.unlocked || []).find(j => j.id === uid)?.name || 'Judge', cls = id => (c.classes.find(k => k.id === id) || {}).name || '';
-  const judges = ST.live?.judges || {};
-  const deckKey = (c.courses || []).map(co => q.courses[co.id].onDeck[0]?.id || '').join('|'), alertKey = q.alerts.map(a => a.courseId + a.uid).sort().join('|');
-  if (ST.rcInit) { if (deckKey !== ST.prevDeck && deckKey.replace(/\|/g, '')) deckSnd(); if (alertKey && alertKey !== ST.prevAlert) reliefAlert(); }
-  ST.rcInit = true; ST.prevDeck = deckKey; ST.prevAlert = alertKey;
-  const view = ST.rcView || (() => { try { return localStorage.getItem('sb_rcview'); } catch (e) { return null; } })() || 'courses';
-  const seg = `<div class="seg"><button class="${view === 'courses' ? 'on' : ''}" data-a="rcview" data-v="courses">Courses</button><button class="${view === 'schedule' ? 'on' : ''}" data-a="rcview" data-v="schedule">Full schedule</button></div>`;
-  if (view === 'schedule') { paint($('#tabbody'), seg + checksHTML() + judgeRoster(q.courses, true) + notReady() + schedHTML(schedRows(), true) + '<p class="sub">Drag \u2807 (or use \u25b2\u25bc) to move a run in its course\u2019s line. A judge you pick stays with the run unless they go off duty, take a break, or would be judging family; the schedule then picks someone else.</p>'); return; }
-  paint($('#tabbody'), seg + checksHTML() + (q.alerts.length ? q.alerts.map(a => `<div class="note"><b>${esc(nm(a.uid))}</b> is judging ${esc(c.courses.find(x => x.id === a.courseId).name)} but is ${a.reason}. Relieve them. Suggested: ${q.replacements.slice(0, 3).map(v => `<button class="btn sm" data-a="swap" data-c="${a.courseId}" data-u="${a.uid}" data-n="${v.uid}">${esc(v.name)}</button>`).join(' ') || 'no free volunteer present'} <button class="btn sm warn" data-a="relieve" data-c="${a.courseId}" data-u="${a.uid}">Just remove</button></div>`).join('') : '')
-  + c.courses.map(co => { const o = q.courses[co.id];
-    return `<div class="course"><h3>${esc(co.name)}</h3>
-    <div class="sub">Now running</div>${o.running ? `<div class="now">${esc(o.running.display)}</div><div class="sub">${esc(cls(o.running.classId))}</div><button class="btn ok" data-a="st" data-r="${o.running.id}" data-v="done">End run (no score)</button> <button class="btn warn" data-a="st" data-r="${o.running.id}" data-v="back">Back to line</button>` : '<div class="muted">Nobody</div>'}
-    <div class="sub" style="margin-top:10px">Called to the line</div>${o.called ? `<div class="now">${esc(dn(o.called))}</div><div class="sub">${esc(cls(o.called.classId))}</div>${seatDoc(co.id).lead?.uid ? `<span class="note">${esc(leadFirst(co.id))} starts this run from the judge screen.</span>` : `<button class="btn pri" data-a="rcstart" data-r="${o.called.id}">Start run</button>`} <button class="btn warn" data-a="st" data-r="${o.called.id}" data-v="back">No-show (to back)</button>${noShowTimer(o.called)}` : '<div class="muted">Nobody</div>'}
-    <div class="sub" style="margin-top:10px">On deck (${o.waitingCount} waiting)</div>
-    ${o.onDeck.map((r, i) => `<div class="deck row"><div class="grow"><b>${esc(dn(r))}</b> <span class="sub">${esc(cls(r.classId))}</span></div>${i === 0 && !o.called && !o.running ? `<button class="btn pri sm" data-a="st" data-r="${r.id}" data-v="called">Call</button>` : ''}<button class="btn sm" data-a="st" data-r="${r.id}" data-v="back">To back</button></div>`).join('') || '<div class="muted">Nobody ready. Check people in and tick tech.</div>'}
-    ${TWO() ? `<div class="sub" style="margin-top:10px">Scoring seats</div><div class="row"><span class="pill">Lead: ${esc(seatDoc(co.id).lead?.name || 'open')}</span><span class="pill">Second: ${esc(seatDoc(co.id).second?.name || 'open')}</span>${seatDoc(co.id).lead || seatDoc(co.id).second ? `<button class="btn sm" data-a="clearseat" data-c="${co.id}">Clear seats</button>` : ''}</div>` : ''}
-    <div class="sub" style="margin-top:10px">Judges on duty</div>
-    <div class="row">${(dutyMap()[co.id] || []).map(u => `<span class="pill js-${rosterStatus(u, q.courses).key}">${esc(nm(u))} <button class="rm" data-a="relieve" data-c="${co.id}" data-u="${u}">✕</button></span>`).join('') || '<span class="muted">None</span>'}
-    <select data-a="addj" data-c="${co.id}"><option value="">+ add judge</option>${vols.filter(v => !(dutyMap()[co.id] || []).includes(v.uid)).map(v => `<option value="${v.uid}">${esc(v.name)} (${v.tag})</option>`).join('')}</select></div></div>`; }).join('')
-    + judgeRoster(q.courses, false)
-    + '<p class="sub">Judges score on the Judge tab. "End run (no score)" skips scoring; you can add a score later under Scores.</p>');
-}
-// Tech can change which truck an entry runs (a parent swapping trucks between kids on the day).
-// Choices: the trucks this registrant registered, plus "another number".
-function entryTrucks(e) {
-  const m = new Map(); Object.values(e.carsFor || {}).forEach(o => Object.values(o).forEach(c => { if (c?.id) m.set(c.id, c); })); Object.values(e.cars || {}).forEach(c => { if (c?.id && !m.has(c.id)) m.set(c.id, c); });
-  return [...m.values()];
-}
-function truckPick(e, s) {
-  const cur = runCar(e, s), run = s.run.uid ? s.run : null, num = run ? run.carNumber : cur.carNumber, id = run ? run.carId : cur.carId, list = entryTrucks(e);
-  const lab = c => `${c.number ? '#' + c.number + ' ' : ''}${c.name || 'Truck'}`;
-  return `<div class="sub truckpick">Truck <select data-a="truck" data-id="${esc(e.id)}" data-s="${esc(s.id)}">${list.map(c => `<option value="${esc(c.id)}" ${c.id === id ? 'selected' : ''}>${esc(lab(c))}</option>`).join('')}
-    ${!id ? `<option value="" selected>${num ? '#' + esc(num) : 'None picked'}</option>` : ''}<option value="_other">Another number\u2026</option></select></div>`;
-}
-async function setTruck(t) {
-  const e = entryById(t.dataset.id), s = slotById(e, t.dataset.s); if (!e || !s) return;
-  let c;
-  if (t.value === '_other') { const n = await ask({title: 'Car number', message: `Number of the truck for ${s.label} in ${s.k.name}`, placeholder: 'e.g. 42', ok: 'Use this number'}); if (n === null) { ckList(); return; } c = {id: '', name: '', number: String(n).replace(/[^\w-]/g, '').slice(0, 4)}; }
-  else c = entryTrucks(e).find(x => x.id === t.value) || {id: '', name: '', number: e.carNumber || ''};
-  c = {...c, build: c.build || '', scale: c.scale || '', moved: !!c.moved};   // a merge save would keep the last truck's
-  const key = carKey(slotWho(e, s.k.id, s.i));
-  await db.set(`contests/${ST.cid}/entries/${e.id}`, {carsFor: {[s.k.id]: {[key]: c}}});
-  await patchRun({...e, carsFor: {...(e.carsFor || {}), [s.k.id]: {...(e.carsFor?.[s.k.id] || {}), [key]: c}}}, s, {carId: c.id || '', carName: c.name || '', carNumber: String(c.number || e.carNumber || '')});
-  toast(`${s.label}, ${s.k.name}: ${c.number ? '#' + c.number + ' ' : ''}${c.name || 'truck'} set.`);
-}
-// Youth drivers at check-in: names only if the parent consented (staff can fill or fix them at the table).
-function kidNamesHTML(e) {
-  const n = Number(e.young) || 0; if (!n || !e.self) return '';
-  if (!e.kidConsent) return `<div class="sub">Youth drivers: ${Array.from({length: n}, (_, j) => `Youth Driver ${j + 1}`).join(', ')} <span class="muted">(no name consent, so no names)</span></div>`;
-  return `<details class="ans"><summary>Youth driver names (${Array.from({length: n}, (_, j) => esc(kidName(e, j))).join(', ')})</summary><p class="sub">First name or nickname only. The parent agreed to show these.</p>
-    ${Array.from({length: n}, (_, j) => `<div class="row kidnick"><span>Youth Driver ${j + 1}</span><input type="text" maxlength="20" data-a="kidname" data-id="${esc(e.id)}" data-j="${j}" value="${esc(nick(e.kidNames?.[j]))}" placeholder="First name or nickname" autocomplete="off"></div>`).join('')}</details>`;
-}
-async function saveKidName(t) {
-  const e = entryById(t.dataset.id); if (!e?.kidConsent) return;
-  const names = Array.from({length: Number(e.young) || 0}, (_, j) => nick(e.kidNames?.[j])); names[Number(t.dataset.j)] = nick(t.value);
-  await db.set(`contests/${ST.cid}/entries/${e.id}`, {kidNames: names});
-  const ee = {...e, kidNames: names};   // runs already made for this driver show the new name too
-  for (const s of slotsFor(ee).filter(s => s.kid === Number(t.dataset.j) && s.run.uid)) await db.set(`contests/${ST.cid}/runs/${s.id}`, {display: `${kidName(ee, s.kid)} (${disp(e.name)})`, kid: s.kid});
-  toast('Name saved.');
-}
-// Entry fees collected from one driver: recorded payments when there are any (never more than their fees), else the Paid boxes.
-const collectedOf = (e, fees, ticked) => (e.payments || []).length ? Math.min(fees, (e.payments || []).reduce((a, p) => a + (Number(p.amount) || 0), 0)) : ticked;
-// No-show timer: counts down from when a driver is called (Setup \u2192 Check-in \u2192 No-show timer).
-const noShowMs = () => ST.c?.noShow?.on ? Math.max(1, Number(ST.c.noShow.mins) || 3) * 60e3 : 0;
-function noShowTimer(r) {
-  const ms = noShowMs(); if (!ms || !r.calledAt) return '';
-  return `<div class="nstimer" data-until="${r.calledAt + ms}"></div>`;
-}
-function tickNoShow() {
-  document.querySelectorAll('.nstimer[data-until]').forEach(el => {
-    const left = Number(el.dataset.until) - now(), late = left <= 0, s = Math.ceil(Math.abs(left) / 1000);
-    const t = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-    el.classList.toggle('late', late);
-    el.textContent = late ? `No-show: ${t} over the time to reach the line` : `${t} to reach the line`;
-  });
-}
-setInterval(tickNoShow, 1000);
-async function setState(rid, v) {
-  const r = ST.runs.find(x => x.id === rid), p = `contests/${ST.cid}/runs/${rid}`;
-  if (v === 'back') return db.set(p, {state: 'waiting', seq: Date.now(), skips: (r.skips || 0) + 1, upSent: null});
-  const ts = {called: 'calledAt', running: 'startedAt', done: 'finishedAt'}[v];
-  return db.set(p, {state: v, [ts]: Date.now(), ...(v === 'called' ? {upSent: null} : {})});
-}
-// A judge just called a driver: ask the server to send their "You're up!" alert now. Judges can't read drivers'
-// phone addresses themselves, and an organizer's screen (which otherwise sends it) may not be open.
-// Call a driver to the line. Only the run the button was drawn for, only while it is still waiting, and only when
-// nobody else is at the line or running on that course: a second tap, or a second judge tapping a Call button that the
-// schedule had just moved on to the next driver, must not put two drivers at the line.
-async function callRun(btn) {
-  const rid = btn.dataset.r, r = runsNow().find(x => x.id === rid); if (!r || btn.disabled) return;
-  const busy = runsNow().find(x => x.courseId === r.courseId && x.id !== rid && (x.state === 'called' || x.state === 'running'));
-  if (busy) { toast(`${dn(busy)} is already ${busy.state === 'running' ? 'running' : 'at the line'} on this course.`); ST.drawn = null; return draw(ST.tab); }
-  if (r.state !== 'waiting') { toast(`${dn(r)} is already ${r.state === 'running' ? 'running' : 'at the line'}.`); return; }
-  btn.disabled = true;
-  let res;
-  try { res = await db.guarded([`contests/${ST.cid}/runs/${rid}`], ([run]) => !run ? 'gone' : run.state !== 'waiting' ? 'not waiting' : {state: 'called', calledAt: Date.now(), upSent: null}); }
-  catch (e) { btn.disabled = false; return toast('Could not call the driver. Check the connection and try again.'); }
-  if (res !== true) { toast(`${dn(r)} was already called.`); ST.drawn = null; return draw(ST.tab); }
-  pushCalled(rid);
-}
-// After a no-show: call the next driver on deck for that course, if nobody else is at the line or running there.
-// Returns {run, snap} (snap = the next run as it was, for undo), or null when nobody was called.
-async function callNextAfter(gone) {
-  const {q} = queueNow(), o = q.courses[gone.courseId]; if (!o) return null;
-  const busy = runsNow().some(x => x.courseId === gone.courseId && x.id !== gone.id && (x.state === 'called' || x.state === 'running'));
-  const run = o.onDeck.find(x => x.id !== gone.id && x.state === 'waiting'); if (busy || !run) return null;
-  const path = `contests/${ST.cid}/runs/${run.id}`, snap = snapDocs([path])[0];
-  let res; try { res = await db.guarded([path], ([r]) => !r ? 'gone' : r.state !== 'waiting' ? 'not waiting' : {state: 'called', calledAt: Date.now(), upSent: null}); } catch (e) { return null; }
-  if (res !== true) return null;
-  pushCalled(run.id);
-  return {run, snap};
-}
-async function pushCalled(rid, again = true) {
-  if (DEMO || !user) return;
-  try {
-    const r = await fetch('/api/push/called', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, idToken: await db.idToken(), runId: rid})});
-    if (r.status === 409 && again) setTimeout(() => pushCalled(rid, false), 2500);
-    else if (r.ok) { const j = await r.json().catch(() => ({})); if (j.sent) blog(`phone alert: You're up (run ${rid.slice(-6)})`); }
-  } catch (e) {}
-}
-async function judgeEdit(cid, fn) { const j = JSON.parse(JSON.stringify(ST.live?.judges || {})); fn(j); await db.set(`contests/${ST.cid}/live/state`, {judges: j}, false); }
-
 // ---------- schedule ----------
 // Organizers' screens work out the schedule (they can see everyone's full names, which the family rule needs)
 // and publish it to live/schedule. Everyone else reads that copy. One organizer screen publishes at a time.
@@ -991,62 +436,6 @@ function schedRank() { const r = schedRows(); return r.length ? Object.fromEntri
 // (unless an organizer placed it by hand).
 function callable() { const m = new Map(schedRows().map(r => [r.id, r])), t = now(); return r => { const x = m.get(r.id); return !!x && (x.pinOrder || !x.restUntil || t >= x.restUntil); }; }
 
-// ---- publishing, and phone alerts ----
-let pubT = null, pubKey = '', pubBusy = false;
-function publishSoon() { if (!ST.c || !TEAM() || pubT) return; pubT = setTimeout(() => { pubT = null; publishSched(); }, 1200); }   // at most once per 1.2 s, however often the screen redraws
-setInterval(() => { if (ST.c && TEAM() && !document.hidden) publishSched(); }, 20e3);
-async function publishSched() {
-  if (pubBusy || !ST.c || !TEAM() || !user || document.hidden || !ST.loaded.runs) return;
-  const L = ST.sched?.pub, t = now();
-  if (L && L.dev !== DEVICE && t - (L.ts || 0) < 50e3) return;   // another organizer's screen is keeping the schedule
-  const rows = schedRows(), names = {};
-  rows.forEach(r => (r.judges || []).forEach(u => { if (u) names[u] = shortName(personName(u)); }));
-  const key = JSON.stringify(rows.map(r => [r.id, r.courseId, r.state, r.present, r.judges, r.flags, Math.round(r.start / 60e3)]));
-  if (key === pubKey && L?.dev === DEVICE && t - (L.ts || 0) < 45e3) return;
-  pubBusy = true;
-  try {
-    const sent = {...(ST.sched?.sent || {})}, msgs = alertsFor(ST.sched?.rows || [], rows, sent);
-    Object.keys(sent).forEach(k => { const id = k.split(':')[0]; if (!k.endsWith(':moved') && !rows.some(r => r.id === id)) delete sent[k]; });
-    pubKey = key;
-    await db.set(`contests/${ST.cid}/live/schedule`, {rows, names, sent, at: t, pub: {dev: DEVICE, ts: t}}, false);
-    if (msgs.length) sendPush(msgs);
-  } catch (e) { blog('schedule publish failed: ' + (e.message || e)); console.warn('schedule publish failed', e); } finally { pubBusy = false; }
-}
-// Who needs a phone alert: their run was called, they're 2 or fewer runs away, or their place in line changed.
-function alertsFor(prev, next, sent) {
-  const msgs = [], t = now(), course = id => (ST.c.courses || []).find(x => x.id === id)?.name || 'the course';
-  next.forEach((r, i) => {
-    if (!r.uid) return;
-    if (r.state === 'called') { if ((ST.runs || []).find(x => x.id === r.id)?.upSent) sent[r.id + ':up'] = sent[r.id + ':up'] || t; if (!sent[r.id + ':up']) { sent[r.id + ':up'] = t; msgs.push({uid: r.uid, ...upAlert(r, course(r.courseId)), tag: 'run-' + r.id}); } return; }
-    if (r.state !== 'waiting') return;
-    const ahead = next.slice(0, i).filter(x => x.courseId === r.courseId).length;
-    if (r.present && ahead <= 2 && !sent[r.id + ':soon']) { sent[r.id + ':soon'] = t; msgs.push({uid: r.uid, ...soonAlert(r, ahead, course(r.courseId)), tag: 'run-' + r.id}); return; }
-    if (prev.length && orderChanged(prev, next, r.id) && t - (sent[r.uid + ':moved'] || 0) > 120e3) {
-      sent[r.uid + ':moved'] = t;
-      msgs.push({uid: r.uid, title: 'Your run order changed', body: `${r.display}: now #${ahead + 1} on ${course(r.courseId)}, about ${fmtClock(r.start)}.`, tag: 'order-' + r.uid});
-    }
-  });
-  return msgs;
-}
-async function sendPush(msgs) {
-  msgs.forEach(m => blog(`phone alert: ${m.title} (${m.uid.slice(-6)})`));
-  if (DEMO) return;
-  try { await fetch('/api/push', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, idToken: await db.idToken(), msgs: msgs.slice(0, 60)})}); } catch (e) {}
-}
-// A new published schedule: redraw, update judges' seat prompts, and tell this driver if their place changed.
-function schedArrived(prev, s) {
-  if (user && prev?.rows && s?.rows && s.pub?.dev !== DEVICE) {
-    const moved = s.rows.filter(r => isMe(r.uid) && r.state === 'waiting' && orderChanged(prev.rows, s.rows, r.id));
-    if (moved.length) {
-      const r = moved[0], ahead = s.rows.slice(0, s.rows.indexOf(r)).filter(x => x.courseId === r.courseId).length;
-      deckSnd(); try { navigator.vibrate?.([200, 100, 200]); } catch (e) {}
-      toast(`Your run order changed: ${r.display} is now #${ahead + 1}, about ${fmtClock(r.start)}. See the Schedule tab.`, null, 9000);
-    }
-  }
-  swapBanner();
-  if (['schedule', 'run'].includes(ST.tab) && !ST.dragging) draw(ST.tab);
-}
-
 // ---- judges: "you're scheduled for the next run" ----
 let swapSeen = new Set();
 function swapBanner() {
@@ -1081,152 +470,6 @@ function swapBanner() {
   el.hidden = false; el.innerHTML = items.map(i => `<div class="brkrow"><span>${i.html}</span></div>`).join('');
 }
 
-// ---- the schedule table ----
-function schedHTML(rows, staff) {
-  const c = ST.c, cls = id => (c.classes.find(k => k.id === id) || {}).name || '', course = id => (c.courses.find(x => x.id === id) || {}).name || '';
-  const t = now(), slots = TWO() ? 2 : 1, duty = staff ? onDutyJudges() : [], runOf = id => ST.runs.find(x => x.id === id) || {};
-  const loads = staff ? (PLAN?.loads || {}) : {};
-  const fc = ST.schedCourse || '', mineOnly = !staff && ST.schedMine && user;
-  const list = rows.map((r, i) => ({r, n: i + 1})).filter(({r}) => (!fc || r.courseId === fc) && (!mineOnly || isMe(r.uid)));
-  const when = r => r.state === 'running' ? '<b>Running</b>' : r.state === 'called' ? '<b>At the line</b>' : `${fmtClock(r.start)}<small>${r.start - t < 60e3 ? 'next' : `in ${Math.round((r.start - t) / 60e3)} min`}</small>`;
-  const flag = (r) => [
-    staff && r.flags.includes('tight') ? '<span class="pill w" title="Less time than the setting between this driver’s runs">close to their other run</span>' : '',
-    staff && r.flags.includes('swap-in') ? '<span class="pill" title="The usual judge is family or busy, so someone sits in for this run">swap for this run</span>' : '',
-    staff && r.flags.includes('no-judge') ? '<span class="pill w">no judge available</span>' : '',
-    staff && r.flags.includes('judge-changed') ? '<span class="pill w" title="The judge you picked can’t do this run now">picked judge changed</span>' : ''].join('');
-  const jcell = r => {
-    if (!staff) return '';
-    if (r.state !== 'waiting') return `<div class="sj">${(r.judges || []).map(u => u ? esc(judgeLabel(u)) : '<span class="muted">none</span>').join('<br>')}</div>`;
-    const run = runOf(r.id), pins = run.judgesPinned ? (run.judges || []) : [], who = personName(r.uid);
-    return `<div class="sj">${Array.from({length: slots}, (_, s) => { const auto = r.judges?.[s];
-      return `<span class="sjslot" data-r="${r.id}" data-s="${s}">${slots > 1 ? `<small>${s ? '2nd' : 'Lead'}</small>` : ''}<select data-a="sjudge" data-r="${r.id}" data-s="${s}" aria-label="Judge for ${esc(r.display)}">
-        <option value="">${pins[s] ? 'Auto' : 'Auto: ' + esc(auto ? judgeLabel(auto) : 'none')}</option>
-        ${duty.map(u => { const own = samePerson(u, r.uid), fam = own || sameFamily(personName(u), who); return `<option value="${u}" ${pins[s] === u ? 'selected' : ''} ${fam ? 'disabled' : ''}>${esc(shortName(personName(u)))}${own ? ' (own run)' : fam ? ' (family)' : ` · ${loads[u] || 0}`}</option>`; }).join('')}
-      </select>${r.swap?.[s] ? '<span class="pill" title="Not the judge in this seat right now; they’ll be asked to swap in">swap in</span>' : ''}</span>`; }).join('')}</div>`;
-  };
-  const body = list.map(({r, n}) => `<div class="srow ${isMe(r.uid) ? 'mine' : ''} st-${r.state}" data-r="${r.id}" data-st="${r.state}">
-    ${staff ? (r.state === 'waiting' ? `<span class="sh" data-drag="${r.id}" title="Drag to move" aria-hidden="true">⠇</span>` : '<span></span>') : ''}
-    ${staff ? `<span class="sn">${n}</span>` : ''}<span class="stime">${when(r)}</span>
-    <span class="sname"><b>${esc(dn(r))}</b><small>${esc(cls(r.classId))} · ${esc(course(r.courseId))}</small>${flag(r)}</span>
-    ${jcell(r)}
-    ${staff ? (r.state === 'waiting' ? `<span class="smv"><button class="btn sm" data-a="smove" data-r="${r.id}" data-d="-1" aria-label="Move up">▲</button><button class="btn sm" data-a="smove" data-r="${r.id}" data-d="1" aria-label="Move down">▼</button></span>` : '<span></span>') : ''}
-  </div>`).join('');
-  const filters = `<div class="row schedf"><span class="sub">Course</span><button class="chip ${fc ? '' : 'on'}" data-a="schedc" data-v="">All</button>${(c.courses || []).map(co => `<button class="chip ${fc === co.id ? 'on' : ''}" data-a="schedc" data-v="${co.id}">${esc(co.name)}</button>`).join('')}
-    ${!staff && user && rows.some(r => isMe(r.uid)) ? `<span class="sub" style="margin-left:8px">Show</span><button class="chip ${ST.schedMine ? '' : 'on'}" data-a="schedmine" data-v="" aria-pressed="${ST.schedMine ? 'false' : 'true'}">Everyone</button><button class="chip ${ST.schedMine ? 'on' : ''}" data-a="schedmine" data-v="1" aria-pressed="${ST.schedMine ? 'true' : 'false'}">My runs</button>` : ''}</div>`;
-  const empty = ST.runs.length && ST.runs.every(r => r.state === 'done' || r.state === 'noshow') ? `All runs are finished. <a href="#/c/${ST.cid}/results">See the results</a>.` : 'No runs on the schedule yet. Runs appear once the driver is checked in, teched and paid.';
-  return filters + `<div class="sched ${staff ? 'staff' : ''} slots${slots}">${body || `<div class="muted" style="padding:12px">${empty}</div>`}</div>`;
-}
-function notReady() {
-  const free = freeRunIds(), cls = id => (ST.c.classes.find(k => k.id === id) || {}).name || '';
-  // A class pointing at a course that no longer exists (or none) would drop its runs from the schedule without a word.
-  const onCourse = r => (ST.c.courses || []).some(co => co.id === r.courseId);
-  const list = runsNow().filter(r => r.state === 'waiting').map(r => ({r, miss: [...checkStatus(r, free), ...(onCourse(r) ? [] : ['no course: pick one for this class in Setup'])]})).filter(x => x.miss.length)
-    .concat((ST.entries || []).flatMap(e => lateSlots(e).map(s => ({r: {display: s.label, classId: s.k.id}, miss: ['added after check-in: tick it on Check-in']}))));
-  if (!list.length) return '';
-  return `<details class="card"><summary><b>${list.length} run${list.length > 1 ? 's' : ''} not on the schedule yet</b> <span class="sub">\u00b7 they join when the driver is marked present, teched and paid on Check-in</span></summary>
-    ${list.map(({r, miss}) => `<div class="deck row"><div class="grow"><b>${esc(r.display)}</b> <span class="sub">${esc(cls(r.classId))}</span></div>${miss.map(m => `<span class="pill w">${m}</span>`).join('')}</div>`).join('')}</details>`;
-}
-// Where one judge stands right now: {key, note} for the roster colors (see lib/roster.js).
-function rosterStatus(u, courses) {
-  let seat = '', assigned = '';
-  Object.entries(seatsNow()).forEach(([co, us]) => { const i = us.indexOf(u); if (i >= 0) seat = (TWO() ? (i ? 'Second, ' : 'Lead, ') : '') + courseName(co); });
-  if (!seat) { const co = dutyCourse(u); if (co) assigned = courseName(co); }
-  return judgeStatus({off: (ST.unlocked || []).some(j => j.id === u && j.off), onBreak: (ST.breaks || []).some(b => b.uid === u && b.status === 'open'), seat, assigned, run: nextRun(courses, uid => samePerson(uid, u))});
-}
-// Every judge at the event, color coded. drag: the schedule view, where a judge can be dragged onto a run.
-function judgeRoster(courses, drag) {
-  const ids = new Set([...onDutyJudges(), ...(ST.unlocked || []).map(j => j.id), ...Object.values(dutyMap()).flat()]), loads = PLAN?.loads || {};
-  const list = sortRoster([...ids].map(u => ({u, name: shortName(personName(u)), pinOff: (ST.unlocked || []).some(j => j.id === u && j.off), ...rosterStatus(u, courses)})));
-  return `<div class="card"><b>Judge roster</b> <span class="sub">· number = runs scored or scheduled.${drag ? ' Drag a judge onto a run, or pick from its list.' : ''}</span>
-   ${list.length ? `<div class="row jkey">${ROSTER.map(k => `<span><i class="jdot js-${k.key}"></i>${k.label} <b>${list.filter(x => x.key === k.key).length}</b></span>`).join('')}</div>` : ''}
-   <div class="row jpal">${list.map(x => `<span class="jchip js-${x.key}" ${drag && x.key !== 'off' ? 'draggable="true"' : ''} data-u="${x.u}"><span>${esc(x.name)} <b>${loads[x.u] || 0}</b><small>${esc(x.note)}</small></span>${x.pinOff ? `<button class="jbtn" data-a="jon" data-u="${x.u}">On duty</button>` : `<button class="jbtn" data-a="joff" data-u="${x.u}" title="Off duty" aria-label="Take ${esc(x.name)} off duty">✕</button>`}</span>`).join('') || '<span class="muted">No judges yet. Judges unlock the Judge tab with the PIN.</span>'}</div>${removeJudgesHTML()}</div>`;
-}
-// Organizers and admins can take a judge off the event's PIN list: off duty, out of any seat, and they must enter the PIN again.
-function removeJudgesHTML() {
-  const list = STAFF() ? (ST.unlocked || []) : []; if (!list.length) return '';
-  const st = j => { const co = seatCourse(j.id), k = co && (seatDoc(co).lead?.uid === j.id ? 'lead' : 'second'); return co ? `${k} seat, ${(ST.c.courses || []).find(x => x.id === co)?.name || 'a course'}${courseBusy(co) ? ', mid-run' : ''}` : j.off ? 'off duty' : 'standby'; };
-  return `<details class="jrmlist"><summary class="sub">Remove a judge (${list.length} signed in with the PIN)</summary>
-    ${[...list].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))).map(j => `<div class="deck row"><div class="grow"><b>${esc(j.name || (j.email || 'Judge').split('@')[0])}</b> <span class="sub">${esc(st(j))}</span></div><button class="btn sm warn" data-a="jrm" data-u="${j.id}">Remove</button></div>`).join('')}
-    <p class="sub">Removing takes them off judging and out of any seat. They have to enter the judge PIN again to come back.</p></details>`;
-}
-async function removeJudge(uid) {
-  const j = (ST.unlocked || []).find(x => x.id === uid), name = j?.name || personName(uid) || 'this judge';
-  const co = seatCourse(uid), busy = co && courseBusy(co), cname = (ST.c.courses || []).find(x => x.id === co)?.name || 'their course';
-  const msg = busy
-    ? `${name} is judging a run on ${cname} right now. Removing them drops them out of the seat mid-run: seat another judge to finish it, or use "Back to line" to rerun it.\n\nThey will need to enter the judge PIN again to judge.`
-    : `${name} will be taken off judging${co ? ' and out of their seat on ' + cname : ''}. They will need to enter the judge PIN again to judge.`;
-  if (!await ask({title: busy ? 'Judge is mid-run' : 'Remove judge?', message: msg, ok: busy ? 'Remove anyway' : 'Remove', danger: true, input: false})) return;
-  try {
-    await db.del(`contests/${ST.cid}/judges/${uid}`);
-    for (const s of (ST.seats || [])) for (const k of ['lead', 'second']) if (s[k]?.uid === uid) await db.set(`contests/${ST.cid}/seats/${s.id}`, {[k]: null});
-    if (Object.values(ST.live?.judges || {}).flat().includes(uid)) await judgeEdit(0, m => Object.keys(m).forEach(c => { m[c] = (m[c] || []).filter(x => x !== uid); }));
-    for (const r of ST.runs.filter(r => r.state !== 'done' && r.judgesPinned && (r.judges || []).includes(uid))) {
-      const arr = (r.judges || []).map(x => x === uid ? null : x); await db.set(`contests/${ST.cid}/runs/${r.id}`, {judges: arr, judgesPinned: arr.some(Boolean)});
-    }
-    db.del(`contests/${ST.cid}/pinTries/${uid}`).catch(() => {});   // a fresh set of PIN tries when they come back
-    logAct('judges', `Removed judge ${name}`);
-    toast(`${name} removed from judging. They need the PIN to come back.`);
-  } catch (e) { toast('Could not remove the judge: ' + (e.message || e)); }
-}
-function scheduleTab() {
-  const rows = schedRows(), mine = user ? rows.filter(r => isMe(r.uid)) : [];
-  paint($('#tabbody'), (mine.length || user ? pushCard() : '') + `<p class="sub">Times are estimates and update as the day goes on. Order can change (walk-ins, breaks, schedule fixes).</p>` + schedHTML(rows, false));
-  if (mine.length || user) pushState();
-}
-// Move a run in its course's line and save the new order. Its judges come along with it when they can.
-async function reorderCourse(list, movedId) {
-  const runs = list.map(x => ST.runs.find(r => r.id === x.id)).filter(Boolean), seqs = runs.map(r => Number(r.seq) || 0).sort((a, b) => a - b);
-  for (let i = 1; i < seqs.length; i++) if (seqs[i] <= seqs[i - 1]) seqs[i] = seqs[i - 1] + 1;
-  const row = schedRows().find(x => x.id === movedId), moved = ST.runs.find(r => r.id === movedId);
-  await Promise.all(runs.map((r, i) => {
-    const d = r.seq !== seqs[i] ? {seq: seqs[i]} : {};
-    if (r.id === movedId) { d.pinOrder = true; if (!moved.judgesPinned && row?.judges?.some(Boolean)) { d.judges = row.judges; d.judgesPinned = true; } }
-    return Object.keys(d).length ? db.set(`contests/${ST.cid}/runs/${r.id}`, d) : null;
-  }));
-  ST.drawn = null; draw(ST.tab);
-}
-function moveRun(id, targetId, after) {
-  const rows = schedRows(), r = rows.find(x => x.id === id), tg = rows.find(x => x.id === targetId); if (!r || !tg || r.id === tg.id) return;
-  const L = rows.filter(x => x.courseId === r.courseId && x.state === 'waiting' && x.id !== id);
-  let i = tg.courseId === r.courseId ? L.findIndex(x => x.id === tg.id) + (after ? 1 : 0) : L.findIndex(x => after ? x.start > tg.start : x.start >= tg.start);
-  if (i < 0) i = L.length; L.splice(i, 0, r);
-  return reorderCourse(L, id);
-}
-function nudgeRun(id, d) {
-  const rows = schedRows(), r = rows.find(x => x.id === id); if (!r) return;
-  const L = rows.filter(x => x.courseId === r.courseId && x.state === 'waiting'), i = L.indexOf(r), j = i + d;
-  if (j < 0 || j >= L.length) return;
-  [L[i], L[j]] = [L[j], L[i]]; return reorderCourse(L, id);
-}
-async function pinJudge(rid, s, uid) {
-  const run = ST.runs.find(x => x.id === rid); if (!run) return;
-  if (uid) { const who = personName(run.uid); if (samePerson(uid, run.uid)) return toast(`${shortName(personName(uid))} can’t judge their own run.`); if (sameFamily(personName(uid), who)) return toast(`${shortName(personName(uid))} can’t judge ${run.display}: same family.`); }
-  const arr = Array.from({length: TWO() ? 2 : 1}, (_, k) => (run.judgesPinned ? (run.judges || [])[k] : null) || null);
-  arr[s] = uid || null;
-  if (uid && arr.filter(x => x === uid).length > 1) arr[1 - s] = null;   // one judge can't hold both seats
-  await db.set(`contests/${ST.cid}/runs/${rid}`, {judges: arr, judgesPinned: arr.some(Boolean)});
-}
-// Drag a run by its handle (works with a finger or a mouse).
-document.addEventListener('pointerdown', e => {
-  const h = e.target.closest?.('[data-drag]'); if (!h || !CAN('order')) return;
-  e.preventDefault(); const id = h.dataset.drag, row = h.closest('.srow'); ST.dragging = true; row.classList.add('dragging');
-  let target = null, after = false;
-  const clear = () => document.querySelectorAll('.srow.dropb,.srow.dropa').forEach(x => x.classList.remove('dropb', 'dropa'));
-  const move = ev => {
-    clear(); const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('.srow[data-r]');
-    if (el && el !== row && el.dataset.st === 'waiting') { const b = el.getBoundingClientRect(); after = ev.clientY > b.top + b.height / 2; el.classList.add(after ? 'dropa' : 'dropb'); target = el.dataset.r; } else target = null;
-    if (ev.clientY < 70) scrollBy(0, -14); else if (ev.clientY > innerHeight - 70) scrollBy(0, 14);
-  };
-  const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); clear(); row.classList.remove('dragging'); ST.dragging = false;
-    if (target) moveRun(id, target, after); else draw(ST.tab); };
-  addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
-});
-// Drag a judge chip onto a run's judge box (mouse; on phones use the list in the box).
-document.addEventListener('dragstart', e => { const c = e.target.closest?.('.jchip'); if (c) { e.dataTransfer.setData('text/plain', c.dataset.u); e.dataTransfer.effectAllowed = 'copy'; } });
-document.addEventListener('dragover', e => { const s = e.target.closest?.('.sjslot'); if (s) { e.preventDefault(); s.classList.add('over'); } });
-document.addEventListener('dragleave', e => { e.target.closest?.('.sjslot')?.classList.remove('over'); });
-document.addEventListener('drop', e => { const s = e.target.closest?.('.sjslot'); if (!s) return; e.preventDefault(); s.classList.remove('over'); const u = e.dataTransfer.getData('text/plain'); if (u) pinJudge(s.dataset.r, Number(s.dataset.s), u); });
-
 // ---- home-screen app: everyone on a phone gets a one-time nudge to install it ----
 let installEvt = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; installNudge(); });
@@ -1247,63 +490,6 @@ document.addEventListener('click', async e => {
   $('#inst').hidden = true;
   function snooze(days) { try { localStorage.setItem('sb_inst_snooze', String(Date.now() + days * 864e5)); } catch (x) {} }
 });
-
-// ---- phone alerts (Web Push) ----
-const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-const pushOK = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-function pushCard() {
-  let inner;
-  if (!user) inner = 'Sign in to get a phone alert when your run moves or you’re up.';
-  else if (!pushOK() && isIOS && !standalone()) inner = '<b>Get alerts on iPhone:</b> tap the Share button, then <b>Add to Home Screen</b>. Open Switchback from your home screen, come back to this tab and tap <b>Turn on phone alerts</b>.';
-  else if (!pushOK()) inner = 'This browser can’t show phone alerts. Keep this page open and it will chime instead.';
-  else if (Notification.permission === 'denied') inner = 'Alerts are blocked for this site. Allow notifications for it in your phone’s settings, then come back here.';
-  else if (ST.pushOn) inner = '✓ Phone alerts are on for this device. <button class="btn sm" data-a="pushtest">Send me a test alert</button> <button class="btn sm" data-a="pushoff">Turn off</button><div id="pushres" class="sub" role="status"></div>';
-  else inner = 'Get a phone alert when your run order changes, when you’re 2 runs away, and when you’re up. <button class="btn pri sm" data-a="pushon">Turn on phone alerts</button>';
-  return `<div class="card pushcard" id="pushcard">${inner}</div>`;
-}
-async function pushState() {
-  if (!pushOK() || !user) return;
-  try { const reg = await navigator.serviceWorker.getRegistration(); const s = await reg?.pushManager.getSubscription(); const on = !!s && Notification.permission === 'granted';
-    if (on !== !!ST.pushOn) { ST.pushOn = on; const el = $('#pushcard'); if (el) el.outerHTML = pushCard(); }
-    // Organizers' alert addresses carry their email, so sponsor updates can reach them.
-    if (on && ST.staffOn && user.email && !ST.pushMailed) { ST.pushMailed = true; db.set(`contests/${ST.cid}/push/${user.uid}`, {email: user.email}, true).catch(() => {}); } } catch (e) {}
-}
-const b64u = s => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, ch => ch.charCodeAt(0)); };
-const hashOf = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].slice(0, 8).map(x => x.toString(16).padStart(2, '0')).join('');
-async function pushOn() {
-  try {
-    const perm = await Notification.requestPermission();   // first, while the tap still counts as a tap (Safari)
-    if (perm !== 'granted') return toast('Alerts weren’t allowed. You can allow them later in your phone’s settings.');
-    const key = DEMO ? '' : (await (await fetch('/api/push/key')).json()).key;
-    if (!key) return toast('Phone alerts aren’t set up for this site yet. Ask the organizer.');
-    const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64u(key)}), j = sub.toJSON();
-    await db.set(`contests/${ST.cid}/push/${user.uid}`, {subs: {[await hashOf(j.endpoint)]: {endpoint: j.endpoint, keys: j.keys, ts: Date.now()}}, ...(user.email ? {email: user.email} : {})}, true);
-    ST.pushOn = true; toast('Phone alerts are on. You’ll get one when your run moves or you’re up.');
-  } catch (e) { toast('Couldn’t turn on alerts: ' + (e.message || e)); }
-  const el = $('#pushcard'); if (el) el.outerHTML = pushCard();
-}
-// Sends a real alert to this person's own devices and says what happened, so everyone can check their phone in seconds.
-async function pushTest() {
-  const out = $('#pushres'), say = h => { if (out) out.innerHTML = h; };
-  if (DEMO) return say('Demo mode can\u2019t send real alerts.');
-  say('Sending\u2026');
-  try {
-    const r = await fetch('/api/push/test', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, idToken: await db.idToken()})}), j = await r.json();
-    if (!r.ok && !j.results) return say('Not sent: ' + esc(j.error || 'error ' + r.status));
-    const why = s => s >= 200 && s < 300 ? 'sent' : s === 404 || s === 410 ? 'this device\u2019s alert address expired: tap Turn off, then turn alerts on again' : s === 403 || s === 401 ? 'the alert service refused the site\u2019s key (keys changed?): tap Turn off, then turn alerts on again' : s === -1 ? 'couldn\u2019t reach the alert service' : 'refused (' + s + ')';
-    const svc = h => /apple/.test(h) ? 'Apple' : /google|fcm/.test(h) ? 'Google (Android/Chrome)' : /mozilla/.test(h) ? 'Firefox' : /windows|notify/.test(h) ? 'Microsoft' : h;
-    blog(`test alert: ${j.sent}/${(j.results || []).length} sent`);
-    say((j.sent ? '<b>Sent.</b> It should show up in a few seconds (if it doesn\u2019t pop up while Switchback is open, lock the phone or switch apps and try again).' : '<b>Not delivered.</b>') +
-      `<br>${(j.results || []).map(x => `${esc(svc(x.service))}: ${esc(why(x.status))}`).join('<br>')}`);
-  } catch (e) { say('Not sent: ' + esc(e.message || String(e))); }
-}
-async function pushOff() {
-  try { const reg = await navigator.serviceWorker.getRegistration(), s = await reg?.pushManager.getSubscription();
-    if (s) { await db.set(`contests/${ST.cid}/push/${user.uid}`, {subs: {[await hashOf(s.endpoint)]: null}}, true); await s.unsubscribe(); } } catch (e) {}
-  ST.pushOn = false; const el = $('#pushcard'); if (el) el.outerHTML = pushCard();
-}
 
 // ---------- live (public) ----------
 function live() {
@@ -1339,138 +525,6 @@ function myRuns() {
     return {r, lvl, text, cls: cls(r.classId), driver: me && lab !== me.name ? lab : r.k > 0 ? `Driver ${r.k + 1}` : ''};
   });
 }
-// ---------- pre-event device check ----------
-// One screen that checks a judge phone or the TV before the first run, and reports to Run control.
-const CHK = {};
-function checkTab() {
-  const body = $('#tabbody'), row = (k, label, help) => { const r = CHK[k]; return `<div class="chk ${r ? (r.ok ? 'ok' : r.warn ? 'warn' : 'bad') : ''}"><b>${r ? (r.ok ? '\u2713' : r.warn ? '!' : '\u2715') : '\u2022'}</b><div class="grow"><div><b>${label}</b></div><div class="sub">${r ? esc(r.msg) : help}</div></div></div>`; };
-  const all = ['version', 'net', 'clock', 'wake', 'sound'], done = all.every(k => CHK[k]), ready = done && all.every(k => CHK[k].ok || CHK[k].warn);
-  paint(body, `<div class="card"><h2>Device check</h2><p class="sub">Run this on every judge phone and the TV before the first run.</p>
-    ${row('version', 'Newest version', 'Is this the latest Switchback?')}${row('net', 'Connection', 'Online, and how fast the database answers')}${row('clock', 'Clock', 'Matches the server, so both judges\u2019 timers agree')}
-    ${row('wake', 'Screen stays awake', 'The screen won\u2019t dim or lock during runs')}${row('sound', 'Sound', 'Loud enough to hear the countdown')}
-    ${CHK.sound?.ask ? '<div class="note">Did you hear the countdown clearly? <button class="btn sm pri" data-a="chkheard" data-v="1">Yes</button> <button class="btn sm" data-a="chkheard" data-v="0">No</button></div>' : ''}
-    ${row('alerts', 'Phone alerts (optional)', 'Only needed for drivers')}${row('home', 'Home-screen app (optional)', 'Full screen on iPhone')}
-    <p><button class="btn pri big" data-a="chkrun">${done ? 'Check again' : 'Start the check'}</button></p>
-    ${done ? (ready ? '<div class="good"><h3>\u2713 Ready for the event</h3></div>' : '<div class="note"><b>Fix the items marked \u2715, then check again.</b></div>') : ''}</div>`);
-}
-async function runChecks() {
-  for (const k in CHK) delete CHK[k]; checkTab();
-  // 1. version
-  try { const t = await (await fetch('build.js?v=' + Date.now(), {cache: 'no-store'})).text(), m = /BUILD = '([^']+)'/.exec(t); CHK.version = m?.[1] === BUILD ? {ok: true, msg: 'Up to date (' + BUILD + ')'} : {ok: false, msg: 'A newer version is out: reload the page'}; } catch (e) { CHK.version = {ok: false, msg: 'Couldn\u2019t check: ' + e.message}; }
-  checkTab();
-  // 2-3. connection and clock (one server round trip does both)
-  if (!navigator.onLine) { CHK.net = {ok: false, msg: 'Offline. Connect to Wi-Fi or turn on mobile data.'}; CHK.clock = {ok: false, msg: 'Needs a connection'}; }
-  else { const t0 = performance.now(); await syncClock(); const ms = Math.round(performance.now() - t0);
-    CHK.net = CLOCK_RTT != null ? (CLOCK_RTT < 800 ? {ok: true, msg: `Online \u00b7 database answers in ${CLOCK_RTT} ms`} : {warn: true, msg: `Slow (${CLOCK_RTT} ms). Move closer to Wi-Fi or use mobile data.`}) : {ok: false, msg: `Couldn\u2019t reach the database (${ms} ms)`};
-    CHK.clock = CLOCK_RTT != null && CLOCK_RTT < 1500 ? {ok: true, msg: `Matches the server (adjusted ${Math.abs(Math.round(OFFSET))} ms ${OFFSET >= 0 ? 'behind' : 'ahead'})`} : {ok: false, msg: 'Couldn\u2019t match the server clock. Check the connection and try again.'}; }
-  checkTab();
-  // 4. wake lock
-  await wake(true); CHK.wake = wl ? {ok: true, msg: 'Will stay on while Switchback is open'} : ('wakeLock' in navigator ? {ok: false, msg: 'Not allowed. In Settings, set Auto-Lock to Never during the event.'} : {warn: true, msg: 'This browser can\u2019t keep the screen on. Set Auto-Lock to Never in Settings.'});
-  // 5. sound (needs the tap that started this)
-  unlockAudio(); const a = audio(); if (!a) CHK.sound = {ok: false, msg: 'This browser can\u2019t play sound'};
-  else { for (let n = 0; n < 3; n++) beepLow(n); beepHigh(3); CHK.sound = {ask: true, warn: true, msg: 'Playing 3, 2, 1, GO\u2026 turn the volume all the way up and the ring/silent switch off'}; }
-  // 6-7. optional
-  CHK.alerts = !('Notification' in window) ? {warn: true, msg: 'Not available here'} : Notification.permission === 'granted' ? {ok: true, msg: 'Allowed'} : {warn: true, msg: 'Not turned on (drivers do this on the Schedule tab)'};
-  CHK.home = standalone() ? {ok: true, msg: 'Opened from the home screen'} : {warn: true, msg: isIOS ? 'Share \u2192 Add to Home Screen gives full screen' : 'Running in the browser'};
-  checkTab(); saveCheck();
-}
-function saveCheck() {
-  if (!user || !ST.cid) return;
-  const items = Object.fromEntries(Object.entries(CHK).map(([k, v]) => [k, v.ok ? 'ok' : v.warn ? 'warn' : 'bad']));
-  const ok = ['version', 'net', 'clock', 'wake', 'sound'].every(k => CHK[k] && (CHK[k].ok || (CHK[k].warn && !CHK[k].ask)));
-  const dev = (isIOS ? 'iPhone/iPad' : /Android/.test(navigator.userAgent) ? 'Android' : /Mac/.test(navigator.userAgent) ? 'Mac' : /Windows/.test(navigator.userAgent) ? 'Windows' : 'Device') + (standalone() ? ' app' : '');
-  db.set(`contests/${ST.cid}/checks/${user.uid}_${DEVICE}`, {uid: user.uid, name: jName(), device: dev, ok, items, offsetMs: Math.round(OFFSET), at: Date.now()}, false).catch(() => {});
-}
-function checksHTML() {
-  const today = (ST.checks || []).filter(c => Date.now() - c.at < 16 * 3600e3).sort((a, b) => b.at - a.at); if (!today.length) return '';
-  return `<details class="card"><summary><b>Device checks</b> <span class="sub">${today.filter(c => c.ok).length} of ${today.length} ready</span></summary>${today.map(c => `<div class="deck row"><span>${c.ok ? '\u2705' : '\u26a0\ufe0f'}</span><div class="grow">${esc(c.name)} <span class="sub">${esc(c.device)} \u00b7 ${new Date(c.at).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})}</span></div><span class="sub">${Object.entries(c.items || {}).filter(([, v]) => v === 'bad').map(([k]) => k).join(', ')}</span></div>`).join('')}</details>`;
-}
-
-// ---------- practice runs ----------
-// A pretend driver, run entirely on this phone: countdown, timer, scoring, finish and signature. Nothing is saved.
-let P = null, ptmr = null;
-function practiceTab() {
-  const c = ST.c, body = $('#tabbody'), btns = c.scoreButtons || [], lim = (c.timeLimitSec || 480) * 1000;
-  clearInterval(ptmr); body.classList.add('judgev');
-  if (!P) P = {phase: 'ready', counts: {}, classId: c.classes?.[0]?.id || '', timedOut: false};
-  const t = calcTotal({...rulesOf(), buttons: btns, counts: P.counts, timedOut: P.timedOut, pointOut: false});
-  const el = () => P.phase === 'running' ? now() - P.start : P.phase === 'done' ? P.stop - P.start : 0;
-  const head = `<div class="note practice"><b>Practice run</b>: nothing is saved. <button class="btn sm" data-a="pexit">Leave practice</button></div>`;
-  if (P.phase === 'ready') body.innerHTML = head + `<div class="card"><h2>Practice Driver</h2><label class="f">Class</label><select id="pcls">${(c.classes || []).map(k => `<option value="${k.id}" ${k.id === P.classId ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</select>
-    <p class="sub">Try the whole run: start, count with the buttons, stop the clock, then have someone sign.</p><button class="btn pri big" data-a="pstart">Start run and timer</button></div>`;
-  else if (P.phase === 'countdown') { body.innerHTML = head + `<div class="cdown"><div class="cdn" id="pcd">3</div><p>Get ready\u2026</p></div>`;
-    ptmr = setInterval(() => { const left = P.go - now(); if (left <= 0) { P.phase = 'running'; P.start = P.go; practiceTab(); return; } const g = $('#pcd'); if (g) g.textContent = Math.ceil(left / 1000); }, 50); }
-  else if (P.phase === 'running' || P.phase === 'done') {
-    body.innerHTML = head + `<div class="card"><div class="row"><b class="grow">Practice Driver</b><span class="sub">${esc((c.classes.find(k => k.id === P.classId) || {}).name || '')}</span></div>
-      <div class="jtimer" id="ptime">${fmtTime(el())}</div><div class="jtotal">${t.total} pts</div>
-      ${btns.map(b => `<div class="row" style="justify-content:space-between;padding:8px 0;border-top:1px dashed var(--line)"><div class="grow"><b>${esc(b.label)}</b><div class="sub">${b.pts >= 0 ? '+' : ''}${b.pts} per tap</div></div><span class="step"><button class="jb" data-a="pm" data-b="${b.id}" ${P.phase === 'done' ? 'disabled' : ''}>\u2212</button><b style="font:800 32px var(--head);min-width:34px;text-align:center">${P.counts[b.id] || 0}</b><button class="jb" data-a="pp" data-b="${b.id}" ${P.phase === 'done' ? 'disabled' : ''}>+</button></span></div>`).join('')}
-      ${P.phase === 'running' ? `<label class="f"><input type="checkbox" id="pto" ${P.timedOut ? 'checked' : ''}> Timed out</label><button class="btn pri big" data-a="pstop">Stop clock</button>`
-        : `<div class="good"><h3>${t.total} pts \u00b7 ${fmtTime(P.stop - P.start)}</h3><p>Now the driver signs:</p></div><canvas id="sigpad" class="sigpad"></canvas>
-           <div class="row"><button class="btn" data-a="pclear">Clear</button><button class="btn pri" data-a="pagain">Practice again</button></div>`}</div>`;
-    if (P.phase === 'done') sigPad($('#sigpad'));
-    if (P.phase === 'running') ptmr = setInterval(() => { const g = $('#ptime'), e = el(); if (g) g.textContent = fmtTime(e); if (e >= lim && !P.timedOut) { P.timedOut = true; buzzerEnd(); practiceTab(); } }, 100);
-  }
-}
-function practiceClick(a, t) {
-  if (!P) return false;
-  if (a === 'pstart') { P.classId = $('#pcls')?.value || P.classId; unlockAudio(); P.phase = 'countdown'; P.go = now() + 3000; for (let n = 0; n < 3; n++) beepLow(n); beepHigh(3); practiceTab(); return true; }
-  if (a === 'pp' || a === 'pm') { const b = t.dataset.b; P.counts[b] = Math.max(0, (P.counts[b] || 0) + (a === 'pp' ? 1 : -1)); clink(0, a === 'pm'); practiceTab(); return true; }
-  if (a === 'pstop') { P.timedOut = !!$('#pto')?.checked || P.timedOut; P.stop = now(); P.phase = 'done'; practiceTab(); return true; }
-  if (a === 'pclear') { practiceTab(); return true; }
-  if (a === 'pagain') { P = null; practiceTab(); return true; }
-  if (a === 'pexit') { P = null; clearInterval(ptmr); location.hash = `#/c/${ST.cid}/judge`; return true; }
-  return false;
-}
-
-// ---------- QR check-in ----------
-// Each registrant's code is a link: /#/c/<event>/ck/<their id>. An organizer who scans it (in the app, or with the
-// phone's camera app, which opens the link) checks that person in. Anyone else opening it just sees the event.
-const ckLink = uid => `${location.origin}/#/c/${ST.cid}/ck/${uid}`;
-function ckCodeHTML(uid) { return `<div class="qrbox">${qrSVG(ckLink(uid), {px: 5})}<div class="sub">Show this at the check-in table</div></div>`; }
-async function ckTab() {
-  const body = $('#tabbody'), id = location.hash.split('/')[4] || '';
-  if (!CAN('present')) { paint(body, user && id === user.uid ? `<div class="card center"><h2>Your check-in code</h2>${ckCodeHTML(user.uid)}</div>` : '<div class="card">This is a check-in code. Show it at the check-in table.</div>'); return; }
-  if (!ST.loaded.entries) { paint(body, '<div class="card">Loading\u2026</div>'); return; }
-  const e = entryById(id);
-  if (!e) { paint(body, '<div class="card"><h2>Code not recognized</h2><p>This code isn\u2019t for someone registered at this event.</p></div>'); return; }
-  if (ST.ckDone !== e.id) { ST.ckDone = e.id; if (!e.present) await setPresent(e); }
-  const ee = entryById(id) || e, ss = slotsFor(ee), owe = ss.filter(s => !s.free && !s.run.paid).reduce((x, s) => x + s.fee, 0), tech = ss.filter(s => !s.run.tech).length;
-  paint(body, `<div class="card ckok"><div class="big">\u2713</div><h2>${esc(ee.name)} is checked in</h2>
-    <p>${ss.length} run${ss.length === 1 ? '' : 's'}${owe ? ` \u00b7 <b>owes $${owe}</b>` : ' \u00b7 paid'}${tech ? ` \u00b7 <b>${tech} need${tech === 1 ? 's' : ''} tech</b>` : ' \u00b7 teched'}</p>
-    <div class="row"><a class="btn pri" href="#/c/${ST.cid}/checkin" data-a="ckopen" data-id="${ee.id}">Open in Check-in</a><button class="btn" data-a="ckscan">Scan the next code</button></div></div>`);
-}
-let scanStream = null;
-async function ckScan() {
-  if (!('BarcodeDetector' in window)) return toast('This browser can\u2019t scan codes. Use the phone\u2019s Camera app: point it at the code and tap the link. It opens Switchback and checks them in.', null, 9000);
-  const ov = document.createElement('div'); ov.className = 'scanov'; ov.innerHTML = '<video playsinline muted></video><div class="scanbox"></div><p>Point at a check-in code</p><button class="btn" data-a="ckscanx">Close</button>'; document.body.appendChild(ov);
-  try {
-    scanStream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment'}}); const v = ov.querySelector('video'); v.srcObject = scanStream; await v.play();
-    const det = new BarcodeDetector({formats: ['qr_code']});
-    const tick = async () => { if (!scanStream) return; try { const r = await det.detect(v), m = r.map(x => /#\/c\/([\w-]+)\/ck\/([\w-]+)/.exec(x.rawValue)).find(Boolean);
-      if (m) { ckScanStop(); if (m[1] !== ST.cid) return toast('That code is for a different event.'); dingDong(); location.hash = `#/c/${m[1]}/ck/${m[2]}`; return; } } catch (e) {} requestAnimationFrame(tick); };
-    tick();
-  } catch (e) { ckScanStop(); toast('Couldn\u2019t open the camera: ' + e.message); }
-}
-function ckScanStop() { scanStream?.getTracks().forEach(t => t.stop()); scanStream = null; document.querySelector('.scanov')?.remove(); }
-function myCard() {
-  const m = myRuns(); if (!m.length) return '';
-  return `<div class="card mine ${m.some(x => x.lvl >= 2) ? 'hot' : ''}"><h3>Your runs</h3>${m.map(x => `<div class="mrow lv${x.lvl}"><b>${esc(x.cls)}${x.driver ? ` <span class="sub">${x.driver}</span>` : ''}</b><span>${esc(x.text)}${x.r.state === 'called' ? noShowTimer(x.r) : ''}</span></div>`).join('')}
-  ${'Notification' in window || navigator.vibrate ? '<p class="sub">Keep this page open: your phone will beep when you\u2019re on deck.</p>' : ''}</div>`;
-}
-function myAlerts() {
-  if (!user || !ST.c || !ST.loaded?.runs) return;
-  const now = {}; myRuns().forEach(x => { now[x.r.id] = x; });
-  if (ST.myPrev) Object.values(now).forEach(x => {
-    const was = ST.myPrev[x.r.id] || 0;
-    if (x.lvl > was && x.lvl >= 2 && x.lvl <= 3) {
-      if (x.lvl === 3) dingDong(); else onDeckChime();
-      try { navigator.vibrate?.(x.lvl === 3 ? [300, 120, 300, 120, 300] : [200, 100, 200]); } catch (e) {}
-      toast(`${x.cls}: ${x.text}`, null, 12000);
-    }
-  });
-  ST.myPrev = Object.fromEntries(Object.values(now).map(x => [x.r.id, x.lvl]));
-}
-
 // ---------- contest-day dashboard (admin) ----------
 // After-event numbers (they fill in as the day goes): pace per course, waits, judges' work, busiest hour.
 function numbersHTML(runs) {
@@ -1533,71 +587,6 @@ function dash() {
   <p class="sub">Updates live. Tap a box to jump to that list.</p>` + numbersHTML(runs));
 }
 
-// ---------- export results ----------
-function exportRows() {
-  const full = rid => { const r = ST.runs.find(x => x.id === rid), e = r && ST.entries.find(x => x.id === r.uid); return CAN('contacts') && e && (r.kid == null || r.kid === '') && e.adult ? e.name : ''; };
-  return (ST.c.classes || []).flatMap(k => rankClass(ST.scores.filter(s => s.classId === k.id)).map(r => ({cls: k.name, rank: r.rank, name: r.display, full: full(r.runId || r.id), pts: r.total, time: fmtTime(r.timeMs), out: r.pointOut ? 'yes' : '', timeout: r.timedOut ? 'yes' : ''})));
-}
-function exportCSV() {
-  const q = v => /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
-  const rows = exportRows(), adm = CAN('contacts');
-  const head = ['Class', 'Place', 'Driver', ...(adm ? ['Full name (registrant)'] : []), 'Points', 'Time', 'Point out', 'Ran out of time'];
-  const csv = [head, ...rows.map(r => [r.cls, r.rank, r.name, ...(adm ? [r.full] : []), r.pts, r.time, r.out, r.timeout])].map(l => l.map(q).join(',')).join('\r\n');
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], {type: 'text/csv'}));
-  a.download = (ST.c.name || 'results').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') + '-results.csv'; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-}
-async function exportText() {
-  const by = {}; exportRows().forEach(r => (by[r.cls] = by[r.cls] || []).push(r));
-  const medal = n => ['\ud83e\udd47', '\ud83e\udd48', '\ud83e\udd49'][n - 1] || n + '.';
-  const txt = `\ud83c\udfc6 ${ST.c.name} results${dateStr(ST.c) ? ' (' + dateStr(ST.c).replace(/&amp;/g, '&') + ')' : ''}\n` + Object.entries(by).map(([k, rs]) => `\n${k}\n` + rs.map(r => `${medal(r.rank)} ${r.name}: ${r.pts} pts, ${r.time}${r.out ? ' (point out)' : ''}`).join('\n')).join('\n') + '\n\nLowest score wins; ties go to the faster time.';
-  try { await navigator.clipboard.writeText(txt); toast('Results copied. Paste them into a post.'); }
-  catch (e) { const w = document.createElement('textarea'); w.value = txt; document.body.appendChild(w); w.select(); try { document.execCommand('copy'); toast('Results copied.'); } catch (x) { toast('Could not copy. Use Download CSV instead.'); } w.remove(); }
-}
-// Results wrap-up: organizers email everyone their results; drivers get a picture of their result to share.
-function resultsExtras() {
-  const fin = ST.scores.filter(s => s.status === 'final'); if (!fin.length) return '';
-  const staff = STAFF() ? `<div class="card"><b>Wrap-up</b> <span class="sub">${ST.live?.resultsMailedAt ? 'Results emailed ' + new Date(ST.live.resultsMailedAt).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) : 'Email every driver their runs, scores and placing, with the podiums.'}</span>
-    <div class="row"><button class="btn sm" data-a="resmail" data-test="1">Send me a sample</button><button class="btn sm pri" data-a="resmail">Email everyone their results</button></div><div id="resmsg" class="sub" role="status"></div></div>` : '';
-  const mine = user ? ST.runs.filter(r => isMe(r.uid) && fin.some(s => (s.runId || s.id) === r.id)) : [];
-  const drv = mine.length ? `<div class="card"><b>Your results</b>${mine.map(r => { const k = ST.c.classes.find(x => x.id === r.classId) || {}, me = rankClass(fin.filter(s => s.classId === r.classId)).find(s => (s.runId || s.id) === r.id);
-    return `<div class="deck row"><div class="grow">${esc(k.name)} <span class="sub">${esc(dn(r))}</span></div><span>${me ? `<b>${ordn(me.rank)}</b> \u00b7 ${me.total} pts` : ''}</span><button class="btn sm" data-a="shareres" data-r="${r.id}">Share</button></div>`; }).join('')}</div>` : '';
-  return staff + drv;
-}
-const ordn = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
-// A 1080x1350 picture of one result, shared with the phone's share sheet (or downloaded).
-async function shareResult(rid) {
-  const c = ST.c, r = ST.runs.find(x => x.id === rid), fin = ST.scores.filter(s => s.status === 'final'), k = c.classes.find(x => x.id === r?.classId) || {};
-  const me = rankClass(fin.filter(s => s.classId === r.classId)).find(s => (s.runId || s.id) === rid); if (!me) return;
-  const cv = document.createElement('canvas'); cv.width = 1080; cv.height = 1350; const g = cv.getContext('2d'), css = getComputedStyle(document.documentElement);
-  const bg = css.getPropertyValue('--bg').trim() || '#efe6d2', ink = css.getPropertyValue('--ink').trim() || '#1b1612', acc = css.getPropertyValue('--acc').trim() || '#44d62c';
-  g.fillStyle = bg; g.fillRect(0, 0, 1080, 1350); g.fillStyle = acc; g.fillRect(0, 0, 1080, 26); g.fillRect(0, 1324, 1080, 26);
-  const img = src => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
-  const logo = await img(c.theme === 'rumble' ? 'mrr/logo-full.jpg' : 'icon-512.png');
-  if (logo) { const h = 300, w = logo.width * h / logo.height; g.drawImage(logo, (1080 - w) / 2, 80, w, h); }
-  g.fillStyle = ink; g.textAlign = 'center';
-  const fit = (t, size, y, weight = 800) => { let s = size; do { g.font = `${weight} ${s}px system-ui, sans-serif`; s -= 4; } while (g.measureText(t).width > 960 && s > 20); g.fillText(t, 540, y); };
-  fit(c.name, 56, 470); g.globalAlpha = .7; fit(k.name || '', 44, 540, 600); g.globalAlpha = 1;
-  g.fillStyle = acc; g.font = '900 260px system-ui, sans-serif'; g.fillText(ordn(me.rank), 540, 820);
-  g.fillStyle = ink; fit(`of ${rankClass(fin.filter(s => s.classId === r.classId)).length}`, 44, 880, 600);
-  fit(dn(r), 72, 1010); fit(`${me.total} pts \u00b7 ${fmtTime(me.timeMs)}`, 60, 1100, 700);
-  g.globalAlpha = .6; fit(location.host, 34, 1260, 600); g.globalAlpha = 1;
-  const blob = await new Promise(ok => cv.toBlob(ok, 'image/png')), file = new File([blob], `${(k.name || 'result').replace(/[^\w]+/g, '-')}.png`, {type: 'image/png'});
-  if (navigator.canShare?.({files: [file]})) { try { await navigator.share({files: [file], title: c.name, text: `${ordn(me.rank)} in ${k.name} at ${c.name}`}); return; } catch (e) { if (e.name === 'AbortError') return; } }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-}
-function podium(rows) {
-  const t = rows.slice(0, 3); if (!t.length) return '';
-  const order = [t[1], t[0], t[2]], pc = ['p2', 'p1', 'p3'];
-  return `<div class="podium">${order.map((r, i) => r ? `<div class="pod ${pc[i]}"><b>${r.rank}</b><div class="nm">${esc(dn(r))}</div><div class="sc">${r.total} pts · ${fmtTime(r.timeMs)}${r.pointOut ? ' · OUT' : ''}</div>${prizeLine(r)}</div>` : '<div></div>').join('')}</div>`;
-}
-function boardHTML(limit = 99) {
-  const c = ST.c, out = (c.classes || []).map(k => {
-    const rows = rankClass(ST.scores.filter(s => s.classId === k.id));
-    return `<div class="sec">${esc(k.name)}</div>${rows.length ? podium(rows) + (rows.length > 3 ? '<div class="card">' + rows.slice(3, limit).map(r => `<div class="deck row"><b style="width:28px">${r.rank}</b><div class="grow">${esc(dn(r))}${r.pointOut ? ' <span class="pill out">OUT</span>' : ''}${r.timedOut ? ' <span class="pill w">time</span>' : ''}</div><b>${r.total}</b><span class="sub" style="width:64px;text-align:right">${fmtTime(r.timeMs)}</span></div>`).join('') + '</div>' : '') : '<div class="card empty">No scores yet</div>'}`;
-  }).join('');
-  return out || '<div class="empty">No classes yet.</div>';
-}
 function tv() {
   if (ST.c?.vote?.state === 'open' && ST.c.vote.qr && ST.c.showShine?.on) {
     const html = voteTvHTML(), tb = $('#tabbody'); if (tb && tb.dataset.vh !== html) { tb.innerHTML = html; tb.dataset.vh = html; } return;
@@ -1622,7 +611,7 @@ function tv() {
   const title = `${c.theme === 'rumble' ? '<img class="jeepmark" src="mrr/jeep-320.png" alt="">' : ''}${titleHtml(c)}`, prog = `Runs done ${done} / ${total}${pages > 1 ? ` · page ${pg + 1}/${pages}` : ''}`;
   const withScores = cl.filter(k => ST.scores.some(s => s.classId === k.id && s.status === 'final')), pk = withScores.length ? withScores[tvi % withScores.length] : null;
   const podMain = pk ? `<div class="tvpodium"><div class="tvpod-h">${esc(pk.name)}</div>${podium(rankClass(ST.scores.filter(s => s.classId === pk.id)))}<div class="sub">${withScores.length > 1 ? `Class ${withScores.indexOf(pk) + 1} of ${withScores.length}` : ''}</div></div>` : '<div class="none">No results yet</div>';
-  const snd = actx && actx.state === 'running' ? '' : '<span class="sub">Tap anywhere once to enable sound</span> ', main = ST.tvPodium ? podMain : `<div class="tvleft">${left}</div><div class="tvboard">${board || '<div class="none">No classes yet</div>'}</div>`;
+  const snd = audioState() === 'running' ? '' : '<span class="sub">Tap anywhere once to enable sound</span> ', main = ST.tvPodium ? podMain : `<div class="tvleft">${left}</div><div class="tvboard">${board || '<div class="none">No classes yet</div>'}</div>`;
   const root = $('#tabbody .tvroot'), put = (sel, html) => { const el = root.querySelector(sel); if (el && el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; } };
   if (!root) $('#tabbody').innerHTML = `<div class="tvroot"><div class="tvhead"><div class="t" data-h="${esc(title)}">${title}</div><div class="prog">${prog}</div><div><span class="tvsnd">${snd}</span><a class="btn sm" href="#/c/${ST.cid}/check">Check</a> <button class="btn sm" data-a="tvpod">${ST.tvPodium ? 'Live board' : 'Podium'}</button> <button class="btn sm" data-a="fs">Full screen</button> <a class="btn sm" href="#/c/${ST.cid}/live">Exit</a></div></div>
   <div class="tvmain">${main}</div></div>`;
@@ -1985,7 +974,7 @@ function diagState() {
     judgeScreen: {runId: J.runId ? J.runId.slice(-6) : null, counts: J.counts || null, finishing: !!J.finishing, signing: !!J.signing, finalizing: !!J.finalizing, timedOut: !!J.timedOut, pointOut: !!J.pointOut, timeMs: J.timeMs ?? null},
     myCard: run && user ? card(cardOf(run.id, user.uid)) : null, partnerCard: run && pt?.uid ? card(cardOf(run.id, pt.uid)) : null,
     sync: {unsavedWrites: db.pending?.() ?? null, online: navigator.onLine, clockOffsetMs: Math.round(OFFSET), clockRoundTripMs: CLOCK_RTT, countdownActive: !!CD?.t},
-    sound: actx ? actx.state : 'not started', wakeLock: !!wl, page: document.hidden ? 'background' : 'visible'};
+    sound: audioState() || 'not started', wakeLock: !!wl, page: document.hidden ? 'background' : 'visible'};
 }
 
 // ---------- two-judge scoring ----------
@@ -2268,203 +1257,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 document.addEventListener('click', e => { if (e.target.closest?.('[data-a=reload]')) location.reload(); });
 addEventListener('sb-write-error', e => { const n = $('#net'); if (!n) return; n.className = 'net err'; n.hidden = false; n.textContent = 'A change could not be saved: ' + (e.detail?.code || e.detail?.message || 'unknown error') + '. Check you are still signed in, then try again.'; setTimeout(() => { n.hidden = true; }, 8000); });
 
-// ---------- sounds ----------
-const SK = 'sb_sound', sset = {master: true, vol: 0.8, judging: true, queue: true, checkin: true, results: true};
-try { Object.assign(sset, JSON.parse(localStorage.getItem(SK) || '{}')); } catch (e) {}
-const saveSnd = () => { try { localStorage.setItem(SK, JSON.stringify(sset)); } catch (e) {} };
-// iPhone/iPad Safari needs three things before Web Audio makes a sound: the sound engine must be unlocked inside a
-// real tap (touchend/click, not pointerdown), it must be told to play like media so the side silent switch doesn't mute
-// it, and it must be resumed after the phone locks or switches apps.
-// iPhones break the sound system after a while in memory: a phone call, Siri, another app's audio, a long lock or a
-// notification "interrupts" it, and often it never really comes back: it says it's running but nothing plays (its
-// clock stops moving). Closing the app fixed it because that made a new one. So: when the sound system is interrupted,
-// stuck, or the page was away for a while, the next tap throws it away and makes a fresh one.
-let actxBad = false, hiddenSince = 0;
-function newCtx() {
-  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
-  try { actx?.close?.(); } catch (e) {}
-  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
-  actx = new AC(); master = null; actxBad = false; unlocked = false;
-  actx.onstatechange = () => { if (actx.state === 'interrupted' || actx.state === 'closed') actxBad = true; };
-  blog?.('sound: new audio context');
-  return actx;
-}
-function audio() {
-  try {
-    if (!actx) newCtx(); if (!actx) return null;
-    if (actx.state !== 'running') actx.resume().catch(() => { actxBad = true; });
-    return actx;
-  } catch (e) { return null; }
-}
-// Stuck check: a running context's clock must move. Done on each tap (cheap), so a dead one is replaced right away.
-let lastProbe = 0;
-function audioHealth() {
-  if (!actx) return;
-  if ((actxBad || (hiddenSince && Date.now() - hiddenSince > 30e3)) && !CD?.t) { hiddenSince = 0; newCtx(); return; }   // never mid-countdown
-  if (Date.now() - lastProbe < 2000) return; lastProbe = Date.now();
-  const t = actx.currentTime;
-  setTimeout(() => { if (actx && actx.state === 'running' && actx.currentTime === t) { actxBad = true; blog?.('sound: audio clock stuck, will reset on next tap'); } }, 300);
-}
-let unlocked = false, silentEl = null;
-function silentWav() {   // 0.1 s of silence, built here so no file is needed
-  const n = 4410, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, t) => [...t].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
-  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, 44100, true); v.setUint32(28, 88200, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
-  return URL.createObjectURL(new Blob([b], {type: 'audio/wav'}));
-}
-function unlockAudio() {
-  audioHealth(); const a = audio(); if (!a) return;
-  try { const src = a.createBufferSource(); src.buffer = a.createBuffer(1, 1, 22050); src.connect(a.destination); src.start(0); } catch (e) {}
-  // Older iPhones (before iOS 17) ignore audioSession: a looping silent media clip switches them to "playback" so the silent switch doesn't mute the beeps.
-  if (silentEl && silentEl.paused) silentEl.play().catch(() => {});
-  if (!navigator.audioSession && /iP(hone|ad|od)|Macintosh.*Mobile/.test(navigator.userAgent) && !silentEl) {
-    try { silentEl = new Audio(silentWav()); silentEl.loop = true; silentEl.setAttribute('playsinline', ''); silentEl.volume = 0.01; silentEl.play().catch(() => { silentEl = null; }); } catch (e) {}
-  }
-  if (a.state === 'running') unlocked = true;
-}
-['touchend', 'click', 'keydown'].forEach(t => document.addEventListener(t, unlockAudio, {capture: true, passive: true}));
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') hiddenSince = Date.now(); if (document.visibilityState === 'visible' && actx && actx.state !== 'running') actx.resume().catch(() => { actxBad = true; }); if (silentEl && document.visibilityState === 'visible') silentEl.play().catch(() => {}); });
-// notes: [freq, startSec, durSec, volume, waveType, slideRatio]
-// All sounds go through one booster: a gain stage that makes them about 3x louder, then a limiter so loud
-// sounds don't distort. Low notes also get a quiet copy an octave up, because phone speakers can barely play low tones.
-let master = null;
-function out(a) {
-  if (master && master.context === a) return master;
-  const boost = a.createGain(), lim = a.createDynamicsCompressor();
-  boost.gain.value = 3.2; lim.threshold.value = -10; lim.knee.value = 6; lim.ratio.value = 12; lim.attack.value = 0.002; lim.release.value = 0.12;
-  boost.connect(lim); lim.connect(a.destination); master = boost; return master;
-}
-let OSC_CAPTURE = null;   // while set, every oscillator made is also listed here, so scheduled sounds can be cancelled
-let FORCE = false;        // previews on the sound pack page play even if this device has sound switched off
-
-// ---------- the competition's sound pack ----------
-// competitions/{id}/sounds/{slot}: an uploaded clip (16-bit mono WAV) or a designed tone. Loaded with the event, so
-// the clips are already on the phone and ready to be booked on the audio clock like the built-in beeps.
-// An event can pick a saved set instead (contest.soundSet). If that set is deleted, it falls back to the competition pack.
-let PACK = {}, packKey = null, packUnsubs = [];
-const clipCache = new Map();   // slot -> {ts, ctx, buf}
-function stopPack() { packUnsubs.forEach(u => u()); packUnsubs = []; packKey = null; PACK = {}; }
-function followPack(compId, setId) {
-  const key = compId + '|' + setId; if (key === packKey) return; stopPack(); packKey = key; clipCache.clear();
-  let comp = {}, set = {}, setThere = false; const pick = () => { PACK = setId && setThere ? set : comp; };
-  const toMap = l => Object.fromEntries((l || []).filter(d => slotOf(d.id)).map(d => [d.id, d]));
-  if (compId) packUnsubs.push(db.watch(`competitions/${compId}/sounds`, l => { comp = toMap(l); pick(); }));
-  if (setId) { packUnsubs.push(db.watch('soundsets/' + setId, d => { setThere = !!d; pick(); })); packUnsubs.push(db.watch(`soundsets/${setId}/sounds`, l => { set = toMap(l); pick(); })); }
-}
-function clipBuffer(slot, d, a) {
-  const c = clipCache.get(slot); if (c && c.ts === d.ts && c.ctx === a) return c.buf;
-  try { const w = parseWav(fromB64(d.wav)); if (!w || !w.data.length) return null;
-    const buf = a.createBuffer(1, w.data.length, w.rate); buf.getChannelData(0).set(w.data); clipCache.set(slot, {ts: d.ts, ctx: a, buf}); return buf;
-  } catch (e) { blog?.('sound: could not read the ' + slot + ' clip'); return null; }
-}
-function playDoc(slot, d, delay = 0) {
-  const sl = slotOf(slot), cat = sl?.cat || 'judging', gain = Math.max(0, Math.min(2, Number(d.gain ?? 1)));
-  if (!FORCE && (!sset.master || !sset[cat])) return true;
-  if (d.kind === 'tone') { play(cat, mapsToNotes(d.notes).map(n => [n[0], n[1], n[2], n[3] * gain, n[4], n[5] || undefined]), delay); return true; }
-  if (d.kind !== 'file') return false;
-  const a = audio(); if (!a) return true; const buf = clipBuffer(slot, d, a); if (!buf) return false;
-  const src = a.createBufferSource(), g = a.createGain(); src.buffer = buf; g.gain.value = 0.42 * gain * sset.vol;
-  src.connect(g); g.connect(out(a)); src.start(a.currentTime + 0.005 + Math.max(0, delay)); OSC_CAPTURE?.push(src); return true;
-}
-const custom = (slot, delay = 0) => !!PACK[slot] && playDoc(slot, PACK[slot], delay);
-// The sound pack page: play a slot as saved (doc), as the built-in (null), or a whole countdown. Returns a stop function.
-const BUILTIN_FN = {cd: builtinLowP, go: d => builtinHigh(d), warn30: d => play('judging', [[880, d, 0.1, 0.28], [880, d + 0.16, 0.1, 0.28]]), tick: d => play('judging', [[1000, d, 0.05, 0.16, 'triangle']]),
-  timeup: d => play('judging', [[220, d, 1.3, 0.35, 'sawtooth'], [110, d, 1.3, 0.25, 'square']]), pointout: () => builtinPointOut(), called: () => dingDong(), ondeck: () => onDeckChime()};
-function builtinLowP(d) { builtinLow(d); }
-let PREV = [];
-function stopPreview() { PREV.forEach(o => { try { o.stop(); } catch (e) {} }); PREV = []; }
-function previewSlot(slot, d, opt = {}) {
-  unlockAudio(); stopPreview(); FORCE = true; OSC_CAPTURE = [];
-  try {
-    const one = (k, doc, at) => { if (doc) { if (!playDoc(k, doc, at)) BUILTIN_FN[k]?.(at); } else BUILTIN_FN[k]?.(at); };
-    if (opt.countdown) { const docs = opt.docs || {}; [0, 1, 2].forEach(i => one('cd', docs.cd, 0.1 + i)); one('go', docs.go, 3.1); }
-    else one(slot, d, 0.02);
-  } finally { PREV = OSC_CAPTURE || []; OSC_CAPTURE = null; FORCE = false; }
-}
-function play(cat, notes, delay = 0) {
-  if (!FORCE && (!sset.master || !sset[cat])) return; const a = audio(); if (!a) return; const t0 = a.currentTime + Math.max(0, delay), dest = out(a);
-  const tone = (f, st, d, vol, type, slide) => {
-    const o = a.createOscillator(), g = a.createGain();
-    o.type = type || 'sine'; o.frequency.setValueAtTime(f, st); if (slide) o.frequency.exponentialRampToValueAtTime(f * slide, st + d);
-    g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(vol, st + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, st + d);
-    o.connect(g); g.connect(dest); o.start(st); o.stop(st + d + 0.02); OSC_CAPTURE?.push(o);
-  };
-  notes.forEach(([f, t, d, v, type, slide]) => {
-    const st = t0 + t, vol = Math.max(0.0002, (v || 0.25) * sset.vol);
-    tone(f, st, d, vol, type, slide);
-    if (f < 520) tone(f * 2, st, d, vol * 0.55, type, slide);
-  });
-}
-const PENTA = [1760, 1976, 2349, 2637, 3136];
-// A competition's sound pack replaces these. custom() plays the replacement and returns true, or returns false for the built-in.
-const builtinLow = (delay = 0) => play('judging', [[440, 0, 0.16, 0.3]], delay);
-const beepLow = (delay = 0) => custom('cd', delay) || builtinLow(delay);
-// GO: a bright A major 9 chord (A, C#, E, G#, B), each note played by one square and two slightly detuned sawtooth
-// voices so it cuts through outdoors. It holds for about half its length, then fades.
-const beepHigh = (delay = 0) => custom('go', delay) || builtinHigh(delay);
-const builtinHigh = (delay = 0) => {
-  if (!FORCE && (!sset.master || !sset.judging)) return; const a = audio(); if (!a) return; const st = a.currentTime + 0.01 + Math.max(0, delay), d = 1.05, dest = out(a);
-  [[880, 0.14], [1108.73, 0.11], [1318.51, 0.11], [1661.22, 0.09], [1975.53, 0.08]].forEach(([f, amp]) =>
-    [['square', 1], ['sawtooth', 1.0035], ['sawtooth', 0.9965]].forEach(([type, det]) => {
-      const o = a.createOscillator(), g = a.createGain(), v = Math.max(0.0002, amp * 0.6 * sset.vol);
-      o.type = type; o.frequency.setValueAtTime(f * det, st);
-      g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(v, st + 0.008); g.gain.setValueAtTime(v, st + d * 0.55); g.gain.exponentialRampToValueAtTime(0.0001, st + d);
-      o.connect(g); g.connect(dest); o.start(st); o.stop(st + d + 0.03); OSC_CAPTURE?.push(o);
-    }));
-};
-const clink = (i, low) => { const f = PENTA[(i < 0 ? 0 : i) % PENTA.length] * (low ? 0.72 : 1); play('judging', [[f, 0, 0.09, 0.22, 'triangle'], [f * 1.5, 0, 0.07, 0.12]]); };
-const builtinTick = () => play('judging', [[1000, 0, 0.05, 0.16, 'triangle']]);
-const warnTick = () => custom('tick') || builtinTick();
-const builtinWarn = () => play('judging', [[880, 0, 0.1, 0.28], [880, 0.16, 0.1, 0.28]]);
-const doubleBeep = () => custom('warn30') || builtinWarn();
-const builtinEnd = () => play('judging', [[220, 0, 1.3, 0.35, 'sawtooth'], [110, 0, 1.3, 0.25, 'square']]);
-const buzzerEnd = () => custom('timeup') || builtinEnd();
-const pointOutSnd = () => custom('pointout') || builtinPointOut();
-const builtinPointOut = () => play('judging', [[180, 0, 0.5, 0.3, 'sawtooth', 0.6], [392, 0.55, 0.25, 0.28, 'triangle', 0.9], [330, 0.85, 0.25, 0.28, 'triangle', 0.9], [262, 1.15, 0.55, 0.28, 'triangle', 0.8]]);
-const submitChime = () => play('judging', [[784, 0, 0.18, 0.25], [1047, 0.12, 0.35, 0.25]]);
-const undoBloop = () => play('judging', [[500, 0, 0.16, 0.25, 'sine', 0.6]]);
-const pauseSnd = () => play('judging', [[880, 0, 0.18, 0.5, 'triangle', 0.8], [587, 0.2, 0.3, 0.5, 'triangle', 0.8]]);    // down: clock held
-const resumeSnd = () => play('judging', [[587, 0, 0.18, 0.5, 'triangle', 0.8], [880, 0.2, 0.3, 0.5, 'triangle', 0.8]]);   // up: clock running
-const dingDong = () => play('queue', [[784, 0, 0.4, 0.3], [587, 0.4, 0.7, 0.3]]);
-const onDeckChime = () => play('queue', [[660, 0, 0.3, 0.12]]);
-const calledSnd = () => custom('called') || dingDong();
-const deckSnd = () => custom('ondeck') || onDeckChime();
-const thunk = () => play('queue', [[110, 0, 0.28, 0.4, 'sine', 0.5]]);
-const reliefAlert = () => play('queue', [[988, 0, 0.12, 0.3, 'square'], [988, 0.2, 0.12, 0.3, 'square'], [988, 0.4, 0.12, 0.3, 'square']]);
-const checkTick = () => play('checkin', [[1500, 0, 0.035, 0.14, 'triangle']]);
-const presentTick = () => play('checkin', [[1900, 0, 0.04, 0.14, 'triangle'], [2400, 0.05, 0.04, 0.1, 'triangle']]);
-const popNew = () => play('checkin', [[600, 0, 0.14, 0.2, 'sine', 1.7]]);
-const leaderFanfare = () => play('results', [[523, 0, 0.12, 0.28, 'square'], [659, 0.12, 0.12, 0.28, 'square'], [784, 0.24, 0.12, 0.28, 'square'], [1047, 0.36, 0.45, 0.28, 'square']]);
-const classSting = () => play('results', [[392, 0, 0.16, 0.3, 'triangle'], [523, 0.16, 0.16, 0.3, 'triangle'], [659, 0.32, 0.16, 0.3, 'triangle'], [784, 0.48, 0.16, 0.3, 'triangle'], [1047, 0.64, 0.8, 0.3, 'triangle']]);
-
-function sndPanel() {
-  const p = $('#snd'), cats = [['judging', 'Judging'], ['queue', 'Queue and run control'], ['checkin', 'Check-in and admin'], ['results', 'TV and results']];
-  p.innerHTML = `<label class="f" style="margin-top:0"><input type="checkbox" data-sn="master" ${sset.master ? 'checked' : ''}> Sound on</label>
-  <label class="f">Volume</label><input type="range" min="0" max="1" step="0.05" data-sn="vol" value="${sset.vol}" style="width:100%">
-  <div style="margin-top:8px">${cats.map(([k, l]) => `<label style="display:block;margin:6px 0"><input type="checkbox" data-sn="${k}" ${sset[k] ? 'checked' : ''}> ${l}</label>`).join('')}</div>
-  ${/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)) ? '<p class="sub">iPhone or iPad: tap Test sounds once to switch sound on, and use the side volume buttons. Sound only plays while this page is open on screen.</p>' : ''}
-  <div class="row" style="margin-top:8px"><button class="btn sm" data-a="sndtest">Test sounds</button><button class="btn sm" data-a="sndpanel">Close</button></div>`;
-  p.hidden = !p.hidden;
-}
-function runSounds(prev, now, tab) {
-  now.forEach(r => { const p = prev[r.id]; if (!p) return;
-    if (r.state === 'called' && p.state !== 'called' && ['judge', 'tv', 'run', 'live'].includes(tab)) calledSnd();
-    if ((r.skips || 0) > (p.skips || 0) && ['run', 'tv', 'judge'].includes(tab)) thunk(); });
-}
-function resultSounds(tab) {
-  if (!(ST.loaded?.runs && ST.loaded?.scores) || !ST.c) return;
-  const leaders = {}, done = {};
-  (ST.c.classes || []).forEach(k => { const rows = rankClass(ST.scores.filter(s => s.classId === k.id)); leaders[k.id] = rows[0]?.id || '';
-    const rs = ST.runs.filter(r => r.classId === k.id); done[k.id] = rs.length > 0 && rows.length > 0 && rs.every(r => r.state === 'done'); });
-  if (ST.prevLeaders && ['tv', 'results', 'live'].includes(tab)) {
-    let fin = false, lead = false;
-    for (const k in leaders) { if (leaders[k] && leaders[k] !== ST.prevLeaders[k]) lead = true; if (done[k] && !ST.prevDone[k]) fin = true; }
-    ST.pFin = ST.pFin || fin; ST.pLead = ST.pLead || lead;
-    if (ST.pFin || ST.pLead) { clearTimeout(ST.rsT); ST.rsT = setTimeout(() => { if (ST.pFin) classSting(); else if (ST.pLead) leaderFanfare(); ST.pFin = ST.pLead = false; }, 800); }
-  }
-  ST.prevLeaders = leaders; ST.prevDone = done;
-}
-
 // ---------- countdown, point out ----------
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // The starting judge writes GO three seconds from now (server time). Every screen watching that course, both judges
@@ -2493,10 +1285,10 @@ function countdownView(run, head) {
   clearInterval(CD.t); stopCdSounds(); CD = {runId: run.id, at: run.startedAt}; let shown = null;
   // All the beeps are booked on the sound card's own clock right now, so they land exactly on each second
   // even if the screen is busy or the browser slows this window's timers (Safari does that to windows in the background).
-  { const left0 = run.startedAt - now(); OSC_CAPTURE = [];
+  { const left0 = run.startedAt - now(); oscCapture();
     for (let n = 3; n >= 1; n--) { const at = (left0 - n * 1000) / 1000; if (at > -0.3) beepLow(Math.max(0, at)); }
     if (left0 > -300) beepHigh(Math.max(0, left0 / 1000));
-    CD.snd = OSC_CAPTURE; OSC_CAPTURE = null; }
+    CD.snd = oscTake(); }
   const step = () => {
     const live = ST.runs.find(r => r.id === run.id);
     if (!live || live.state !== 'running' || live.startedAt !== CD.at) { clearInterval(CD.t); stopCdSounds(); CD = {}; return; }   // cancelled on another screen
@@ -2559,63 +1351,6 @@ async function pinSubmit() {
     if (db.demo) { const p = await db.get(`contests/${ST.cid}/private/judging`); if (!p || p.pin !== pin) throw new Error('bad pin'); }
     await db.set(`contests/${ST.cid}/judges/${user.uid}`, {pin, name: jName(), email: user.email || '', ts: Date.now()}, false);
   } catch (e) { m.hidden = false; m.textContent = 'That PIN was not accepted.'; }
-}
-
-// ---------- admin score editing ----------
-function scoresTab() {
-  const c = ST.c, body = $('#tabbody'), runs = queueNow().runs, scoreOf = id => ST.scores.find(s => s.id === id);
-  if (ST.editing) {
-    const e = ST.editing, run = runs.find(r => r.id === e.runId) || {}, old = scoreOf(e.runId) || {counts: {}};
-    body.innerHTML = `<div class="card"><h3>${esc(run.display || old.display)}</h3><div class="sub">${esc((c.classes.find(k => k.id === (run.classId || old.classId)) || {}).name || '')}</div>
-    ${(c.scoreButtons || []).map(b => `<div class="row" style="justify-content:space-between;margin-top:8px"><span>${esc(b.label)} <span class="sub">(${b.pts} each)</span></span><input type="number" min="0" id="ec_${b.id}" style="width:90px" value="${old.counts?.[b.id] || 0}"></div>`).join('')}
-    <label class="f">Time (seconds, decimals ok)</label><input type="number" step="0.1" id="et" value="${old.timeMs != null ? (old.timeMs / 1000).toFixed(1) : ''}">
-    <label class="f"><input type="checkbox" id="eto" ${old.timedOut ? 'checked' : ''}> Did not finish in time (${toLabel(c)})</label>
-    <label class="f"><input type="checkbox" id="epo" ${old.pointOut ? 'checked' : ''}> Point out (run was stopped at the point limit)</label>
-    ${old.status === 'final' ? '<label class="f">Why is this score being changed? <span class="req">*</span></label><input id="ereason" maxlength="300" placeholder="e.g. Judges reviewed video: one gate penalty too many">' : ''}
-    <p><button class="btn pri" data-a="savescore">Save score</button> <button class="btn" data-a="cancelscore">Cancel</button> ${scoreOf(e.runId) ? '<button class="btn warn" data-a="delscore">Delete score and re-queue</button>' : ''}</p>
-    <div id="sigshow"></div>
-    ${old.twoJudge ? `<div class="note">Scored by two judges${old.disagreed ? ', who disagreed at first and reconciled' : ', who agreed'}.${(old.judges || []).map(j => `<div class="sub">${esc(j.seat === 'lead' ? 'Lead' : 'Second')} (${esc(j.name)}) at finish: ${(c.scoreButtons || []).map(b => `${esc(b.label)} ${j.atFinish?.[b.id] || 0}`).join(', ')}</div>`).join('')}</div>` : ''}
-    ${(old.history || []).length ? `<div class="sub">Edited ${old.history.length} time(s). Earlier totals: ${old.history.map(h => h.total).join(', ')}</div>` : ''}
-    <h3>Change history</h3>${historyHTML(e.runId)}
-    <h3>Log a dispute</h3><p class="sub">Record a driver's or judge's challenge to this score. It stays in the list until resolved.</p>
-    <textarea id="dtext" rows="2" maxlength="500" placeholder="What is being disputed, and by whom"></textarea><p><button class="btn sm" data-a="dlog" data-r="${e.runId}">Log dispute</button></p></div>`; return;
-  }
-  const missing = runs.filter(r => r.state === 'done' && !scoreOf(r.id));
-  paint(body, disputesHTML() + (missing.length ? `<h2>Finished without a score</h2>${missing.map(r => `<div class="card row"><div class="grow">${esc(r.display)}</div><button class="btn sm" data-a="editscore" data-r="${r.id}">Enter score</button></div>`).join('')}` : '')
-  + (c.classes || []).map(k => { const rows = ST.scores.filter(s => s.classId === k.id).sort((a, b) => a.total - b.total);
-    return `<div class="sec"><b>${esc(k.name)}</b></div><div class="card">${rows.map(r => `<div class="deck row"><div class="grow">${esc(r.display)} ${r.status === 'live' ? '<span class="pill w">in progress</span>' : ''}${r.edited ? '<span class="pill w">edited</span>' : ''}${r.status === 'final' ? (r.signed ? '<span class="pill">signed</span>' : r.signed === false ? '<span class="pill w">unsigned</span>' : '') : ''}${r.twoJudge ? `<span class="pill">2 judges</span>${r.disagreed ? '<span class="pill w">reconciled</span>' : ''}` : ''}</div><b>${r.total}</b><span class="sub" style="width:60px;text-align:right">${fmtTime(r.timeMs)}</span><button class="btn sm" data-a="editscore" data-r="${r.id}">Edit</button></div>`).join('') || '<div class="muted">No scores yet</div>'}</div>`; }).join(''));
-}
-// ---------- score change history ----------
-// Every score that is finalized, entered, edited, voided or deleted leaves a permanent entry: who, when, before, after and why.
-const scoreSnap = s => s ? {total: s.total ?? null, timeMs: s.timeMs ?? null, counts: s.counts || {}, timedOut: !!s.timedOut, pointOut: !!s.pointOut, status: s.status || ''} : null;
-function audit(runId, action, before, after, reason = '') {
-  const run = ST.runs.find(r => r.id === runId) || {};
-  return db.set(`contests/${ST.cid}/audit/${runId}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, {runId, display: run.display || after?.display || before?.display || '', classId: run.classId || after?.classId || before?.classId || '',
-    action, before: scoreSnap(before), after: scoreSnap(after), reason: String(reason || '').slice(0, 300), by: user?.uid || '', byName: user?.name || user?.email || '', at: Date.now()}, false).catch(() => {});
-}
-const AUDIT_WORD = {final: 'Scored', entered: 'Entered by hand', edit: 'Edited', delete: 'Deleted and re-queued', void: 'Run voided', dispute: 'Dispute logged', resolved: 'Dispute resolved'};
-function historyHTML(runId) {
-  const list = (ST.audit || []).filter(x => x.runId === runId); if (!list.length) return '<p class="sub">No changes recorded yet.</p>';
-  const v = s => s ? `${s.total ?? '\u2013'} pts${s.timeMs != null ? ' \u00b7 ' + fmtTime(s.timeMs) : ''}${s.timedOut ? ' \u00b7 timed out' : ''}${pauseTxt(s) ? ' \u00b7 ' + pauseTxt(s) : ''}` : '\u2013';
-  return `<div class="hist">${list.map(x => `<div class="hrow"><b>${esc(AUDIT_WORD[x.action] || x.action)}</b> <span class="sub">${new Date(x.at).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'})} \u00b7 ${esc(x.byName || 'someone')}</span>
-    ${x.before || x.after ? `<div class="sub">${x.before ? esc(v(x.before)) + ' \u2192 ' : ''}${x.after ? esc(v(x.after)) : 'removed'}</div>` : ''}${x.reason ? `<div>\u201c${esc(x.reason)}\u201d</div>` : ''}</div>`).join('')}</div>`;
-}
-function disputesHTML() {
-  const open = (ST.disputes || []).filter(d => d.status === 'open'); if (!open.length) return '';
-  return `<h2>Open disputes</h2>${open.map(d => `<div class="card"><b>${esc(d.display)}</b> <span class="sub">${esc((ST.c.classes.find(k => k.id === d.classId) || {}).name || '')} \u00b7 logged by ${esc(d.byName)} ${new Date(d.at).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})}</span><div>${esc(d.text)}</div>
-    <div class="row"><input id="res_${d.id}" placeholder="How it was resolved" style="flex:1"><button class="btn sm pri" data-a="dresolve" data-id="${d.id}">Resolve</button><button class="btn sm" data-a="editscore" data-r="${d.runId}">Open score</button></div></div>`).join('')}`;
-}
-async function saveScore() {
-  const c = ST.c, e = ST.editing, runs = queueNow().runs, run = runs.find(r => r.id === e.runId) || {}, old = ST.scores.find(s => s.id === e.runId);
-  const counts = {}; (c.scoreButtons || []).forEach(b => { counts[b.id] = Math.max(0, Number($('#ec_' + b.id).value) || 0); });
-  const timedOut = $('#eto').checked, secs = $('#et').value, t = calcTotal({...rulesOf(), buttons: c.scoreButtons || [], counts: counts, timedOut: timedOut, pointOut: $('#epo').checked});
-  const reason = ($('#ereason')?.value || '').trim();
-  if (old?.status === 'final' && !reason) { $('#ereason')?.focus(); return toast('Please say why the score is being changed.'); }
-  const hist = old ? [...(old.history || []), {total: old.total, timeMs: old.timeMs, counts: old.counts, timedOut: old.timedOut, at: Date.now(), by: user.email}] : [];
-  await db.set(`contests/${ST.cid}/scores/${e.runId}`, {runId: e.runId, classId: run.classId || old?.classId, courseId: run.courseId || old?.courseId, display: run.display || old?.display, counts, marks: runMarks(counts, old?.marks), base: t.base, penalty: t.penalty, total: t.total, timedOut, pointOut: $('#epo').checked, timeMs: secs === '' ? null : Math.round(Number(secs) * 1000), status: 'final', edited: !!old, editedBy: user.email, editedAt: Date.now(), history: hist, ts: old?.ts || Date.now()}, true);
-  if (run.state !== 'done') await db.set(`contests/${ST.cid}/runs/${e.runId}`, {state: 'done', finishedAt: Date.now()});
-  audit(e.runId, old?.status === 'final' ? 'edit' : 'entered', old?.status === 'final' ? old : null, {total: t.total, timeMs: secs === '' ? null : Math.round(Number(secs) * 1000), counts, timedOut, pointOut: $('#epo').checked, status: 'final', display: run.display || old?.display, classId: run.classId || old?.classId}, reason);
-  ST.editing = null; scoresTab();
 }
 
 // ---------- events ----------
