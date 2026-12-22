@@ -679,4 +679,4 @@ a.ms-run{display:flex;gap:10px;align-items:center;color:inherit;text-decoration:
 .judgev .jlg .jlfoot .btn.big{min-width:0;white-space:normal;line-height:1.1}.jlg .jlpause[hidden]{display:none}
 /* Pause is pressed in a hurry: a bigger target than Menu, with a gap between them. */
 .judgev .jl .jlbtns{gap:8px}.judgev .jl .jlpause{min-width:104px;min-height:54px;font-size:19px;border-width:2px}
-@media(max-height:640px){.judgev .jl .jlbtns{gap:4px}.judgev .jl .jlpause{min-width:96px;min-height:44px}.judgev .jl .jlfoot .btn.big{min-height:48px}.judgev .jlg .jlpause{min-width:84px;min-height:48px}}
+@media(max-height:640px){.jl:not(.jlg) .jlrows{grid-template-rows:repeat(var(--n),minmax(50px,1fr))}.judgev .jl .jlbtns{gap:4px}.judgev .jl .jlpause{min-width:96px;min-height:44px}.judgev .jl .jlfoot .btn.big{min-height:48px}.judgev .jlg .jlpause{min-width:84px;min-height:48px}}
