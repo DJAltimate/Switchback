@@ -20,7 +20,8 @@ async function firebase() {
   // Counts writes the server hasn't confirmed yet, so screens can show "Saving..." vs "Synced".
   let pending = 0; const ping = () => dispatchEvent(new CustomEvent('sb-sync', {detail: pending}));
   const wlog = (p, phase, e) => dispatchEvent(new CustomEvent('sb-write', {detail: {p, phase, err: e?.code || e?.message}}));
-  const soft = (pr, p = '') => { pending++; ping(); wlog(p, 'sent'); pr.then(() => wlog(p, 'saved'), e => { wlog(p, 'failed', e); dispatchEvent(new CustomEvent('sb-write-error', {detail: e})); }).finally(() => { pending--; ping(); }); return Promise.race([pr, new Promise(r => setTimeout(r, 1500))]); };
+  const track = (pr, p = '') => { pending++; ping(); wlog(p, 'sent'); pr.then(() => wlog(p, 'saved'), e => { wlog(p, 'failed', e); dispatchEvent(new CustomEvent('sb-write-error', {detail: e})); }).finally(() => { pending--; ping(); }); return pr; };
+  const soft = (pr, p) => Promise.race([track(pr, p), new Promise(r => setTimeout(r, 1500))]);
   const ref = p => { const s = p.split('/'); return s.length % 2 ? F.collection(db, p) : F.doc(db, p); };
   return {
     demo: false,
@@ -122,10 +123,12 @@ async function firebase() {
     del: p => soft(F.deleteDoc(F.doc(db, p)), p),
     // Waits for the server's answer (no 1.5 s shortcut) and throws if it refuses: for deletes that must be confirmed.
     // Several writes that all happen or none do: [{path, update: whole fields}, {path, set: whole document}, {path, fields: whole fields, making the document if needed}, {path, del: true}].
-    // Like set, it doesn't hang without a signal; wait = true waits for the server's answer and throws without one.
+    // Like set, it doesn't hang without a signal; wait = true waits for the server's answer and throws without one;
+    // wait = 'patient' waits for as long as it takes (registering: nobody is told they're in before they are).
     async batch(ops, wait = false) {
       const b = F.writeBatch(db); ops.forEach(o => { const r = F.doc(db, o.path); if (o.del) b.delete(r); else if (o.set) b.set(r, o.set); else if (o.fields) b.set(r, o.fields, {mergeFields: Object.keys(o.fields)}); else b.update(r, o.update); });
       if (!wait) return soft(b.commit(), ops[0].path);
+      if (wait === 'patient') return track(b.commit(), ops[0].path);
       wlog(ops[0].path, 'sent');
       try { await Promise.race([b.commit(), new Promise((_, rej) => setTimeout(() => rej(new Error('no answer yet. It saves by itself when the connection is back, so check before trying again')), 15000))]); wlog(ops[0].path, 'saved'); } catch (e) { wlog(ops[0].path, 'failed', e); throw e; }
     },

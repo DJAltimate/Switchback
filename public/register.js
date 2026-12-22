@@ -20,7 +20,7 @@ import {initDates, moreDatesCheck, moreDatesSave} from './multidate.js';
 import {regFor} from './early.js';
 import {saveWithEmail} from './contacts.js';
 let G = {};
-export function initRegister(g) { G = g; initQuick(g, {reg, redraw: () => register(), radio, minorBox, parentBox, classPicker, totalHTML: regTotalHTML, perClass, isMinor}); initDates(g, {prepareEntry, claimNumbers, saveTruckNumbers}); }
+export function initRegister(g) { G = g; initQuick(g, {reg, redraw: () => register(), radio, minorBox, parentBox, classPicker, totalHTML: regTotalHTML, perClass, isMinor}); initDates(g, {prepareEntry, claimNumbers, saveTruckNumbers, takeSpots}); }
 // ---------- registration ----------
 const reg = {};
 function register() {
@@ -45,6 +45,7 @@ function register() {
   const untilTxt = rs.until ? ` until ${G.esc(fmtWhen(closeShown(rs.until, rs.tz), rs.tz))}` : ' while registration is open';
   const head = `${wd ? '<div class="note">You withdrew from this event. If your plans change, register again below.</div>'
     : locked ? '<div class="note"><b>Registration is closed.</b> You can still update your details or withdraw. Classes can\u2019t be changed now; ask an organizer if you need to.</div>'
+    : mine && G.ST.regSaving ? ''
     : mine ? `<div class="good">You are registered. You can change your entries${untilTxt}.${G.ST.regMsg?.cid === G.ST.cid ? '' : calButtons({...mine, uid: G.user.uid})}</div>` : ''}`;
   body.innerHTML = quickOn(c) ? quickHTML({head, mine, wd, locked}) : `${head}
   <form id="rf">
@@ -220,32 +221,52 @@ async function claimNumbers(c, list) {
   for (const s of list || []) await (s.doc ? G.db.set('numbers/' + s.id, {lastAt: Date.now(), name: s.name})
     : G.db.set('numbers/' + s.id, {compId: c.compId, classId: s.classId, num: s.num, uid: G.user.uid, holder: s.holder, name: s.name, at: Date.now(), lastAt: Date.now()}, false));
 }
+// Two people can take the last spot in a class at the same moment, because each phone only knows the count it last saw.
+// Once the registration is saved, the server settles it: spots over the limit go to the waitlist, last in line.
+// Returns their spots as they are now, {counts, wait}, or null when the server can't be reached (tried twice).
+async function takeSpots(cid) {
+  if (DEMO) return null;
+  const ask = async () => { const r = await fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid, uid: G.user.uid, idToken: await G.db.idToken()})}); if (!r.ok) throw new Error('sync ' + r.status); return (await r.json()).mine || null; };
+  return Promise.race([ask().catch(() => ask()).catch(() => null), new Promise(r => setTimeout(r, 15000, null))]);
+}
 async function submitReg(form) {
+  const st = G.ST; if (st.regBusy) return;   // a second tap while the first is still saving
+  st.regBusy = true; try { await submitOnce(st); } finally { st.regBusy = false; }
+}
+// st = this event's live data. Saving can take a while, and the driver may open another page meanwhile, so G.ST isn't used once it starts.
+async function submitOnce(st) {
   if (quickOn(G.ST.c) && quickSubmit()) return;
-  const c = G.ST.c, msg = G.$('#rmsg'), r = reg;
+  const c = st.c, cid = st.cid, msg = G.$('#rmsg'), r = reg;
   // The message sits under the form, below the fold on a phone, so bring it into view.
-  const bad = t => { msg.innerHTML = `<div class="note">${G.esc(t)}</div>`; msg.scrollIntoView({behavior: 'smooth', block: 'center'}); };
+  // (The form can be redrawn while saving, so the message is found again each time.)
+  const say = html => { const el = G.ST === st && G.$('#rmsg'); if (el) { el.innerHTML = html; el.scrollIntoView({behavior: 'smooth', block: 'center'}); } };
+  const bad = t => { st.regMsg = null; say(`<div class="note">${G.esc(t)}</div>`); };
   const p = await prepareEntry(c, r, {mine: G.ST.mine, usage: othersUsage()}); if (p.err) return bad(p.err);
   const {entry, nums, classNums, split, ssSnap} = p;
   const more = quickOn(c) ? await moreDatesCheck(r, entry) : null; if (typeof more === 'string') return bad(more);
-  msg.innerHTML = '<p class="muted">Saving…</p>';
+  st.regMsg = {cid, html: '<p class="muted">Saving…</p>'}; msg.innerHTML = st.regMsg.html;
+  // Nobody is told they're in until the server has it: on a poor signal the phone only holds it, and closing the app would leave it there.
+  st.regSaving = true;
+  const slow = setTimeout(() => { st.regMsg = {cid, html: '<div class="note"><b>Not saved yet.</b> The signal is slow, so your registration hasn\u2019t reached us. Keep this page open: it keeps trying, and this message changes when you\u2019re in.</div>'}; say(st.regMsg.html); }, 4000);
   try {
-    await saveWithEmail(G.db, G.ST.cid, G.user.uid, G.user.email, `contests/${G.ST.cid}/entries/${G.user.uid}`, entry, true);
-    await ssSaveFromForm(G.user.uid, entry, ssSnap).catch(e => G.toast('Show and Shine entry not saved: ' + e.message));
+    await saveWithEmail(G.db, cid, G.user.uid, G.user.email, `contests/${cid}/entries/${G.user.uid}`, entry, true, 'patient');
+    const now = await takeSpots(cid); if (now) { Object.assign(split, {fit: now.counts, wait: now.wait}); Object.assign(entry, now); }
+    clearTimeout(slow);
+    await ssSaveFromForm(G.user.uid, entry, ssSnap, st).catch(e => G.toast('Show and Shine entry not saved: ' + e.message));
     claimNumbers(c, nums).catch(() => {});
     saveTruckNumbers(classNums);
-    if (G.ST.newKids?.length) { const kids = [...(G.ST.profile?.kids || []), ...G.ST.newKids].slice(-12); G.ST.newKids = []; saveProfile(G.user.uid, {kids}).catch(() => {}); G.ST.profile = {...(G.ST.profile || {}), kids}; }
-    if (!G.ST.profile?.first || G.ST.profile.first !== r.first.trim() || G.ST.profile.last !== r.last.trim()) { saveProfile(G.user.uid, {first: r.first.trim(), last: r.last.trim()}).catch(() => {}); G.ST.profile = {...(G.ST.profile || {}), first: r.first.trim(), last: r.last.trim()}; }
-    syncReg(G, G.ST.cid, G.user.uid);   // already checked in: runs follow the change, and the check-in desk hears about it
+    if (st.newKids?.length) { const kids = [...(st.profile?.kids || []), ...st.newKids].slice(-12); st.newKids = []; saveProfile(G.user.uid, {kids}).catch(() => {}); st.profile = {...(st.profile || {}), kids}; }
+    if (!st.profile?.first || st.profile.first !== r.first.trim() || st.profile.last !== r.last.trim()) { saveProfile(G.user.uid, {first: r.first.trim(), last: r.last.trim()}).catch(() => {}); st.profile = {...(st.profile || {}), first: r.first.trim(), last: r.last.trim()}; }
+    syncReg(G, cid, G.user.uid);   // already checked in: runs follow the change, and the check-in desk hears about it
     // Other dates ticked on the new form: each gets its own entry (or a request, for a date that isn't open yet).
     const others = more ? await moreDatesSave(more) : null;
     let emailed = false;
-    if (!DEMO) { try { const res = await fetch('/api/confirm', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({contestId: G.ST.cid, ...(others ? {more: others.cids} : {}), idToken: await G.db.idToken()})}); emailed = res.ok; } catch (e) {} }
-    if (!DEMO) [G.ST.cid, ...(others?.entered || [])].forEach(cid => fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid})}).catch(() => {}));
-    const waitK = Object.keys(split.wait).map(k => (c.classes.find(x => x.id === k) || {}).name).filter(Boolean);
-    msg.innerHTML = (G.ST.regMsg = {cid: G.ST.cid, html: `<div class="good"><h3>${Object.keys(split.fit).length ? 'You\u2019re in!' : 'You\u2019re on the waitlist'}</h3>${waitK.length ? `<p><b>Waitlist:</b> ${G.esc(waitK.join(', '))} ${waitK.length > 1 ? 'are' : 'is'} full. You\u2019re in line and will be moved in automatically, with an email, if a spot opens.</p>` : ''}${others ? others.html : ''}${emailed ? 'A confirmation email with your class rules is on its way.' : DEMO ? '(Demo: an email would be sent here.)' : 'We could not send the confirmation email, but your entry is saved.'}${emailed ? ' It includes a calendar invite.' : ''}${calButtons({...entry, uid: G.user.uid})}</div>`}).html;
-    { const el = G.$('#rmsg'); if (el) { el.innerHTML = G.ST.regMsg.html; el.scrollIntoView({behavior: 'smooth', block: 'center'}); } }   // the form may have been redrawn while saving
-  } catch (e) { bad('Could not save: ' + e.message); }
+    if (!DEMO) { try { const res = await fetch('/api/confirm', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({contestId: cid, ...(others ? {more: others.cids} : {}), idToken: await G.db.idToken()})}); emailed = res.ok; } catch (e) {} }
+    const waitK = Object.keys(split.wait || {}).map(k => (c.classes.find(x => x.id === k) || {}).name).filter(Boolean);
+    st.regMsg = {cid, html: `<div class="good"><h3>${Object.keys(split.fit).length ? 'You\u2019re in!' : 'You\u2019re on the waitlist'}</h3>${waitK.length ? `<p><b>Waitlist:</b> ${G.esc(waitK.join(', '))} ${waitK.length > 1 ? 'are' : 'is'} full. You\u2019re in line and will be moved in automatically, with an email, if a spot opens.</p>` : ''}${others ? others.html : ''}${emailed ? 'A confirmation email with your class rules is on its way.' : DEMO ? '(Demo: an email would be sent here.)' : 'We could not send the confirmation email, but your entry is saved.'}${emailed ? ' It includes a calendar invite.' : ''}${G.ST === st ? calButtons({...entry, uid: G.user.uid}) : ''}</div>`};
+    st.regSaving = false; if (G.ST === st && st.tab === 'register') { register(); say(st.regMsg.html); }
+  } catch (e) { st.regSaving = false; bad('Could not save: ' + e.message); }
+  finally { clearTimeout(slow); st.regSaving = false; }
 }
 // The truck numbers typed for a class are remembered on the truck for next time.
 function saveTruckNumbers(classNums) {
@@ -297,6 +318,9 @@ async function prepareEntry(c, r, {mine = null, usage = {}, other = false, kidId
     ...(mine?.payments ? {payments: mine.payments} : {}), ...(mine?.donations ? {donations: mine.donations} : {}),   // organizers' records stay as they are
     form: {cars: r.cars || {}, carsFor: r.carsFor || {}, first: r.first, last: r.last, setup: r.setup, judge: r.judge, adult: r.adult, young: nk, parent: !!nk, self, kidCounts, kidNames, kidConsent: !!(nk && r.kidConsent), counts, ack: true, age13: true, freeAsk: !!r.freeAsk, answers}};
   if (entry.wait === undefined) delete entry.wait;
+  // The spots this save adds, so the server knows which ones to move to the waitlist if the class just filled up (src/jobs.js).
+  const held = mine && !mine.withdrawn ? mine.counts || {} : {};
+  entry.gain = Object.fromEntries(Object.entries(entry.counts).map(([k, n]) => [k, n - (Number(held[k]) || 0)]).filter(([, n]) => n > 0));
   return {entry, nums, classNums, split, ssSnap};
 }
 
