@@ -1,6 +1,8 @@
 import {regState, eventStart, eventDays} from './lib/regwindow.js';
 import {pushRows, pushPatch, classChanges, generalRulesChange} from './lib/pushdown.js';
 import {seasonStatus, seasonIdOf, bucketSeasons, suggestName, defaultRange, firstSeason, titleMinimum, seasonRecord, rangeText, seasonsOn as seasonsOnDate, findSeries, seriesIdOf, seriesList, seriesMinimum, seriesRecord, bySeries, SERIES_RULES, tieKey, tieDecision} from './lib/seasons.js';
+import {listOrder} from './lib/recap.js';
+import {doneOr} from './recapcard.js';
 import {ask} from './lib/ask.js';
 import {watchSponsors, onSponsors, sponsorStrip} from './sponsors.js';
 import {initRulesets, standards, rulesetsAdmin, rulesetsCard, watchForComp, rulesetClick, rulesetInput, readRulesetForm, defaultScoring} from './rulesets.js';
@@ -481,7 +483,7 @@ export function compPage(app, unsubs, compId) {
     G.theme(c.theme || ''); readRulesForm(); readRulesetForm();
     if (staff && !rsOn) { rsOn = true; unsubs.push(watchAsks(compId, () => compRedraw?.())); unsubs.push(watchForComp(compId, !!u?.admin, () => compRedraw?.())); }
     const vis = e => {const s = seasonById(contestSeasonId(e)); return staff || (e.published && (!s || s.published)); };
-    const evs = (G.contests() || []).filter(e => e.compId === compId && vis(e)).sort((a, b) => (eventStart(a) || '').localeCompare(eventStart(b) || ''));
+    const evs = listOrder((G.contests() || []).filter(e => e.compId === compId && vis(e)));
     const when = SEASONVIEW['k:' + compId] || 'current', groups = seasonGroups(compId, evs, when, staff);
     const card = e => `<a class="card ev" href="#/c/${e.id}/info"><div class="band"></div><div class="in"><h3>${esc(e.name)} ${e.published ? '' : '<span class="pill w">draft</span>'}${regState(e).open ? '<span class="pill">registration open</span>' : ''}</h3><div class="sub">${esc(G.dateStr(e) || 'Dates coming soon')}${e.countsSeason === false ? ' \u00b7 doesn\u2019t count toward the season' : ''}${staff && !e.seasonId && !contestSeriesId(e) && seasonsOnDate(seasonsOf(compId), eventStart(e)).length > 1 ? ' <span class="pill w">pick its season in Setup</span>' : ''}</div></div></a>`;
     const pickable = bucketSeasons(seasonsOf(compId), today(), {staff}), standList = [...pickable.current, ...pickable.past, ...pickable.future];
@@ -490,7 +492,7 @@ export function compPage(app, unsubs, compId) {
     ${c.about ? `<p>${esc(c.about)}</p>` : ''}${c.website ? `<p><a href="${esc(/^https?:/.test(c.website) ? c.website : 'https://' + c.website)}" target="_blank" rel="noopener">${esc(c.website)}</a></p>` : ''}
     <h2>Events</h2>${staff ? '<button class="btn pri" data-o="newevent">+ New event</button>' : ''}
     ${seasonPicker('k:' + compId, when)}
-    ${groups.map(g => seasonHead(g.season) + (seasonBody('k:' + compId, g, card) || '<p class="muted">No events in this season yet.</p>')).join('') || `<div class="empty">No ${when} events.</div>`}
+    ${groups.map(g => seasonHead(g.season) + (seasonBody('k:' + compId, g, doneOr(card, when)) || '<p class="muted">No events in this season yet.</p>')).join('') || `<div class="empty">No ${when} events.</div>`}
     ${sponsorStrip(compId)}${staff ? `<p><a class="btn" href="#/k/${esc(compId)}/sponsors">Sponsors and Sponsor access</a></p>` : ''}
     <h2 id="standings">Season standings</h2>${standList.length > 1 ? `<label class="f2"><select data-ochg="seasonsel" aria-label="Season for standings">${standList.map(x => `<option value="${esc(x.id)}" ${se?.id === x.id ? 'selected' : ''}>${esc(x.name)} (${seasonStatus(x, today())})</option>`).join('')}</select></label>` : se ? `<p class="sub">${esc(se.name)} \u00b7 ${esc(rangeText(se))}</p>` : ''}<div id="season"></div>
     ${staff ? generalRulesCard(c) + pushCard(c, 'rules') + classesCard(c) + pushCard(c, 'classes') + rulesetsCard(c) + numbersCard(c) + walkLinksCard(c) + seasonsCard(c) + `<h2>Team</h2><div id="team">${teamHTML(c)}</div>` + compSettings(c) : ''}`;

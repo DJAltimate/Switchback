@@ -1,8 +1,9 @@
 // Home page: the list of events, and creating a new event.
 // Moved out of app.js unchanged; app.js passes in what it owns through G (live getters).
 import {onComps, compById, myComps, myModComps, onTeamOf, isOrgOf, comps, contestSeasonId, seasonById, seasonsOf, seasonGroups, seasonPicker, seasonHead, seasonBody, SEASONVIEW} from './orgs.js';
-import {eventStart} from './lib/regwindow.js';
 import {applyPlan} from './prizes.js';
+import {listOrder} from './lib/recap.js';
+import {doneOr, latestHTML} from './recapcard.js';
 let G = {};
 export function initHome(g) { G = g; }
 // ---------- contest list ----------
@@ -13,8 +14,7 @@ function onContests(f) { contestListeners.add(f); return () => contestListeners.
 function listPage() {
   const draw = () => {
     if (!CONTESTS) { G.app.innerHTML = '<h1>Events</h1>' + G.skLines(3); return; }
-    const mine = myComps(), byDate = (a, b) => (eventStart(a) || '').localeCompare(eventStart(b) || '');
-    const vis = CONTESTS.filter(c => c.published || onTeamOf(c)).sort(byDate), helps = myModComps().filter(k => !mine.includes(k));
+    const mine = myComps(), vis = listOrder(CONTESTS.filter(c => c.published || onTeamOf(c))), helps = myModComps().filter(k => !mine.includes(k));
     const card = c => `<a class="card ev" href="#/c/${c.id}/info"><div class="band"></div><div class="in"><h3>${G.esc(c.name)} ${c.published ? '' : '<span class="pill w">draft</span>'}${G.regPill(c)}</h3><div class="sub">${G.dateStr(c) || 'Dates coming soon'}${c.location ? ' \u00b7 ' + G.esc(c.location) : ''}</div></div></a>`;
     const groups = comps().map(k => ({k, evs: vis.filter(c => c.compId === k.id)})).filter(g => g.evs.length || mine.includes(g.k));
     const loose = vis.filter(c => !c.compId || !compById(c.compId));
@@ -22,12 +22,13 @@ function listPage() {
     const compHTML = g => { const staff = !!G.user?.admin || isOrgOf(g.k.id), when = SEASONVIEW['h:' + g.k.id] || 'current';
       const evs = g.evs.filter(c => { const se = seasonById(contestSeasonId(c)); return staff || onTeamOf(c) || !se || se.published; });
       const sg = seasonGroups(g.k.id, evs, when, staff), several = sg.length > 1 || sg.some(x => x.season);
-      return `${seasonsOf(g.k.id).length ? seasonPicker('h:' + g.k.id, when) : ''}${sg.map(x => (several ? seasonHead(x.season) : '') + seasonBody('h:' + g.k.id, x, card)).join('') || `<p class="muted">${seasonsOf(g.k.id).length ? `No ${when} events.` : 'No events yet.'}</p>`}`; };
-    G.app.innerHTML = `<h1>Events</h1>${mine.length && !G.user?.admin ? `<p class="sub">You organize ${mine.map(k => `<a href="#/k/${k.id}">${G.esc(k.name)}</a>`).join(', ')}.</p>` : ''}${helps.length && !G.user?.admin ? `<p class="sub">You help run ${helps.map(k => G.esc(k.name)).join(', ')} as a moderator. Open an event and use its Manage tab.</p>` : ''}
+      return `${seasonsOf(g.k.id).length ? seasonPicker('h:' + g.k.id, when) : ''}${sg.map(x => (several ? seasonHead(x.season) : '') + seasonBody('h:' + g.k.id, x, doneOr(card, when))).join('') || `<p class="muted">${seasonsOf(g.k.id).length ? `No ${when} events.` : 'No events yet.'}</p>`}`; };
+    const latest = latestHTML(CONTESTS.filter(c => c.published && seasonById(contestSeasonId(c))?.published !== false), draw);
+    G.app.innerHTML = `${latest ? '<div class="homecols"><div>' : ''}<h1>Events</h1>${mine.length && !G.user?.admin ? `<p class="sub">You organize ${mine.map(k => `<a href="#/k/${k.id}">${G.esc(k.name)}</a>`).join(', ')}.</p>` : ''}${helps.length && !G.user?.admin ? `<p class="sub">You help run ${helps.map(k => G.esc(k.name)).join(', ')} as a moderator. Open an event and use its Manage tab.</p>` : ''}
       ${groups.map(g => `<div class="compgrp"><div class="row" style="justify-content:space-between;align-items:baseline"><h2><a href="#/k/${g.k.id}">${G.esc(g.k.name)}</a></h2>${mine.includes(g.k) ? `<a class="btn sm" href="#/k/${g.k.id}">Manage</a>` : ''}</div>${compHTML(g)}</div>`).join('')}
-      ${loose.length ? `${groups.length ? '<h2>Other events</h2>' : ''}${loose.map(card).join('')}` : ''}
+      ${loose.length ? `${groups.length ? '<h2>Other events</h2>' : ''}${loose.map(doneOr(card)).join('')}` : ''}
       ${!vis.length && !groups.length ? '<div class="empty">No events yet.</div>' : ''}
-      ${G.user?.admin ? '<button class="btn pri" data-a="newc">+ New contest</button> ' : ''}
+      ${G.user?.admin ? '<button class="btn pri" data-a="newc">+ New contest</button> ' : ''}${latest ? `</div>${latest}</div>` : ''}
       <div class="card applycta"><b>Run RC crawling events?</b> Set up your own competition on Switchback: registration, check-in, judging and live results. <a href="#/apply">Apply to run a competition</a></div>`;
   };
   draw(); G.unsubs.push(onContests(draw)); G.unsubs.push(onComps(draw));
