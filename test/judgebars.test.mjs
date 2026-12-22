@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {judgeBars, barWhy} from '../public/lib/judgebars.js';
+const names = {amy: 'Amy Smith', amy2: 'Amy Smith', jo: 'Jo Smith-Lee', kim: 'Kim Lee', bob: 'Bob Stone'}, nameOf = u => names[u] || '';
+const same = (a, b) => a === b || (a.startsWith('amy') && b.startsWith('amy')), run = (id, uid, o = {}) => ({id, uid, state: 'waiting', kid: null, ...o});
+const runs = [run('r2', 'jo'), run('r1', 'amy'), run('r3', 'amy', {kid: 0}), run('r4', 'bob', {state: 'called'}), run('r5', 'amy', {state: 'done'}), run('r6', 'nobody')];
+const b = judgeBars({judges: ['kim', 'amy2', 'bob', 'kim'], runs, same, nameOf});
+assert.deepEqual(b, {amy2: {r1: 'own', r2: 'family', r3: 'kid'}, bob: {r4: 'own'}, kim: {r2: 'family'}}, 'by person, not by account; finished runs left out');
+assert.equal(JSON.stringify(b), JSON.stringify(judgeBars({judges: ['bob', 'kim', 'amy2'], runs: [...runs].reverse(), same, nameOf})), 'the same answer whatever the order');
+assert.equal(barWhy(b, 'kim', runs[0]), 'family'); assert.equal(barWhy(b, 'kim', runs[1]), '');
+assert.equal(barWhy(undefined, 'amy', runs[1]), 'own', 'own runs are caught without the saved answer'); assert.equal(barWhy(null, 'amy', runs[2]), 'kid'); assert.equal(barWhy(null, 'amy', runs[0]), ''); assert.equal(barWhy(b, '', runs[0]), '');
+console.log('judge bars tests passed');
