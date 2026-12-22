@@ -1,6 +1,7 @@
 // Gate-by-gate scoring. Pure helpers, tested in Node.
 // An event turns it on with contest.gateScoring. Each course has gates 1..n: the organizer's own number
-// (course.gateCount), or the highest numbered marker in the course's Crawlagon import.
+// (course.gateCount), or the highest numbered marker in the course's Crawlagon import. Courses built with the older 1 to 6
+// markers use the same number for several gates, so their map can't say how many gates there are.
 //
 // A run's gates are kept as one short string, a letter per gate: 'c' cleared, 's' skipped, '.' not reached.
 // (A string, not a map: cards are saved with a merge, which could never take a key back out.)
@@ -11,7 +12,9 @@ const SKIP = /\bgates?\s+skip|\b(skip|miss)(ped|ed)?\s+gates?\b/i, CLEARED = /pr
 const list = b => b || [];
 
 export const mapGates = course => [...new Set(Object.keys(course?.map?.counts || {}).filter(k => /^\d+$/.test(k)).map(Number))].filter(n => n >= 1 && n <= MAX_GATES).sort((a, b) => a - b);
-export const gateCount = course => { const own = Math.floor(Number(course?.gateCount) || 0); return Math.min(MAX_GATES, own > 0 ? own : mapGates(course).at(-1) || 0); };
+// Numbers with more markers than one gate has (two).
+export const gateRepeats = course => mapGates(course).filter(n => Number(course.map.counts[n]) > 2);
+export const gateCount = course => { const own = Math.floor(Number(course?.gateCount) || 0); return Math.min(MAX_GATES, own > 0 ? own : gateRepeats(course).length ? 0 : mapGates(course).at(-1) || 0); };
 // Numbers the import has no marker for, such as [4] when the map has gates 1, 2, 3 and 5.
 export const gateHoles = course => { const have = new Set(mapGates(course)), n = Math.max(0, ...have); return Array.from({length: n}, (_, i) => i + 1).filter(i => !have.has(i)); };
 

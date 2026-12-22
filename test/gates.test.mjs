@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {gateCount, gateHoles, usesGates, withSkipButton, skipButton, clearedButton, markGate, finishGates, currentGate, gateCounts, gateTaps, gateDiffs, gateLine, fitGates} from '../public/lib/gates.js';
+import {gateCount, gateRepeats, gateHoles, usesGates, withSkipButton, skipButton, clearedButton, markGate, finishGates, currentGate, gateCounts, gateTaps, gateDiffs, gateLine, fitGates} from '../public/lib/gates.js';
 import {RULESETS} from '../public/lib/rulesets.js';
 import {eventScoring, sameScoring, rulesetPatch, rulesetChanges, nextVersion} from '../public/lib/rulesetops.js';
 import {pushRows, pushPatch} from '../public/lib/pushdown.js';
@@ -9,6 +9,8 @@ const mrr = RULESETS.find(r => r.id === 'mrr'), ev = {...rulesetPatch('b:mrr', m
 
 // how many gates
 assert.equal(gateCount(course), 5); assert.deepEqual(gateHoles(course), [4]); assert.equal(gateCount({...course, gateCount: 8}), 8); assert.equal(gateCount({gateCount: 99}), 30); assert.equal(gateCount({}), 0);
+// the older markers repeat numbers (a real course: gate 1 has six markers), so the map isn't trusted for a count
+{ const old = {map: {counts: {1: 6, 2: 4, 3: 6, 4: 2, 5: 4, 6: 4, start: 2, bonus: 7}}}; assert.equal(gateCount(old), 0); assert.deepEqual(gateRepeats(old), [1, 2, 3, 5, 6]); assert.equal(gateCount({...old, gateCount: 13}), 13); }
 // off by default, and nothing changes when it's off
 assert.equal(withSkipButton(ev), ev); assert.equal(usesGates(ev, course), false);
 // on: a skipped gate costs the same as a gate touch until changed; a ruleset with its own line keeps it

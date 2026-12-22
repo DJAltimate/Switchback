@@ -20,7 +20,8 @@ export const RULESETS = [
     summary: `Contestants pass through gates in numerical order through the course. Lowest score wins.
 Rollovers are when the bottoms of all 4 wheels leave the ground. If a contestant can recover their vehicle from a rollover by driving skill then that is the only penalty. If the judge needs to pick their car up to reset it, that's a "hand of judge". Contestants are not allowed to touch their vehicle once their run has begun and until it ends.
 LAVA!!! penalties are when any part of the vehicle touches the table below the tiles or falls off the course. A LAVA!!! penalty resulting from a rollover (vehicle rolls over from falling off an obstacle, and into Lava) only results in the LAVA penalty (no additional hand of judge or rollover points are added).
-Bonus points are for bonus gates or bonus obstacles listed on the course, or at the finish line.`,
+Bonus points are for bonus gates or bonus obstacles listed on the course, or at the finish line.
+Where the course splits into two bonus paths, drivers pick one path and can't go back for the other. Missing a bonus gate costs nothing, but touching a bonus gate marker is still a gate touch.`,
   },
   {
     id: 'sorrca-2024', name: 'SORRCA', version: 'Living Rules, June 2024 revision', checked: '2026-12-06',

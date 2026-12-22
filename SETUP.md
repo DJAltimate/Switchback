@@ -218,7 +218,7 @@ Setup → Courses: paste a course's Crawlagon share link and tap **Import**. The
 
 Setup → Scoring → **Judges score each gate, one at a time**. Off unless you turn it on, per event; with it off, scoring works as before.
 
-- Each course's gates come from its Crawlagon import (the highest numbered marker), or type the number under Courses. A course with neither is scored the usual way.
+- Each course's gates come from its Crawlagon import (the highest numbered marker), or type the number under Courses. Courses built with the older 1 to 6 markers repeat numbers, so type the number for those. A course with neither is scored the usual way.
 - Turning it on adds a **Skipped gate** scoring line, worth the same as a gate touch. Change its points like any other line. A ruleset that already has a gate skip or missed gate line uses that one.
 - The judge taps **Gate 5 cleared** or **Skipped**. Penalties are saved with the gate the driver is on. Tap a gate in the strip to fix it or to add a penalty there.
 - Clearing a later gate, or finishing, marks any gate passed over as skipped. Gates never reached (time ran out, point out) cost nothing.

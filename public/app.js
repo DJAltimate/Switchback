@@ -13,7 +13,7 @@ import {rulesetPatch, stampOf} from './lib/rulesetops.js';
 import {pushPatch} from './lib/pushdown.js';
 import {formOf, fieldsHTML, readAnswer, missingAnswers, cleanAnswers, answersText, builderHTML, BUILT_IN_FORMS, newFieldId} from './forms.js';
 import {cardSig, compareCards, canFinalize} from './lib/twojudge.js';
-import {gateCount, gateHoles, usesGates, withSkipButton, blankGates, fitGates, markGate, setGate, finishGates, gateCounts, gateTaps, gateLine, clearedButton, gateDiffs} from './lib/gates.js';
+import {gateCount, gateHoles, gateRepeats, usesGates, withSkipButton, blankGates, fitGates, markGate, setGate, finishGates, gateCounts, gateTaps, gateLine, clearedButton, gateDiffs} from './lib/gates.js';
 import {initGates, isGateButton, tapGate, gateBarHTML, showGate, paintGatePartner, gateCompareHTML, gateEditTap} from './gates.js';
 import {BUILD} from './build.js';
 import {paint, afterPaint} from './lib/paint.js';
@@ -906,9 +906,9 @@ function setup() {
 }
 function gateSetupHTML(co, i) {
   if (!D.gateScoring) return '';
-  const n = gateCount(co), own = Number(co.gateCount) > 0, fromMap = gateCount({map: co.map}), holes = gateHoles(co);
+  const n = gateCount(co), own = Number(co.gateCount) > 0, fromMap = gateCount({map: co.map}), holes = gateHoles(co), rep = gateRepeats(co);
   return `<label class="f2">Gates on this course<input type="number" min="1" max="30" style="width:90px" data-p="courses.${i}.gateCount" data-nn="1" value="${own ? co.gateCount : ''}" placeholder="${fromMap || ''}"></label>
-    <p class="sub">${fromMap ? `The Crawlagon map has gates up to ${fromMap}. Leave this blank to use that.${holes.length && !own ? ` <b>The map has no marker for gate ${holes.join(', ')}.</b> Fix the course or type the number of gates.` : ''}` : n ? 'Not counting Start, Finish and Bonus.' : '<b>Import a course with gate markers or type the number of gates.</b> Until then, judges score this course the usual way.'}</p>`;
+    <p class="sub">${fromMap ? `The Crawlagon map has gates up to ${fromMap}. Leave this blank to use that.${holes.length && !own ? ` <b>The map has no marker for gate ${holes.join(', ')}.</b> Fix the course or type the number of gates.` : ''}` : n ? 'Not counting Start, Finish and Bonus.' : `<b>${rep.length ? `The map uses the same number for more than one gate (${rep.join(', ')}), so type the number of gates.` : 'Import a course with gate markers or type the number of gates.'}</b> Until then, judges score this course the usual way.`}</p>`;
 }
 function get(o, p) { return p.split('.').reduce((a, k) => a?.[k], o) ?? ''; }
 function put(o, p, v) { const ks = p.split('.'); ks.slice(0, -1).reduce((a, k) => (a[k] = a[k] ?? {}), o)[ks.at(-1)] = v; }
