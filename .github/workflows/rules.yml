@@ -45,20 +45,19 @@ jobs:
         working-directory: test/lint
         run: npm ci && npm test
 
-      - name: Browser smoke test (demo mode, every tab)
+      # Runs every file in test/smoke, so a new test only needs its own file (no list to edit here).
+      - name: Browser smoke tests (test/smoke/*.mjs, demo mode)
         run: |
           npm i --no-save --prefix /tmp/pw playwright@1
           /tmp/pw/node_modules/.bin/playwright install --with-deps chromium
-          NODE_PATH=/tmp/pw/node_modules node test/smoke/tabs.mjs
-          NODE_PATH=/tmp/pw/node_modules node test/smoke/stats.mjs
-          NODE_PATH=/tmp/pw/node_modules node test/smoke/rulespush.mjs
-          NODE_PATH=/tmp/pw/node_modules node test/smoke/trucks.mjs
-          NODE_PATH=/tmp/pw/node_modules node test/smoke/walkins.mjs
-          NODE_PATH=/tmp/pw/node_modules node test/smoke/regform.mjs
-          NODE_PATH=/tmp/pw/node_modules node test/smoke/rulesets.mjs
-          NODE_PATH=/tmp/pw/node_modules node test/smoke/judgebars.mjs
-          NODE_PATH=/tmp/pw/node_modules node test/smoke/recap.mjs
-          NODE_PATH=/tmp/pw/node_modules node test/smoke/resultsmail.mjs
+          export NODE_PATH=/tmp/pw/node_modules
+          fail=0
+          for f in test/smoke/*.mjs; do
+            echo "::group::$f"
+            if node "$f"; then echo "passed"; else echo "::error file=$f::$f failed"; fail=1; fi
+            echo "::endgroup::"
+          done
+          exit $fail
 
       - name: Look for rules tests
         id: rules
