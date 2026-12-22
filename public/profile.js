@@ -3,7 +3,7 @@ import {normNumber, numberError} from './lib/numbers.js';
 import {pedigreeFrom, mergePedigree, pedigreeLine, pedigreeSummary, validEmail} from './lib/pedigree.js';
 import {SCALES, BRANDS, OTHER, CUSTOM, SORTS, modelsOf, findModel, isBrand, truckFields, pendingMatch, sortTrucks} from './lib/trucks.js';
 import {runLink, truckHistory} from './mystats.js';
-import {enteredEvents, newVisit} from './myevents.js';
+import {enteredEvents, newVisit, forgetEvents} from './myevents.js';
 import {buildField, readBuild, buildAsk, buildText, movedNotes} from './classfit.js';
 import {rivalNote} from './rivals.js';
 import {renderWalkAsk} from './walklinks.js';
@@ -15,7 +15,7 @@ import {payCodesHTML, renderPayCodes} from './payments.js';
 // scale, model, build, notes, photo, ts} (brand to model: see lib/trucks.js; build = stock | modified | unsure: lib/fit.js)
 // Each truck has its own car number; the driver's number is the default for a truck that has none.
 let G = {};
-export function initProfile(deps) { G = deps;
+export function initProfile(deps) { G = deps; watchResume();
   document.addEventListener('change', e => { const t = e.target; if (t.dataset?.cf) pickChanged(t.dataset.cf); else if (t.dataset?.gs) sortChanged(t); }); }
 const $ = s => document.querySelector(s);
 const esc = s => G.esc(s);
@@ -38,7 +38,7 @@ export function shrinkPhoto(file, max = 720, type = 'image/jpeg') {
 
 // Past events: every contest this person registered for, with their runs and results.
 async function history(uid) {
-  const events = await enteredEvents(uid);
+  const events = await enteredEvents(uid); if (events.missed && !events.length) throw new Error('not loaded');
   rivalNote(uid, events).then(h => { const el = $('#rivalnote'); if (el) el.innerHTML = h; }).catch(() => {});
   return Promise.all(events.map(async ({contest: c, entry: e, results}) => {
     // Every class they entered is final: the saved results have it all. Otherwise read the event's runs and scores.
@@ -91,7 +91,7 @@ function sortBar() {
     <label><input type="checkbox" data-gs="group" ${SORT.group ? 'checked' : ''}> Group by scale</label></div>`;
 }
 function carsHTML() {
-  const cars = GAR?.cars || []; if (!cars.length) return '<p class="muted" id="nocars">No cars yet.</p>';
+  const cars = GAR?.cars || []; if (!cars.length) return `<p class="muted" id="nocars">${GAR?.partial ? 'Your cars haven\u2019t loaded yet.' : 'No cars yet.'}</p>`;
   if (cars.length < 2) return cars.map(carCard).join('');
   return sortTrucks(cars, SORT, c => carNum(c, dflt())).map(g => `${g.scale === null ? '' : `<h3 class="scalehd">${g.scale ? esc(scaleText(g.scale)) : 'No scale set'} <span class="sub">${g.cars.length}</span></h3>`}${g.cars.map(carCard).join('')}`).join('');
 }
@@ -106,7 +106,7 @@ function drawCars(show) {
 }
 const movedDraw = () => { const m = $('#movednote'); if (m) m.innerHTML = movedNotes(GAR?.cars, GAR?.hist); };
 // Box stock or modified was answered with one tap (classfit.js).
-export function buildSaved(id, build) { const c = GAR?.cars.find(x => x.id === id); if (!c) return; c.build = build; movedDraw(); swap($('#car_' + CSS.escape(id)), carCard(c)); }
+export function buildSaved(id, build) { const c = GAR?.cars.find(x => x.id === id); if (!c) return; c.build = build; EDITS++; movedDraw(); swap($('#car_' + CSS.escape(id)), carCard(c)); }
 const formOpen = () => { if (!document.querySelector('.carform')) return false; G.toast('Save or cancel the car you\u2019re editing first.'); return true; };
 function setSort(d) { if (!formOpen()) { SORT = {...SORT, ...d}; try { localStorage.setItem(SORTKEY, JSON.stringify(SORT)); } catch (e) {} drawCars(); } else { const b = $('#carsort'); if (b) b.innerHTML = sortBar(); } }
 const sortChanged = t => setSort(t.dataset.gs === 'group' ? {group: t.checked} : {by: t.value, desc: false});
@@ -115,6 +115,7 @@ const sortChanged = t => setSort(t.dataset.gs === 'group' ? {group: t.checked} :
 // The new owner accepts in their garage; the truck keeps its id, so its Best in Show win this season goes with it.
 const offerOf = c => (GAR?.out || []).find(x => x.carId === c.id && ['offered', 'declined'].includes(x.status));
 function giveBit(c) {
+  if (!GAR?.out) return '';   // not known yet whether it's already on offer
   const o = offerOf(c);
   if (o?.status === 'offered') return `<div class="sub">Offered to ${esc(o.toEmail)}, waiting for them to accept in their garage. <button class="btn sm" data-a="givecancel" data-id="${esc(o.id)}">Cancel</button></div>`;
   if (o?.status === 'declined') return `<div class="sub">${esc(o.toEmail)} declined this truck. <button class="btn sm" data-a="givecancel" data-id="${esc(o.id)}">OK</button></div>`;
@@ -128,13 +129,14 @@ function incomingHTML() {
   return l.map(x => `<div class="note"><b>${esc(x.fromName || 'Someone')}</b> is giving you their truck <b>${esc(x.car?.name || '')}</b>${x.pedigree?.length ? ` (${esc(pedigreeSummary(x.pedigree))})` : ''}.
     <div class="row" style="margin-top:6px"><button class="btn pri sm" data-a="giveaccept" data-id="${esc(x.id)}">Add it to my garage</button><button class="btn sm" data-a="givedecline" data-id="${esc(x.id)}">No thanks</button></div></div>`).join('');
 }
-const once = (field, val) => new Promise(res => { let u = null, done = false; const t = setTimeout(() => { if (!done) { done = true; res([]); } }, 8000);
+const once = (field, val) => new Promise(res => { let u = null, done = false; const t = setTimeout(() => { if (!done) { done = true; res(null); u?.(); } }, 20000);
   u = G.db().watchWhere('transfers', field, val, l => { if (done) return; done = true; clearTimeout(t); res(l || []); setTimeout(() => u?.(), 0); }); });
 async function loadTransfers(user) {
   const [out, inc] = await Promise.all([once('fromUid', user.uid), user.email ? once('toEmail', String(user.email).toLowerCase()) : []]);
+  if (!out || !inc) return null;
   // A truck the other person accepted leaves this garage.
   for (const x of out.filter(x => x.status === 'accepted')) { await G.db().del(`profiles/${user.uid}/cars/${x.carId}`).catch(() => {}); await G.db().set('transfers/' + x.id, {status: 'done'}).catch(() => {}); }
-  return {out: out.filter(x => x.status !== 'accepted'), inc};
+  return {out: out.filter(x => x.status !== 'accepted'), inc, gone: out.filter(x => x.status === 'accepted').map(x => x.carId)};
 }
 // ---- the brand, model and scale part of the car form ----
 // PICK = what is chosen now: brand/kit are a list entry, '_other', '_custom' or ''; keep = a scale the driver chose
@@ -210,14 +212,77 @@ function swap(el, html) { if (!el) return null; const t = document.createElement
 function closeOpenForm() { const f = document.querySelector('.carform'); if (!f) return; const id = f.id.replace(/^carf_/, ''), c = GAR.cars.find(x => x.id === id);
   if (c) swap(f, carCard(c)); else { f.remove(); const ad = $('#addcar'); if (ad) ad.hidden = false; } }
 
+// ---- opening the page ----
+// What was loaded before (or is saved on this phone) shows at once and is checked behind it, so the page never waits in line
+// behind other reads: every read shares one connection and is answered in turn. When that takes long or fails, the page
+// says so and offers to try again.
+const SLOW = 6000;   // ms before it says so
+let VISIT = 0, LOAD = null, SAVING = 0, EDITS = 0;   // LOAD = {began, note} while something is missing
+const onGarage = () => /^#\/me\/?$/.test(location.hash);
+const orderCars = l => [...l].sort((a, b) => (a.ts || 0) - (b.ts || 0));
+const same = (a, b) => JSON.stringify(a, sortKeys) === JSON.stringify(b, sortKeys);
+const sortKeys = (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v);
+const retryBtn = '<button class="btn sm" data-a="garretry">Try again</button>';
+const secFail = what => `<p class="muted">${what} ${retryBtn}</p>`;
+function driverOf(p, user) { const [first, ...rest] = (user.name || '').split(' ');
+  return {first: p?.first ?? first ?? '', last: p?.last ?? rest.join(' '), carNumber: p?.carNumber ?? '', notifyReg: p?.notifyReg !== false}; }
+function netNote(kind) {
+  if (LOAD) LOAD.note = kind; const el = $('#garnet'); if (!el) return;
+  const shown = !!$('#pf_first'), why = kind === 'fail' ? 'Couldn\u2019t reach the server.' : 'This is taking longer than usual.';
+  el.innerHTML = !kind ? '' : kind === 'again' ? '<p class="muted">Trying again\u2026</p>' : `<div class="note">${shown ? `${why} This is what was loaded before.` : why} ${retryBtn}</div>`;
+}
+
 export async function profilePage(app) {
   const user = G.user();
-  if (!user) { app.innerHTML = '<div class="card"><h1>My garage</h1><p>Sign in to keep your details, car number and cars between events.</p><a class="btn pri" href="#/signin">Sign in</a></div>'; return; }
-  if (!app.querySelector('.cars')) app.innerHTML = '<div class="card"><h1>My garage</h1><p class="muted">Loading…</p></div>';   // a redraw keeps the page (and its scroll) until the new one is ready
-  const [p, tr] = await Promise.all([loadProfile(user.uid), loadTransfers(user)]), cars = await loadCars(user.uid);
-  const [first, ...rest] = (user.name || '').split(' '), pr = {first: p?.first ?? first ?? '', last: p?.last ?? rest.join(' '), carNumber: p?.carNumber ?? '', notifyReg: p?.notifyReg !== false};
-  GAR = {cars, pr, rec: GAR?.rec || {}, out: tr.out, in: tr.inc, giving: null, hist: GAR?.hist || []};
-  app.innerHTML = `<h1>My garage</h1><p><a class="btn" href="#/me/stats">My stats</a> <a class="btn" href="#/me/badges">Badges</a> <a class="btn" href="#/me/goals">Goals</a> <a class="btn" href="#/me/trucks">Compare trucks</a> <a class="btn" href="#/me/rivals">Rivals</a> <a class="btn" href="#/me/card">Driver card</a></p><div id="rivalnote"></div><div id="incoming">${incomingHTML()}</div>
+  if (!user) { GAR = null; app.innerHTML = '<div class="card"><h1>My garage</h1><p>Sign in to keep your details, car number and cars between events.</p><a class="btn pri" href="#/signin">Sign in</a></div>'; return; }
+  if (GAR && GAR.uid !== user.uid) GAR = null;
+  const v = ++VISIT, here = () => v === VISIT && G.user()?.uid === user.uid && onGarage();
+  // The driver and cars are asked for before the rest of the page, so they are answered first.
+  const loading = loadGarage(app, user, here);
+  if (!GAR) app.innerHTML = '<div class="card"><h1>My garage</h1><p class="muted">Loading…</p><div id="garnet"></div></div>';
+  else if (!$('#pf_first')) { GAR.giving = null; drawGarage(app, user, here); }
+  await loading;
+}
+async function loadGarage(app, user, here) {
+  const db = G.db(), path = `profiles/${user.uid}`, mine = LOAD = {began: Date.now(), note: ''};
+  const slow = setTimeout(() => { if (here()) netNote('slow'); }, SLOW);
+  // Nothing in memory: the phone's own copy, if it has one, while the server is asked.
+  if (!GAR) Promise.all([db.peek(path), db.peekList(path + '/cars')]).then(([p, cars]) => { if (p && !GAR && here()) { showGarage(app, user, here, p, cars, !cars.length); if (mine.note) netNote(mine.note); } }).catch(() => {});
+  try {
+    for (;;) {
+      const at = EDITS, [p, cars] = await Promise.all([db.fresh(path), db.listFresh(path + '/cars')]);
+      if (!here()) return;
+      if (SAVING || at !== EDITS) { await new Promise(r => setTimeout(r, 300)); continue; }   // saved something meanwhile: that answer may be from before
+      showGarage(app, user, here, p, cars, false); if (LOAD === mine) LOAD = null; netNote(''); return;
+    }
+  } catch (e) { if (here()) netNote('fail'); } finally { clearTimeout(slow); }
+}
+// Put the driver and cars on the page. If it's there already, only what changed is redrawn, never over something being typed.
+function showGarage(app, user, here, p, list, partial) {
+  const pr = driverOf(p, user), cars = orderCars(list);
+  if (!GAR) { GAR = {uid: user.uid, cars, pr, kids: p?.kids, partial, rec: {}, out: null, in: [], giving: null, hist: null}; drawGarage(app, user, here); return; }
+  const was = GAR.pr, wasPartial = GAR.partial; GAR.pr = pr; GAR.kids = p?.kids; GAR.partial = partial;
+  for (const [id, k] of [['pf_first', 'first'], ['pf_last', 'last'], ['pf_num', 'carNumber']]) { const el = $('#' + id); if (el && el.value === String(was[k])) el.value = pr[k]; }
+  { const n = $('#pf_notify'); if (n && n.checked === was.notifyReg) n.checked = pr.notifyReg; }
+  if (same(cars, GAR.cars) && was.carNumber === pr.carNumber && wasPartial === partial) return;
+  GAR.cars = cars; refreshCars(); carRecords(); movedDraw();
+}
+// Redraw the cars, leaving alone one that has a form open.
+function refreshCars() {
+  if (!document.querySelector('.carform, .giveform')) return drawCars();
+  for (const c of GAR.cars) { const el = document.getElementById('car_' + c.id); if (el && !el.querySelector('.giveform')) swap(el, carCard(c)); }
+}
+const histHTML = h => h.map(({c, rows}) => `<div class="card"><b><a href="#/c/${c.id}/results">${esc(c.name)}</a></b> <span class="sub">${esc(eventStart(c) || '')}</span>
+    ${rows.map(r => `<div class="deck row"><div class="grow">${esc(r.class)} <span class="sub">${esc(r.display)}${r.car ? ' · ' + esc(r.car) : ''}</span></div>
+      <span>${r.total != null ? `${r.total} pts · ${G.fmtTime(r.timeMs)}${r.place ? ` · <b>${ord(r.place)}</b> of ${r.of}` : ''}${r.link ? ` · <a href="${esc(r.link)}">Report</a>` : ''}` : '<span class="muted">no score</span>'}</span></div>`).join('') || '<p class="muted">Registered, no runs yet.</p>'}</div>`).join('') || '<p class="muted">No events yet.</p>';
+function carRecords() {
+  if (!GAR.hist) return;
+  GAR.cars.forEach(c => { const mine = GAR.hist.flatMap(x => x.rows).filter(r => r.carId === c.id && r.total != null), wins = mine.filter(r => r.place === 1).length, el = $('#carrec_' + c.id);
+    GAR.rec[c.id] = mine.length ? `${mine.length} run${mine.length > 1 ? 's' : ''}${wins ? ` · ${wins} win${wins > 1 ? 's' : ''}` : ''} · best ${Math.min(...mine.map(r => r.total))} pts` : 'No scored runs yet'; if (el) el.textContent = GAR.rec[c.id]; });
+}
+function drawGarage(app, user, here) {
+  const pr = GAR.pr;
+  app.innerHTML = `<h1>My garage</h1><p><a class="btn" href="#/me/stats">My stats</a> <a class="btn" href="#/me/badges">Badges</a> <a class="btn" href="#/me/goals">Goals</a> <a class="btn" href="#/me/trucks">Compare trucks</a> <a class="btn" href="#/me/rivals">Rivals</a> <a class="btn" href="#/me/card">Driver card</a></p><div id="garnet"></div><div id="rivalnote"></div><div id="incoming">${incomingHTML()}</div>
   <div class="card"><h2>Driver</h2><p class="sub">Filled in for you when you register for an event.</p>
     <div class="row wrap"><div><label class="f">First name</label><input id="pf_first" maxlength="40" value="${esc(pr.first)}"></div><div><label class="f">Last name</label><input id="pf_last" maxlength="40" value="${esc(pr.last)}"></div>
     <div><label class="f">Default car number</label><input id="pf_num" maxlength="3" inputmode="numeric" style="width:90px" value="${esc(pr.carNumber)}"></div></div>
@@ -225,26 +290,54 @@ export async function profilePage(app) {
     <label class="f"><input type="checkbox" id="pf_notify" ${pr.notifyReg ? 'checked' : ''}> Tell me when registration opens for competitions I’ve entered before (email, and a phone alert if alerts are on)</label>
     <p><button class="btn pri" data-a="pfsave">Save</button></p></div>
   <h2>My prizes</h2><div id="myprizes"><p class="muted">Loading…</p></div>
-  ${G.isOrg?.() ? payCodesHTML() : ''}
+  <div id="orgpay"></div>
   <h2>Cars</h2>
   <div id="badnote">${badNote()}</div><div id="dupnote">${dupNote()}</div><div id="matchnote">${matchNote()}</div>
   <div id="movednote"></div>
   <div id="carsort">${sortBar()}</div>
   <div class="cars">${carsHTML()}</div>
   <p id="addcar"><button class="btn" data-a="caradd">+ Add a car</button></p>
-  <h2>My events</h2><div id="hist"><p class="muted">Loading your results…</p></div><div id="walkask"></div>`;
-  renderWalkAsk($('#walkask'), user.uid, `${pr.first} ${pr.last}`.trim(), p?.kids).catch(() => {});
-  if (G.isOrg?.()) renderPayCodes(user.uid).catch(() => {});
-  { const mp = $('#myprizes'); if (mp) renderMyPrizes(mp, {db: G.db(), uid: user.uid, esc, toast: G.toast, contests: G.contests}).catch(() => { mp.innerHTML = '<p class="muted">Couldn\u2019t load your prizes.</p>'; }); }
-  newVisit(); const h = await history(user.uid);
-  GAR.hist = h; movedDraw();
-  const el = $('#hist'); if (!el) return;
-  el.innerHTML = h.map(({c, rows}) => `<div class="card"><b><a href="#/c/${c.id}/results">${esc(c.name)}</a></b> <span class="sub">${esc(eventStart(c) || '')}</span>
-    ${rows.map(r => `<div class="deck row"><div class="grow">${esc(r.class)} <span class="sub">${esc(r.display)}${r.car ? ' · ' + esc(r.car) : ''}</span></div>
-      <span>${r.total != null ? `${r.total} pts · ${G.fmtTime(r.timeMs)}${r.place ? ` · <b>${ord(r.place)}</b> of ${r.of}` : ''}${r.link ? ` · <a href="${esc(r.link)}">Report</a>` : ''}` : '<span class="muted">no score</span>'}</span></div>`).join('') || '<p class="muted">Registered, no runs yet.</p>'}</div>`).join('') || '<p class="muted">No events yet.</p>';
-  // each car's record
-  cars.forEach(c => { const mine = h.flatMap(x => x.rows).filter(r => r.carId === c.id && r.total != null), wins = mine.filter(r => r.place === 1).length, el = $('#carrec_' + c.id);
-    GAR.rec[c.id] = mine.length ? `${mine.length} run${mine.length > 1 ? 's' : ''}${wins ? ` · ${wins} win${wins > 1 ? 's' : ''}` : ''} · best ${Math.min(...mine.map(r => r.total))} pts` : 'No scored runs yet'; if (el) el.textContent = GAR.rec[c.id]; });
+  <h2>My events</h2><div id="hist">${GAR.hist ? histHTML(GAR.hist) : '<p class="muted">Loading your results…</p>'}</div><div id="walkask"></div>`;
+  movedDraw(); newVisit(); garageRest(user, here);
+}
+// Everything below the driver and cars loads by itself, and one part that fails never holds up another.
+function garageRest(user, here) {
+  const uid = user.uid, mine = () => here() && GAR?.uid === uid, el = s => (mine() ? $(s) : null);
+  loadTransfers(user).then(tr => { if (!tr || !mine()) return;
+    GAR.out = tr.out; GAR.in = tr.inc; if (tr.gone.length) GAR.cars = GAR.cars.filter(c => !tr.gone.includes(c.id));
+    refreshCars(); const i = $('#incoming'); if (i) i.innerHTML = incomingHTML(); }).catch(() => {});
+  renderWalkAsk($('#walkask'), uid, `${GAR.pr.first} ${GAR.pr.last}`.trim(), GAR.kids).catch(() => {});
+  // Whether they run a competition can become known a moment after the page is up.
+  const pay = () => { const o = el('#orgpay'); if (!o || o.firstChild || !G.isOrg?.()) return !!o?.firstChild; o.innerHTML = payCodesHTML(); renderPayCodes(uid).catch(() => {}); return true; };
+  if (!pay()) { const off = G.onComps(() => { if (!mine() || pay()) off(); }); }
+  const late = (s, what) => setTimeout(() => { const x = el(s); if (x) x.innerHTML = secFail(what); }, SLOW * 2);
+  eventsReady().then(() => {
+    const mp = el('#myprizes'); if (mp) { const t = late('#myprizes', 'Your prizes are taking a while.');
+      renderMyPrizes(mp, {db: G.db(), uid, esc, toast: G.toast, contests: G.contests}).catch(() => { mp.innerHTML = secFail('Couldn\u2019t load your prizes.'); }).finally(() => clearTimeout(t)); }
+    if (!mine()) return;
+    const t = GAR.hist ? 0 : late('#hist', 'Your results are taking a while.');
+    history(uid).then(h => { if (!GAR || GAR.uid !== uid) return; GAR.hist = h; if (!mine()) return; movedDraw(); carRecords(); const x = $('#hist'), html = histHTML(h); if (x) x.innerHTML = html; })
+      .catch(() => { const x = el('#hist'); if (x && !GAR.hist) x.innerHTML = secFail('Couldn\u2019t load your results.'); }).finally(() => clearTimeout(t));
+  });
+}
+// The list of events comes from a live feed; right after the app opens it may not be here yet.
+const eventsReady = () => new Promise(ok => { if (G.contestsReady()) return ok(); const off = G.onContests(() => { off(); ok(); }); });
+
+// Try again: drop the connection the phone may be holding on to and start a new one, then ask for everything once more.
+async function retryGarage() {
+  const app = $('#app'), user = G.user(); if (!app || !user || !onGarage()) return;
+  const v = ++VISIT, here = () => v === VISIT && G.user()?.uid === user.uid && onGarage();
+  netNote('again'); forgetEvents();
+  await Promise.race([Promise.resolve(G.db().reconnect?.()).catch(() => {}), new Promise(r => setTimeout(r, 2000))]);
+  if (!here()) return;
+  const had = !!GAR && !!$('#pf_first'), loading = loadGarage(app, user, here);
+  if (had) garageRest(user, here);
+  await loading;
+}
+// Back from the background, or the signal is back, while something is still missing: try again without being asked.
+function watchResume() {
+  const go = () => { if (!document.hidden && LOAD && onGarage() && (['slow', 'fail'].includes(LOAD.note) || Date.now() - LOAD.began > SLOW)) retryGarage(); };
+  document.addEventListener('visibilitychange', go); addEventListener('online', go);
 }
 
 // A truck's number, or the driver's default number when the truck has none.
@@ -255,12 +348,20 @@ function dupNumbers(cars, dflt) {
 }
 
 
-export async function profileClick(a, t, app) {
+// While one of these saves, an answer from the server may still be from before it, so loadGarage asks again.
+const SAVES = ['pfsave', 'carsave', 'carok', 'cardel', 'giveaccept'];
+export async function profileClick(a, t) {
+  if (!SAVES.includes(a)) return garageClick(a, t);
+  SAVING++; EDITS++; try { return await garageClick(a, t); } finally { SAVING--; EDITS++; }
+}
+async function garageClick(a, t) {
   const user = G.user(); if (!user) return false;
+  if (a === 'garretry') { retryGarage(); return true; }
   if (a === 'pfsave') {
     const num = normNumber($('#pf_num').value); if (num === null) { G.toast(numberError($('#pf_num').value)); return true; }
     G.hello?.($('#pf_first').value, $('#pf_last').value);
-    await saveProfile(user.uid, {first: $('#pf_first').value.trim().slice(0, 40), last: $('#pf_last').value.trim().slice(0, 40), carNumber: num, notifyReg: !!$('#pf_notify')?.checked});
+    const d = {first: $('#pf_first').value.trim().slice(0, 40), last: $('#pf_last').value.trim().slice(0, 40), carNumber: num, notifyReg: !!$('#pf_notify')?.checked};
+    await saveProfile(user.uid, d); if (GAR) GAR.pr = d;
     G.toast('Saved. It will be filled in next time you register.'); return true;
   }
   const redrawCar = id => { const c = GAR.cars.find(x => x.id === id); if (c) swap($('#car_' + id), carCard(c)); };

@@ -13,7 +13,8 @@ export async function renderMyPrizes(el, ctx) {
   const savedRead = db.get(`profiles/${uid}/private/address`).catch(() => null);
   const out = (await Promise.all((ctx.contests() || []).map(async c => {
     const perksRead = db.list(`contests/${c.id}/perks`).catch(() => []);
-    let ps = []; try { ps = (await db.list(`contests/${c.id}/prizes`)).filter(p => p.winner?.uid === uid); } catch (e) {}
+    // Only their own: reading every prize brings every picture along, and holds up whatever is asked for next.
+    let ps = []; try { ps = await db.listWhere(`contests/${c.id}/prizes`, 'winner.uid', uid); } catch (e) {}
     // Discount codes: readable only once this driver checked in at that event.
     const perks = await perksRead;
     if (!ps.length && !perks.length) return null;

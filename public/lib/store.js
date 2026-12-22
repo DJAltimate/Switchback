@@ -31,9 +31,11 @@ async function firebase() {
       }
       A.onAuthStateChanged(auth, async u => {
         if (!u) return cb(null);
-        let admin = false;
-        try { admin = (await F.getDoc(F.doc(db, 'admins', u.uid))).exists(); } catch (e) {}
-        cb({uid: u.uid, email: u.email, verified: u.emailVerified, name: u.displayName || '', admin});
+        // The app opens with the answer saved on this device, or after 4 s without one, and corrects itself if the server disagrees.
+        const ref = F.doc(db, 'admins', u.uid), tell = admin => cb({uid: u.uid, email: u.email, verified: u.emailVerified, name: u.displayName || '', admin});
+        const asked = F.getDoc(ref).then(s => s.exists()), known = F.getDocFromCache(ref).then(s => s.exists());
+        const first = await Promise.race([known.catch(() => asked).catch(() => false), new Promise(r => setTimeout(r, 4000, false))]); tell(first);
+        asked.then(a => { if (a !== first && auth.currentUser?.uid === u.uid) tell(a); }, () => {});
       });
     },
     signInGoogle: () => A.signInWithPopup(auth, new A.GoogleAuthProvider()),
@@ -68,6 +70,11 @@ async function firebase() {
       return F.onSnapshot(F.query(F.collection(db, p), F.where(field, '==', value)), s => cb(s.docs.map(d => ({id: d.id, ...d.data()}))), e => console.warn(p, e.code));
     },
     async get(p) { const s = await F.getDoc(F.doc(db, p)); return s.exists() ? {id: s.id, ...s.data()} : null; },
+    // Only what this device has saved, without asking the server: a document (null = not saved here) or a collection.
+    async peek(p) { try { const s = await F.getDocFromCache(F.doc(db, p)); return s.exists() ? {id: s.id, ...s.data()} : null; } catch (e) { return null; } },
+    async peekList(p) { const s = await F.getDocsFromCache(F.collection(db, p)); return s.docs.map(d => ({id: d.id, ...d.data()})); },
+    // Start a new connection, for when the phone holds on to one that no longer answers. Unsaved changes are kept and sent.
+    reconnect: () => F.disableNetwork(db).then(() => F.enableNetwork(db)),
     pending: () => pending,
     // Straight from the server, skipping the live feed (which iPhones can leave stalled after the screen locks).
     async fresh(p) { const d = await F.getDocFromServer(F.doc(db, p)); return d.exists() ? {id: d.id, ...d.data()} : null; },
@@ -151,7 +158,8 @@ function demo() {
     watch(p, cb) { const f = () => cb(isCol(p) ? kids(p) : (data[p] ? {id: p.split('/').pop(), ...data[p]} : null)); subs.add(f); f(); return () => subs.delete(f); },
     async get(p) { return data[p] ? {id: p.split('/').pop(), ...data[p]} : null; },
     async listFresh(p) { return api.list(p); },
-    async listWhere(p, field, value) { return (await api.list(p)).filter(x => x[field] === value); },
+    async listWhere(p, field, value) { return (await api.list(p)).filter(x => field.split('.').reduce((o, k) => o?.[k], x) === value); },
+    async peek() { return null; }, async peekList() { return []; }, async reconnect() {},
     async fresh(p) { return data[p] ? {id: p.split('/').pop(), ...data[p]} : null; },
     async guarded(paths, fn) { const r = fn(paths.map(p => data[p] ? {id: p.split('/').pop(), ...data[p]} : null)); if (typeof r === 'string' || !r) return r || 'refused'; data[paths[0]] = {...(data[paths[0]] || {}), ...r}; save(); return true; },
     async set(p, d, merge = true) { data[p] = merge ? deepMerge(data[p] || {}, d) : d; save(); },
