@@ -279,7 +279,8 @@ service cloud.firestore {
       }
       match /cars/{car} {
         allow read, delete: if signedIn() && request.auth.uid == uid;
-        allow create, update: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['name', 'number', 'model', 'notes', 'photo', 'ts', 'scale', 'pedigree', 'from', 'photoAt', 'classNumbers', 'brand', 'kit', 'body', 'typed'])
+        allow create, update: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['name', 'number', 'model', 'notes', 'photo', 'ts', 'scale', 'pedigree', 'from', 'photoAt', 'classNumbers', 'brand', 'kit', 'body', 'typed', 'build'])
+          && request.resource.data.get('build', '') in ['', 'stock', 'modified', 'unsure']
           && request.resource.data.get('brand', '') is string && request.resource.data.get('brand', '').size() <= 40
           && request.resource.data.get('kit', '') is string && request.resource.data.get('kit', '').size() <= 60
           && request.resource.data.get('body', '') is string && request.resource.data.get('body', '').size() <= 60
@@ -372,10 +373,10 @@ service cloud.firestore {
       // What a moderator may change on a registration, by the jobs they have.
       function modEntryOk(cid) { return onRecord(compOf(cid)) && modEntryJobs(cid, get(myMember(compOf(cid))).data, request.resource.data.diff(resource.data).affectedKeys()); }
       function modEntryJobs(cid, m, k) {
-        return modLive(cid, m) && k.hasOnly(['present', 'perkMailed', 'payments', 'donations', 'free', 'counts', 'carsFor', 'kidNames', 'wait'])
+        return modLive(cid, m) && k.hasOnly(['present', 'perkMailed', 'payments', 'donations', 'free', 'counts', 'self', 'kidCounts', 'cars', 'carsFor', 'kidNames', 'wait'])
           && (!k.hasAny(['present', 'perkMailed']) || has(m, 'present'))
           && (!k.hasAny(['free']) || has(m, 'free'))
-          && (!k.hasAny(['counts', 'carsFor', 'kidNames', 'wait']) || has(m, 'walkin'))
+          && (!k.hasAny(['counts', 'self', 'kidCounts', 'cars', 'carsFor', 'kidNames', 'wait']) || has(m, 'walkin'))
           && (!k.hasAny(['payments']) || has(m, 'undopay') || (has(m, 'pay') && addsOnly('payments')))
           && (!k.hasAny(['donations']) || has(m, 'undopay') || (has(m, 'pay') && addsOnly('donations')));
       }
@@ -395,8 +396,8 @@ service cloud.firestore {
           && (!k.hasAny(['paid']) || (fresh && request.resource.data.paid == false)
               || (request.resource.data.paid == true ? has(m, 'pay') : has(m, 'undopay')))
           && (!k.hasAny(['free']) || has(m, 'free'))
-          && (!k.hasAny(['uid', 'classId', 'courseId', 'k', 'kid', 'young', 'display', 'carNumber', 'carId', 'carName']) || has(m, 'walkin') || (fresh && has(m, 'present')))
-          && ((k.hasOnly(['uid', 'classId', 'courseId', 'k', 'kid', 'young', 'display', 'carNumber', 'carId', 'carName', 'present', 'paid', 'tech', 'free', 'seq', 'state'])
+          && (!k.hasAny(['uid', 'classId', 'courseId', 'k', 'kid', 'kidId', 'young', 'display', 'carNumber', 'carId', 'carName']) || has(m, 'walkin') || (fresh && has(m, 'present')))
+          && ((k.hasOnly(['uid', 'classId', 'courseId', 'k', 'kid', 'kidId', 'young', 'display', 'carNumber', 'carId', 'carName', 'present', 'paid', 'tech', 'free', 'seq', 'state'])
                 && request.resource.data.get('state', 'waiting') == (fresh ? 'waiting' : resource.data.get('state', 'waiting')))
               || has(m, 'order') || has(m, 'calls') || has(m, 'editscore'));
       }

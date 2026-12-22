@@ -3,12 +3,13 @@ import {normNumber, numberError} from './lib/numbers.js';
 import {pedigreeFrom, mergePedigree, pedigreeLine, pedigreeSummary, validEmail} from './lib/pedigree.js';
 import {SCALES, BRANDS, OTHER, CUSTOM, SORTS, modelsOf, findModel, isBrand, truckFields, pendingMatch, sortTrucks} from './lib/trucks.js';
 import {enteredEvents, runLink, truckHistory} from './mystats.js';
+import {buildField, readBuild, buildAsk, buildText, movedNotes} from './classfit.js';
 import {renderMyPrizes} from './myprizes.js';
 import {payCodesHTML, renderPayCodes} from './payments.js';
 // Driver profile and garage (#/me): name and car number that carry over between events, a garage of cars
 // with photos and build notes, and every past run, by event and by car.
 // profiles/{uid} = {first, last, carNumber, notifyReg, updatedAt}; profiles/{uid}/cars/{carId} = {name, number, brand, kit, body, typed,
-// scale, model, notes, photo, ts} (brand to model: see lib/trucks.js)
+// scale, model, build, notes, photo, ts} (brand to model: see lib/trucks.js; build = stock | modified | unsure: lib/fit.js)
 // Each truck has its own car number; the driver's number is the default for a truck that has none.
 let G = {};
 export function initProfile(deps) { G = deps;
@@ -57,7 +58,7 @@ const dflt = () => GAR?.pr?.carNumber || '';
 const scaleText = s => (!s ? '' : s === OTHER ? 'Other scale' : s + ' scale');
 function carCard(c) {
   return `<div class="card car" id="car_${esc(c.id)}">${c.photo ? `<img class="carphoto" src="${esc(c.photo)}" alt="">` : '<div class="carphoto none">\u{1F699}</div>'}
-    <div class="grow"><b>${carNum(c, dflt()) ? `<span class="carnum">#${esc(carNum(c, dflt()))}</span> ` : ''}${esc(c.name)}</b><div class="sub">${esc([c.model, scaleText(c.scale)].filter(Boolean).join(' \u00b7 '))}</div>${matchBit(c)}${c.notes ? `<div class="carnotes">${esc(c.notes)}</div>` : ''}<div class="sub" id="carrec_${esc(c.id)}">${esc(GAR?.rec?.[c.id] || '')}</div>
+    <div class="grow"><b>${carNum(c, dflt()) ? `<span class="carnum">#${esc(carNum(c, dflt()))}</span> ` : ''}${esc(c.name)}</b><div class="sub">${esc([c.model, scaleText(c.scale), buildText(c.build)].filter(Boolean).join(' \u00b7 '))}</div>${matchBit(c) || buildAsk(c)}${c.notes ? `<div class="carnotes">${esc(c.notes)}</div>` : ''}<div class="sub" id="carrec_${esc(c.id)}">${esc(GAR?.rec?.[c.id] || '')}</div>
     ${c.pedigree?.length ? `<details class="pedigree"><summary>Pedigree: ${esc(pedigreeSummary(c.pedigree))}</summary>${c.pedigree.map(p => `<div class="sub">${esc(pedigreeLine(p))}</div>`).join('')}</details>` : ''}
     <div class="sub"><a href="#/me/truck/${esc(c.id)}">History and setup log</a></div>
     ${giveBit(c)}</div>
@@ -99,6 +100,9 @@ function drawCars(show) {
   const m = $('#matchnote'); if (m) m.innerHTML = matchNote(); const d = $('#dupnote'); if (d) d.innerHTML = dupNote(); const bn = $('#badnote'); if (bn) bn.innerHTML = badNote();
   if (show) document.getElementById('car_' + show)?.scrollIntoView({block: 'nearest'});
 }
+const movedDraw = () => { const m = $('#movednote'); if (m) m.innerHTML = movedNotes(GAR?.cars, GAR?.hist); };
+// Box stock or modified was answered with one tap (classfit.js).
+export function buildSaved(id, build) { const c = GAR?.cars.find(x => x.id === id); if (!c) return; c.build = build; movedDraw(); swap($('#car_' + CSS.escape(id)), carCard(c)); }
 const formOpen = () => { if (!document.querySelector('.carform')) return false; G.toast('Save or cancel the car you\u2019re editing first.'); return true; };
 function setSort(d) { if (!formOpen()) { SORT = {...SORT, ...d}; try { localStorage.setItem(SORTKEY, JSON.stringify(SORT)); } catch (e) {} drawCars(); } else { const b = $('#carsort'); if (b) b.innerHTML = sortBar(); } }
 const sortChanged = t => setSort(t.dataset.gs === 'group' ? {group: t.checked} : {by: t.value, desc: false});
@@ -175,6 +179,7 @@ function carForm(c) {
     <div class="row wrap"><div class="grow"><label class="f">Name</label><input id="cf_name" maxlength="40" value="${esc(c?.name || '')}" placeholder="e.g. Blue Bronco or Turbo\u2019s TRX-4M"></div>
     <div><label class="f">Car number</label><input id="cf_num" maxlength="3" inputmode="numeric" style="width:90px" value="${esc(c?.number ?? (c?.id || GAR?.cars?.length ? '' : dflt()))}" placeholder="${esc(dflt())}"></div></div>
     <div id="cf_pick" style="margin-top:10px">${pickHTML()}</div>
+    ${buildField(c)}
     <label class="f">Build details</label><textarea id="cf_notes" rows="3" maxlength="600" placeholder="Motor, tires, weights, upgrades…">${esc(c?.notes || '')}</textarea>
     <label class="f">Photo</label>${c?.photo ? `<img class="carphoto" src="${esc(c.photo)}" alt="">` : ''}<input type="file" id="cf_photo" accept="image/*">
     <p><button class="btn pri" data-a="carsave" data-id="${esc(c?.id || '')}">Save car</button> <button class="btn" data-a="carcancel" data-id="${esc(c?.id || '')}">Cancel</button>${c?.id ? ` <button class="btn warn" data-a="cardel" data-id="${esc(c.id)}">Remove</button>` : ''}</p></div>`;
@@ -206,6 +211,7 @@ export async function profilePage(app) {
   ${G.isOrg?.() ? payCodesHTML() : ''}
   <h2>Cars</h2>
   <div id="badnote">${badNote()}</div><div id="dupnote">${dupNote()}</div><div id="matchnote">${matchNote()}</div>
+  <div id="movednote"></div>
   <div id="carsort">${sortBar()}</div>
   <div class="cars">${carsHTML()}</div>
   <p id="addcar"><button class="btn" data-a="caradd">+ Add a car</button></p>
@@ -213,7 +219,7 @@ export async function profilePage(app) {
   if (G.isOrg?.()) renderPayCodes(user.uid).catch(() => {});
   { const mp = $('#myprizes'); if (mp) renderMyPrizes(mp, {db: G.db(), uid: user.uid, esc, toast: G.toast, contests: G.contests}).catch(() => { mp.innerHTML = '<p class="muted">Couldn\u2019t load your prizes.</p>'; }); }
   const h = await history(user.uid);
-  GAR.hist = h;
+  GAR.hist = h; movedDraw();
   const el = $('#hist'); if (!el) return;
   el.innerHTML = h.map(({c, rows}) => `<div class="card"><b><a href="#/c/${c.id}/results">${esc(c.name)}</a></b> <span class="sub">${esc(eventStart(c) || '')}</span>
     ${rows.map(r => `<div class="deck row"><div class="grow">${esc(r.class)} <span class="sub">${esc(r.display)}${r.car ? ' · ' + esc(r.car) : ''}</span></div>
@@ -249,7 +255,7 @@ export async function profileClick(a, t, app) {
     const me = `${GAR.pr.first || ''} ${GAR.pr.last ? GAR.pr.last[0] + '.' : ''}`.trim();
     const mine = [...pedigreeFrom((GAR.hist || []).flatMap(x => x.rows.map(r => ({...r, c: x.c}))), G.contests(), c.id, hide ? '' : me, eventStart), ...await truckHistory(user.uid, c.id, hide ? '' : me)];
     const id = 'tr' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    const rec = {fromUid: user.uid, fromName: hide ? '' : me, toEmail: to, carId: c.id, car: {name: c.name || '', number: c.number || '', model: c.model || '', brand: c.brand || '', kit: c.kit || '', body: c.body || '', typed: !!c.typed, scale: c.scale || '', notes: c.notes || '', photo: c.photo || ''}, pedigree: mergePedigree(c.pedigree, mine), status: 'offered', at: Date.now()};
+    const rec = {fromUid: user.uid, fromName: hide ? '' : me, toEmail: to, carId: c.id, car: {name: c.name || '', number: c.number || '', model: c.model || '', brand: c.brand || '', kit: c.kit || '', body: c.body || '', typed: !!c.typed, scale: c.scale || '', build: c.build || '', notes: c.notes || '', photo: c.photo || ''}, pedigree: mergePedigree(c.pedigree, mine), status: 'offered', at: Date.now()};
     try { await G.db().set('transfers/' + id, rec, false); } catch (e) { G.toast('Could not send: ' + (e.message || e)); return true; }
     GAR.out = [...(GAR.out || []), {id, ...rec}]; GAR.giving = null; redrawCar(c.id); G.toast(`Offered to ${to}. Tell them to open My garage to accept.`); return true;
   }
@@ -285,7 +291,7 @@ export async function profileClick(a, t, app) {
   if (a === 'carsave') {
     const name = $('#cf_name').value.trim(); if (!name) { G.toast('Give the car a name.'); return true; }
     const pick = pickFields(); if (pick.err) { G.toast(pick.err); return true; }
-    const old = t.dataset.id, id = old || 'car' + Date.now().toString(36), f = $('#cf_photo').files[0], d = {name: name.slice(0, 40), number: normNumber($('#cf_num').value), notes: $('#cf_notes').value.trim().slice(0, 600), ...pick.d, ...(old ? {} : {ts: Date.now()})};
+    const old = t.dataset.id, id = old || 'car' + Date.now().toString(36), f = $('#cf_photo').files[0], d = {name: name.slice(0, 40), number: normNumber($('#cf_num').value), notes: $('#cf_notes').value.trim().slice(0, 600), ...pick.d, build: readBuild(), ...(old ? {} : {ts: Date.now()})};
     if (d.number === null) { G.toast(numberError($('#cf_num').value)); return true; }
     if (f) { try { d.photo = await shrinkPhoto(f); d.photoAt = Date.now(); } catch (e) { G.toast(e.message); return true; } }
     t.disabled = true; t.textContent = 'Saving\u2026';
