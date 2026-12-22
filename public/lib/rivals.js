@@ -39,7 +39,7 @@ export function rivalLists(docs, uid, people) {
   return L;
 }
 
-// Judging: a judge never scores their own rival (public/judgerivals.js). Only accepted rivals count, and only runs the
+// Judging: a judge never scores their own rival (public/judgebars.js). Only accepted rivals count, and only runs the
 // rival drives: youth drivers have no rivals, so a youth driver on a rival's registration can still be judged.
 export const activeRivals = (docs, uid) => [...new Set((docs || []).filter(r => r.status === 'on').map(r => otherOf(r, uid)))].sort();
 // lists: [{id: judge uid, uids: [their rivals]}], as each judge's own app shares them with the event's organizers.

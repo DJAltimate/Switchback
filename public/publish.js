@@ -15,6 +15,7 @@ async function publishSched() {
   if (pubBusy || !G.ST.c || !G.TEAM() || !G.user || document.hidden || !G.ST.loaded.runs) return;
   const L = G.ST.sched?.pub, t = G.now();
   if (L && L.dev !== G.DEVICE && t - (L.ts || 0) < 50e3) return;   // another organizer's screen is keeping the schedule
+  G.saveJudgeBars();
   const rows = G.schedRows(), names = {};
   rows.forEach(r => (r.judges || []).forEach(u => { if (u) names[u] = G.shortName(G.personName(u)); }));
   const key = JSON.stringify(rows.map(r => [r.id, r.courseId, r.state, r.present, r.judges, r.flags, Math.round(r.start / 60e3)]));
