@@ -6,6 +6,7 @@
 // A test marked { todo: 'FINDING ...' } describes safer behavior the rules don't enforce yet. It is reported but doesn't
 // fail the run; flip it to a normal test once the rule is tightened.
 import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -929,4 +930,20 @@ test('rulesets: a competition\'s own stay private to its organizers; admins publ
   await assertFails(setDoc(d(mod, 'standards/sorrca-2024'), { rev: 3 }));
   await assertSucceeds(setDoc(d(adm, 'rulesetDrafts/sorrca-2024'), { name: 'SORRCA' }));
   await assertFails(getDoc(d(mod, 'rulesetDrafts/sorrca-2024')), 'drafts are admin-only');
+});
+
+test('the nightly backup query returns every collection, nested ones too, page by page', async () => {
+  const { allDocs } = await import('../../src/gfs.js'); const real = globalThis.fetch, asked = [];
+  await env.withSecurityRulesDisabled(async c => { const b = writeBatch(c.firestore()); for (let i = 0; i < 480; i++) b.set(doc(c.firestore(), `contests/open/runs/bk${i}`), { n: i }); b.set(doc(c.firestore(), 'zzz/last'), { ok: true }); await b.commit(); for (let i = 0; i < 40; i++) await setDoc(doc(c.firestore(), `soundsets/s/sounds/x${i}`), { n: i }); });
+  // The same request the Worker sends, answered by the emulator (its admin token is 'owner').
+  globalThis.fetch = (u, o = {}) => { u = String(u); if (u.includes('oauth2')) return Promise.resolve(new Response(JSON.stringify({ access_token: 'owner', expires_in: 3600 }))); asked.push(u); return real(u.replace('https://firestore.googleapis.com', `http://${host}:${port}`), o); };
+  try {
+    const { privateKey } = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+    const pem = '-----BEGIN PRIVATE KEY-----\n' + Buffer.from(await crypto.subtle.exportKey('pkcs8', privateKey)).toString('base64') + '\n-----END PRIVATE KEY-----';
+    const docs = await allDocs({ FIREBASE_PROJECT_ID: env.projectId, GOOGLE_SA_KEY: JSON.stringify({ client_email: 'a@b', private_key: pem }) }, { left: 40 }, p => !p.startsWith('admins/'));
+    const paths = docs.map(x => x.path), has = p => assert.ok(paths.includes(p), p);
+    ['zzz/last', 'contests/open', 'competitions/comp1', 'contests/open/runs/bk479', 'soundsets/s/sounds/x39'].forEach(has);
+    assert.ok(paths.some(p => p.startsWith('members/'))); assert.ok(!paths.some(p => p.startsWith('admins/')));
+    assert.equal(new Set(paths).size, paths.length, 'nothing twice'); assert.ok(asked.length >= 2, 'more than one page');
+  } finally { globalThis.fetch = real; }
 });

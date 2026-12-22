@@ -65,19 +65,26 @@ const html = resultsEmail({id: 'c1', name: 'Rumble', classes: [{id: 'k1', name: 
   [{id: 'r1', classId: 'k1', status: 'final', total: 5, timeMs: 60000, display: 'Amy S.'}, {id: 'r2', classId: 'k1', status: 'final', total: 9, timeMs: 50000, display: 'Bo J.'}], 'https://site');
 assert.ok(html.includes('1st place') && html.includes('<b>1st</b> of 2'));
 assert.equal(typeof worker.scheduled, 'function');
-// Backups: one collection-group query per collection, gzipped JSON into R2, older than 30 days removed
+// Backups: the whole database in pages of 500, whatever the collections are called, gzipped JSON into R2, older than 30 days removed
 import('../src/jobs.js').then(async ({backupNow}) => {
-  const store = {'switchback-2020-01-01.json.gz': {uploaded: new Date('2020-01-01')}}, queries = [];
+  const store = {'switchback-2020-01-01.json.gz': {uploaded: new Date('2020-01-01')}}, queries = []; let endless = false;
   globalThis.fetch = async (url, o = {}) => { url = String(url);
     if (url.includes('oauth2')) return new Response(JSON.stringify({access_token: 'AT', expires_in: 3600}));
-    if (url.endsWith(':runQuery')) { const q = JSON.parse(o.body).structuredQuery; queries.push(q.from[0].collectionId);
-      return new Response(JSON.stringify(q.from[0].collectionId === 'runs' ? [{document: {name: 'projects/p/databases/(default)/documents/contests/c1/runs/r1', fields: {state: {stringValue: 'done'}}, updateTime: 't'}}] : [{readTime: 't'}])); }
+    if (url.endsWith(':runQuery')) { const q = JSON.parse(o.body).structuredQuery; queries.push(q);
+      const doc = p => ({document: {name: 'projects/p/databases/(default)/documents/' + p, fields: {state: {stringValue: 'done'}}, updateTime: 't'}});
+      return new Response(JSON.stringify(endless || !q.startAt ? Array.from({length: 500}, (_, i) => doc('contests/c1/runs/r' + (i + 1))) : ['contests/c1/results/k1', 'contests/c1/pinTries/u1', 'members/a', 'seasons/s1', 'brandNew/x'].map(doc))); }
     return new Response('', {status: 404}); };
   const BACKUPS = {put: async (k, v, m) => { store[k] = {uploaded: new Date(), v, m}; }, list: async () => ({objects: Object.entries(store).map(([key, x]) => ({key, uploaded: x.uploaded}))}), delete: async k => { delete store[k]; }};
   const r = await backupNow({...env, BACKUPS});
-  assert.equal(r.count, 1); assert.ok(queries.includes('entries') && queries.includes('profiles'));
+  assert.equal(r.count, 503); assert.equal(r.partial, false); assert.deepEqual(queries.map(q => q.from), [[{allDescendants: true}], [{allDescendants: true}]]);
+  assert.equal(queries[1].startAt.values[0].referenceValue.split('/').pop(), 'r500');
   assert.ok(!store['switchback-2020-01-01.json.gz'], 'old backup removed');
   const saved = JSON.parse(await new Response(new Blob([store[r.name].v]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
-  assert.equal(saved.docs[0].path, 'contests/c1/runs/r1'); assert.deepEqual(saved.docs[0].fields, {state: {stringValue: 'done'}});
+  assert.equal(saved.docs[0].path, 'contests/c1/runs/r1'); assert.deepEqual(saved.docs.slice(500).map(d => d.path), ['members/a', 'seasons/s1', 'brandNew/x'], 'results and PIN tries left out'); assert.deepEqual(saved.docs[0].fields, {state: {stringValue: 'done'}});
+  // Too big for one run: saved as partial, and the nightly job says so by email.
+  endless = true; assert.equal((await backupNow({...env, BACKUPS})).partial, true); const f = globalThis.fetch, mails = [];
+  globalThis.fetch = async (u, o) => (String(u).includes('resend') ? (mails.push(JSON.parse(o.body).subject), new Response('{}')) : f(u, o));
+  let job; worker.scheduled({cron: '0 8 * * *'}, {...env, BACKUPS, RESEND_API_KEY: 'k', MAIL_FROM: 'a@b', BUG_EMAIL: 'c@d'}, {waitUntil: p => { job = p; }}); await job;
+  assert.deepEqual(mails, ['Switchback backup is incomplete']);
   console.log('worker ok');
 });

@@ -5,7 +5,7 @@
 //   cron (every 10 min)              registration timing: see regjobs.js
 //   cron (nightly)                    back up everything to R2, keep 30 days, and sweep every open registration's waitlist.
 import {digestTick} from './sponsorupdate.js';
-import {hasSA, getDoc, listDocs, patchDoc, collectionGroup} from './gfs.js';
+import {hasSA, getDoc, listDocs, patchDoc, allDocs} from './gfs.js';
 import {promotions, classUsage} from '../public/lib/waitlist.js';
 import {regState} from '../public/lib/regwindow.js';
 import {regTick} from './regjobs.js';
@@ -51,13 +51,14 @@ export async function onRegSync({request, env}) {
 }
 
 // ---- backups ----
-// Every collection the app uses (except contests/{cid}/results, which organizers' screens rebuild from runs and scores), read as collection-group queries (one request per 500 documents).
-const COLLECTIONS = ['admins', 'competitions', 'sounds', 'soundsets', 'prizes', 'commonPrizes', 'prizeCodes', 'prizeCosts', 'shipping', 'ssEntries', 'ballots', 'perks', 'sponsors', 'sponsorAccess', 'inventory', 'prizeplans', 'items', 'applications', 'rulesets', 'standards', 'rulesetDrafts', 'forms', 'bugs', 'profiles', 'cars', 'contests', 'entries', 'runs', 'scores', 'cards', 'sigs', 'seats', 'breaks', 'judges', 'private', 'live', 'audit', 'disputes', 'push'];
+// Everything in the database, so a new collection is backed up without being listed here (one request per 500 documents).
+// Left out: results (organizers' screens rebuild them from runs and scores), and judge PIN tries and clock checks, which
+// only matter for minutes.
+const SKIP = new Set(['results', 'pinTries', 'clocks']);
 export async function backupNow(env, why = 'nightly') {
   if (!hasSA(env)) throw new Error('Service account not set up (GOOGLE_SA_KEY).');
   if (!env.BACKUPS) throw new Error('R2 bucket not connected (BACKUPS).');
-  const budget = {left: 40, partial: false}, docs = [];
-  for (const id of COLLECTIONS) { if (budget.left <= 0) { budget.partial = true; break; } (await collectionGroup(env, id, budget)).forEach(d => docs.push(d)); }
+  const budget = {left: 40, partial: false}, docs = await allDocs(env, budget, path => !SKIP.has(path.split('/').at(-2)));
   const day = new Date().toISOString().slice(0, 10), name = `switchback-${day}${why === 'manual' ? '-' + new Date().toISOString().slice(11, 16).replace(':', '') : ''}.json.gz`;
   const body = JSON.stringify({format: 'switchback-backup', v: 1, project: env.FIREBASE_PROJECT_ID, at: new Date().toISOString(), why, partial: budget.partial, count: docs.length, docs});
   const gz = await new Response(new Blob([body]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
@@ -97,6 +98,7 @@ export async function scheduled(event, env, ctx) {
       return;
     }
     if (!hasSA(env) || !env.BACKUPS) return;   // not set up yet
-    try { await backupNow(env); } catch (e) { await mail(env, env.ADMIN_EMAIL || env.BUG_EMAIL, 'Switchback backup failed', `<p>${esc(e.message)}</p>`).catch(() => {}); }
+    const warn = (subject, text) => mail(env, env.ADMIN_EMAIL || env.BUG_EMAIL, subject, `<p>${esc(text)}</p>`).catch(() => {});
+    try { const r = await backupNow(env); if (r.partial) await warn('Switchback backup is incomplete', `Last night's backup stopped after ${r.count} records because the database has outgrown one run. Older backups are still there.`); } catch (e) { await warn('Switchback backup failed', e.message); }
   })());
 }

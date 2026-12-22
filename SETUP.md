@@ -248,7 +248,7 @@ One-time setup:
 2. **R2 bucket:** Cloudflare → R2 → Create bucket named `switchback-backups`.
 3. `wrangler.jsonc` connects the bucket as `BACKUPS` (done December 2026).
 
-Backups run every night at 2 AM Central and are kept 30 days. Admin → Bugs → **Backups** lists them, makes one now, and downloads them (a gzipped JSON file with every document, exact Firestore values). If something fails, the admin gets an email.
+Backups run every night at 2 AM Central and are kept 30 days. Admin → Bugs → **Backups** lists them, makes one now, and downloads them (a gzipped JSON file with every document in every collection, exact Firestore values; only saved results, which rebuild from the scores, judge PIN tries and clock checks are left out). If something fails or the backup is incomplete, the admin gets an email.
 
 ## Season standings
 
