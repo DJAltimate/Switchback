@@ -33,6 +33,7 @@ export const PERM_GROUPS = [
   ['Awards and extras', [
     {id: 'vote', label: 'Run Show & Shine voting', desc: 'Open and close Best in Show voting.'},
     {id: 'prizes', label: 'Hand out prizes', desc: 'Mark prizes given and draw raffle winners.'},
+    {id: 'prizephotos', label: 'Approve sponsor photos', desc: 'Approve or decline the product/prize photos sponsors send. Approved photos are public.', risky: true},
     {id: 'announce', label: 'Send announcements', desc: 'Push an alert to every registered driver.', risky: true}
   ]],
   ['Event setup and standings', [

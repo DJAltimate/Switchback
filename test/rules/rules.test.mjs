@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, serverTimestamp, Timestamp, writeBatch, query, where } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, serverTimestamp, Timestamp, writeBatch, query, where } from 'firebase/firestore';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':');
@@ -19,7 +19,7 @@ let env;
 
 const NOW = Date.now();
 const PIN = '4821';
-const ALL_PERMS = ['present', 'tech', 'pay', 'undopay', 'free', 'walkin', 'judges', 'order', 'calls', 'editscore', 'disputes', 'vote', 'prizes', 'announce', 'money', 'contacts', 'setup', 'ties'];
+const ALL_PERMS = ['present', 'tech', 'pay', 'undopay', 'free', 'walkin', 'judges', 'order', 'calls', 'editscore', 'disputes', 'vote', 'prizes', 'announce', 'money', 'contacts', 'setup', 'ties', 'prizephotos'];
 const users = {
   admin: { uid: 'admin1', email: 'admin@example.com' },
   mod: { uid: 'mod1', email: 'mod@example.com' },
@@ -72,6 +72,8 @@ async function seed() {
     await put('contests/auto', { compId: 'comp1', regMode: 'auto', published: false, regFrom: NOW - 60e3 });
     await put('contests/other', { compId: 'comp2', regMode: 'open', published: true });
     await put('contests/later', { compId: 'comp1', name: 'Later event', regMode: 'auto', published: true, regFrom: NOW + 864e5 });
+    await put('contests/earlyev', { compId: 'comp1', name: 'Early event', regMode: 'auto', published: true, regFrom: NOW + 864e5, regEarlyFrom: NOW - 60e3 });
+    await put('returning/comp1~driver@example.com', { compId: 'comp1', email: 'driver@example.com', name: 'Pat', source: 'checkin', at: NOW });
     for (const cid of ['open', 'closed']) {
       await put(`contests/${cid}/private/judging`, { pin: PIN });
       await put(`contests/${cid}/judges/judge1`, { pin: PIN, name: 'Jamie Judge' });
@@ -565,6 +567,80 @@ test('prizes: a sponsor can only move the make/deliver status of their own prize
   await assertFails(updateDoc(d(as(users.driver), 'contests/open/prizes/p1'), { winner: { uid: 'driver2' } }));
 });
 
+// ---- sponsors' product/prize photos (p1 is won, p2 belongs to another sponsor)
+const JPG = 'data:image/jpeg;base64,' + 'A'.repeat(250000);
+const pic = (extra = {}) => ({ state: 'waiting', photo: JPG, vary: false, ok: true, sid: 'sp1', by: 'sponsor1', at: NOW, ...extra });
+const PRIZE = 'contests/open/prizes/p3', PIC = 'contests/open/prizePhotos/p3';
+const seedPhoto = (prize = {}, waiting = {}) => env.withSecurityRulesDisabled(async c => {
+  await setDoc(d(c.firestore(), PRIZE), { title: 'Winch', sponsorId: 'sp1', photo: '', ...prize });
+  if (waiting) await setDoc(d(c.firestore(), PIC), pic(waiting));
+  await setDoc(d(c.firestore(), 'members/photos@example.com__comp1'), rec('photos@example.com', 'comp1', 'moderator', ['prizephotos']));
+});
+const photoMod = { uid: 'photomod1', email: 'photos@example.com' };
+
+test('prize photos: a sponsor sends one for their own unawarded prize, and it stays private', async () => {
+  await seedPhoto({}, null);
+  const s = as(users.sponsor);
+  await assertSucceeds(setDoc(d(s, PIC), pic()));
+  await assertSucceeds(setDoc(d(s, PIC), pic({ vary: true, at: NOW + 1 })));   // replace the waiting one
+  await assertSucceeds(getDocs(query(collection(s, 'contests/open/prizePhotos'), where('sid', '==', 'sp1'))));
+  await assertFails(getDocs(query(collection(s, 'contests/open/prizePhotos'), where('sid', '==', 'sp2'))));
+  for (const bad of [{ state: 'approved' }, { ok: false }, { by: 'someone' }, { sid: 'sp2' }, { photo: 'https://example.com/a.jpg' }, { photo: 'data:image/svg+xml;base64,AAAA' }, { photo: JPG + 'A'.repeat(200000) }, { extra: 1 }])
+    await assertFails(setDoc(d(s, PIC), pic(bad)));
+  await assertFails(setDoc(d(s, 'contests/open/prizePhotos/p1'), pic()));   // already won
+  await assertFails(setDoc(d(s, 'contests/open/prizePhotos/p2'), pic()));   // another sponsor's
+  await assertFails(setDoc(d(s, 'contests/open/prizePhotos/nope'), pic()));
+  await assertFails(setDoc(d(as(users.sponsor, false), PIC), pic()));   // email not verified
+  await assertFails(updateDoc(d(s, PRIZE), { photo: JPG }));   // never straight onto the public prize
+  await assertFails(updateDoc(d(s, PRIZE), { photo: JPG, photoBy: 'sponsor', photoVary: true }));
+  for (const u of [users.driver, users.head]) { await assertFails(getDoc(d(as(u), PIC))); await assertFails(setDoc(d(as(u), PIC), pic({ by: u.uid }))); }
+  await assertFails(getDoc(d(env.unauthenticatedContext().firestore(), PIC)));
+});
+test('prize photos: organizers and moderators with the photo job approve or decline; nobody else', async () => {
+  const approve = (db, extra = {}) => { const b = writeBatch(db); b.update(d(db, PRIZE), { photo: JPG, photoBy: 'sponsor', photoVary: false, ...extra }); b.delete(d(db, PIC)); return b.commit(); };
+  await seedPhoto();
+  await assertFails(updateDoc(d(as(users.head), PIC), { state: 'declined', reason: 'Wrong item' })); await assertFails(approve(as(users.head)));
+  await assertFails(updateDoc(d(as(users.sponsor), PIC), { state: 'declined', reason: 'Wrong item' }));
+  const m = as(photoMod);
+  await assertSucceeds(getDocs(collection(m, 'contests/open/prizePhotos')));
+  await assertFails(updateDoc(d(m, PIC), { photo: 'data:image/jpeg;base64,BBBB' }));
+  await assertFails(approve(m, { photo: 'data:image/jpeg;base64,BBBB' }));   // only what the sponsor sent
+  await assertFails(approve(m, { photoVary: true })); await assertFails(approve(m, { title: 'Better' }));
+  await assertSucceeds(approve(m));
+  await assertFails(updateDoc(d(m, PRIZE), { photo: '', photoBy: 'sponsor', photoVary: false }));   // taking one down is for organizers
+  await assertSucceeds(updateDoc(d(as(users.mod), PRIZE), { photo: '', photoBy: '', photoVary: false }));
+  await seedPhoto(); await assertSucceeds(updateDoc(d(m, PIC), { state: 'declined', reason: 'Wrong item' }));
+  await assertFails(approve(m));   // a declined photo can't go up
+  await assertSucceeds(setDoc(d(as(users.sponsor), PIC), pic({ at: NOW + 5 })));   // the sponsor can send another
+  await seedPhoto({ winner: { uid: 'driver1' } });
+  await assertFails(approve(m)); await assertSucceeds(approve(as(users.mod)));   // awarded: organizers only
+});
+test('prize photos: a sponsor can take back a waiting photo or take down their approved one, until it is won', async () => {
+  const off = { photo: '', photoBy: '', photoVary: false }, s = as(users.sponsor);
+  await seedPhoto({ photo: JPG, photoBy: 'sponsor', photoVary: false });
+  await assertFails(deleteDoc(d(as(users.driver), PIC))); await assertSucceeds(deleteDoc(d(s, PIC)));
+  await assertFails(updateDoc(d(s, PRIZE), { ...off, title: 'x' }));
+  await assertSucceeds(updateDoc(d(s, PRIZE), off));
+  await seedPhoto({ photo: JPG }); await assertFails(updateDoc(d(s, PRIZE), off));   // the organizer's own photo
+  await seedPhoto({ photo: JPG, photoBy: 'sponsor', winner: { uid: 'driver1' } }); await assertFails(updateDoc(d(s, PRIZE), off));
+});
+test('prize photos: sponsors stop 24 hours before the first day starts; approving and removing go on', async () => {
+  const starts = ms => env.withSecurityRulesDisabled(c => updateDoc(d(c.firestore(), 'contests/open'), { liveWins: [Date.now() + ms - 36e5, Date.now() + ms + 9 * 36e5] }));
+  const s = as(users.sponsor);
+  await seedPhoto({ photo: JPG, photoBy: 'sponsor', photoVary: false });
+  await starts(24 * 36e5 + 6e5); await assertSucceeds(setDoc(d(s, PIC), pic()));
+  await starts(24 * 36e5 - 6e5); await assertFails(setDoc(d(s, PIC), pic({ at: NOW + 9 })));
+  await assertSucceeds(updateDoc(d(as(photoMod), PIC), { state: 'declined', reason: 'Blurry' }));
+  await assertSucceeds(updateDoc(d(s, PRIZE), { photo: '', photoBy: '', photoVary: false }));
+});
+test('activity log: a sponsor adds lines about their photos only', async () => {
+  const line = (act, by = 'sponsor1') => ({ by, byName: 'Acme', act, what: 'sent a photo', at: NOW }), s = as(users.sponsor);
+  await assertSucceeds(addDoc(collection(s, 'contests/open/activity'), line('prizephoto')));
+  await assertFails(addDoc(collection(s, 'contests/open/activity'), line('paid')));
+  await assertFails(addDoc(collection(s, 'contests/open/activity'), line('prizephoto', 'admin1')));
+  await assertFails(addDoc(collection(as(users.stranger), 'contests/open/activity'), line('prizephoto', users.stranger.uid)));
+});
+
 test('shipping: the winner writes their own address; staff read it', async () => {
   const addr = { name: 'Pat', line1: '1 Main St', city: 'Town', state: 'TX', zip: '75001', at: NOW };
   await assertSucceeds(setDoc(d(as(users.driver), 'contests/open/shipping/driver1'), addr));
@@ -1045,4 +1121,22 @@ test('whole-series sign-ups: the driver makes and drops their own; organizers ca
   await assertSucceeds(getDoc(d(as(users.mod), 'seriesSubs/' + id)));
   await assertFails(getDoc(d(as(users.driver2), 'seriesSubs/' + id)));
   await assertSucceeds(deleteDoc(d(me, 'seriesSubs/' + id)));
+});
+
+test('returning drivers register early; everyone else waits for the opening', async () => {
+  await assertSucceeds(setDoc(d(as(users.driver), `contests/earlyev/entries/${users.driver.uid}`), entry(users.driver)), 'on the returning list');
+  await assertFails(setDoc(d(as(users.driver2), `contests/earlyev/entries/${users.driver2.uid}`), entry(users.driver2)), 'not on it');
+  await assertFails(setDoc(d(as(users.driver), `contests/later/entries/${users.driver.uid}`), entry(users.driver)), 'no early window on that event');
+});
+
+test('returning list: organizers manage it; drivers can only look up themselves', async () => {
+  const mod = as(users.mod), rec = { compId: 'comp1', email: 'old@example.com', name: 'Old Timer', source: 'organizer', at: NOW };
+  await assertSucceeds(setDoc(d(mod, 'returning/comp1~old@example.com'), rec));
+  await assertFails(setDoc(d(mod, 'returning/comp1~x@example.com'), rec), 'the id is the competition and email');
+  await assertFails(setDoc(d(as(users.otherMod), 'returning/comp1~old2@example.com'), { ...rec, email: 'old2@example.com' }), 'another competition\'s organizer');
+  await assertFails(setDoc(d(as(users.driver2), 'returning/comp1~driver2@example.com'), { ...rec, email: 'driver2@example.com' }), 'drivers can\'t add themselves');
+  await assertSucceeds(getDoc(d(as(users.driver), 'returning/comp1~driver@example.com')), 'your own');
+  await assertSucceeds(getDoc(d(as(users.driver2), 'returning/comp1~driver2@example.com')), 'your own, even when you aren\'t on it');
+  await assertFails(getDoc(d(as(users.driver2), 'returning/comp1~driver@example.com')), 'not someone else\'s');
+  await assertSucceeds(deleteDoc(d(mod, 'returning/comp1~old@example.com')));
 });

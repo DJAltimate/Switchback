@@ -13,6 +13,7 @@ import {initSeasonAwards, awardsBox} from './seasonawards.js';
 import {KINDS, kindName} from './lib/prizes.js';
 import {walkLinksCard, watchAsks} from './walklinks.js';
 import {initMyRegs, myRegsHTML} from './myregs.js';
+import {initReturning, returningCard} from './returning.js';
 import {fitFields, readFit, classFitText} from './classfit.js';
 import {oneName, classCounts, compClassesFrom, compClassList, normName} from './lib/classes.js';
 import {roleAt, can as canRole, isOrganizer, memberId, memberRecord, validEmail, PERM_GROUPS, PRESETS, presetOf, permLabel, untilAfter, modActive} from './lib/roles.js';
@@ -28,6 +29,7 @@ export function initOrgs(deps) {
   G = deps;
   initRulesets({db: G.db, esc: G.esc, toast: G.toast, contests: G.contests, onContests: G.onContests, comp: compById, push: startPush, pushCard});
   initSeasonAwards({db: G.db, esc: G.esc, toast: G.toast});
+  initReturning({db: G.db, esc: G.esc, toast: G.toast});
   initMyRegs({db: G.db, user: G.user, esc: G.esc, toast: G.toast, contests: G.contests, seriesName: (compId, sid) => findSeries(SEASONS.filter(s => s.compId === compId), sid)?.series.name || ''});
   document.addEventListener('click', rulesetClick); document.addEventListener('input', rulesetInput);
 }
@@ -498,7 +500,7 @@ export function compPage(app, unsubs, compId) {
     ${myRegsHTML(compId)}
     ${sponsorStrip(compId)}${staff ? `<p><a class="btn" href="#/k/${esc(compId)}/sponsors">Sponsors and Sponsor access</a></p>` : ''}
     <h2 id="standings">Season standings</h2>${standList.length > 1 ? `<label class="f2"><select data-ochg="seasonsel" aria-label="Season for standings">${standList.map(x => `<option value="${esc(x.id)}" ${se?.id === x.id ? 'selected' : ''}>${esc(x.name)} (${seasonStatus(x, today())})</option>`).join('')}</select></label>` : se ? `<p class="sub">${esc(se.name)} \u00b7 ${esc(rangeText(se))}</p>` : ''}<div id="season"></div>
-    ${staff ? generalRulesCard(c) + pushCard(c, 'rules') + classesCard(c) + pushCard(c, 'classes') + rulesetsCard(c) + numbersCard(c) + walkLinksCard(c) + seasonsCard(c) + `<h2>Team</h2><div id="team">${teamHTML(c)}</div>` + compSettings(c) : ''}`;
+    ${staff ? generalRulesCard(c) + pushCard(c, 'rules') + classesCard(c) + pushCard(c, 'classes') + rulesetsCard(c) + numbersCard(c) + walkLinksCard(c) + returningCard(c, unsubs) + seasonsCard(c) + `<h2>Team</h2><div id="team">${teamHTML(c)}</div>` + compSettings(c) : ''}`;
     loadSeason(c, se, (G.contests() || []).filter(e => e.compId === compId));
     if (want && !scrolled) { scrolled = true; setTimeout(() => document.getElementById('standings')?.scrollIntoView(), 50); }
   };

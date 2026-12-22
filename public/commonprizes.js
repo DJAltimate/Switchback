@@ -6,6 +6,7 @@
 // contests/{cid}/commonPrizes/{gid} = {title, kind, about, value, cost, sponsorId, sponsor, sponsorUrl, photo, inventoryId,
 //   make: {needed, by}, autoName, engrave: {fields, custom}, ticks: {classId: [1,2,3]}, newClasses, seen: [classIds], order}
 import {PLACES} from './lib/prizes.js';
+import {keepSponsorPhoto} from './lib/prizephoto.js';
 const ord = n => ['', '1st', '2nd', '3rd'][n] || n + 'th';
 export const boxId = (gid, classId, place) => `cp_${gid}_${classId}_${place}`;
 // What a linked box takes from its common prize.
@@ -33,6 +34,8 @@ export async function syncCommon(db, cid, g, classes, prizes, costs, winnerFor) 
       if (Number(g.cost)) { await db.set(`contests/${cid}/prizeCosts/${id}`, {cost: Number(g.cost)}, false); n++; }
     } else if (on && ex && ex.linked !== false) {
       const want = boxDoc(g, k, pl), diff = {};
+      if (keepSponsorPhoto(g, ex)) want.photo = ex.photo;
+      else if (ex.photoBy) Object.assign(diff, {photoBy: '', photoVary: false});
       [...COPY, 'title'].forEach(f => { if (!same(ex[f], want[f])) diff[f] = want[f]; });
       const mk = g.make?.needed ? {...(ex.make?.needed ? ex.make : {status: 'todo'}), needed: true, by: g.make.by || ''} : {needed: false};
       if (!same(ex.make?.needed ? {needed: true, by: ex.make.by} : {needed: false}, g.make?.needed ? {needed: true, by: g.make.by || ''} : {needed: false})) diff.make = mk;
