@@ -3,6 +3,7 @@
 // load an event's runs and scores. It is replaced when a score or name is corrected and cleared when a class is reopened.
 import {rankClass} from './scoring.js';
 import {driverOf} from './season.js';
+import {firstTimers} from './firsttime.js';
 import {eventDays, nextDay, localMs, tzOf} from './regwindow.js';
 
 const GATES = b => Number(b.pts) < 0 && /progress|gates?\s+(cleared|passed)/i.test(b.label || ''), LAVA = b => /\blava\b/i.test(b.label || '');
@@ -23,7 +24,8 @@ function closest(ranked) {
 
 // The recap, or null while a class that ran isn't final. from: when the card may show. That is at once, except when a
 // class somebody entered has no scores yet: it may still run today, so the card waits until the event's last day is over.
-export function recapOf({contest = {}, runs = [], scores = [], use = null}) {
+// entries = the registrations, to count first-time drivers (null when the event doesn't ask); only the number is saved.
+export function recapOf({contest = {}, runs = [], scores = [], use = null, entries = null, earlier}) {
   const byRun = new Map(runs.map(r => [r.id, r])), fin = scores.filter(s => s.status === 'final' && byRun.has(s.runId || s.id));
   const classes = contest.classes || [], ran = classes.filter(k => fin.some(s => s.classId === k.id));
   if (!ran.length || ran.some(k => !contest.prizeFinal?.[k.id])) return null;
@@ -36,7 +38,7 @@ export function recapOf({contest = {}, runs = [], scores = [], use = null}) {
     from, runs: all.length, drivers: new Set(all.map(s => s.who)).size,
     courses: (contest.courses || []).map(c => ({name: c.name || '', runs: all.filter(s => (s.r.courseId || s.courseId) === c.id).length})).filter(c => c.runs),
     classes: ranked.map(x => ({id: x.id, name: x.name, winners: x.list.filter(s => s.rank === 1).map(s => ({name: s.r.display || s.display || '', num: String(s.r.carNumber || '')}))})),
-    gates: count(GATES), lava: count(LAVA), close: closest(ranked)
+    gates: count(GATES), lava: count(LAVA), close: closest(ranked), first: entries ? firstTimers(all.map(s => s.r), entries, earlier) : null
   };
 }
 // Whether the winners card shows. Checks the classes again, so a reopened class hides the winners at once.

@@ -46,6 +46,7 @@ import {initJudgeBars, watchJudgeRivals, syncJudgeRivals, saveJudgeBars, isRival
 import {resultChanges, stable} from './lib/driverstats.js';
 import {recapOf} from './lib/recap.js';
 import {initRecapCard} from './recapcard.js';
+import {initFirstTime, asksFirst, earlierDrivers} from './firsttime.js';
 import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile, shrinkPhoto, carNum, buildSaved} from './profile.js';
 import {SLOTS, slotOf, mapsToNotes, parseWav, fromB64} from './lib/sounds.js';
 import {ask} from './lib/ask.js';
@@ -54,6 +55,8 @@ import {calEvents, icsText, googleLinks} from './lib/ics.js';
 import {TZS, DEFAULT_TZ, tzOf, eventDays, eventStart, regState, regFields, regLine, fmtWhen, fmtDays, closeShown, liveWins} from './lib/regwindow.js';
 import {initEarly, regFor, isReturning} from './early.js';
 import {initSponsors, sponsorsPage, sponsorWork, watchSponsors, onSponsors, sponsorStrip, watchMine, onMine, mySponsorLinks} from './sponsors.js';
+import {dropSponsorPhoto} from './lib/prizephoto.js';
+import {photosWaiting} from './prizephoto.js';
 import {initPrizes, prizesTab, prizeInfoHTML, prizeLine, applyPlan, setBisWinners, addPrize} from './prizes.js';
 import {initSS, ssRegInit, ssRegHTML, ssCheck, ssSnapshot, ssSaveFromForm, ssCheckinBit, shineTab, voteTvHTML, votePage, bisWinnersHTML} from './showshine.js';
 import {initRaffle, perksDriverHTML} from './raffle.js';
@@ -64,6 +67,7 @@ import {initWalkLinks, watchAsks, askNote} from './walklinks.js';
 import {initPay, payCheckinHTML, byMethod, PAY, methodsOf} from './payments.js';
 import {initSounds, soundsPage, watchSets, onSets, visibleSets, setById} from './sounds.js';
 const $ = s => document.querySelector(s), app = $('#app');
+initFirstTime({db: () => db, get esc() { return esc; }, get toast() { return toast; }, ST: () => ST, contests: () => CONTESTS});
 initRecapCard({get esc() { return esc; }, get db() { return db; }, get dateStr() { return dateStr; }});
 initHome({get app() { return app; }, get esc() { return esc; }, get uid8() { return uid8; }, get slug() { return slug; }, get db() { return db; }, get user() { return user; }, get unsubs() { return unsubs; }, get skLines() { return skLines; }, get dateStr() { return dateStr; }, get regPill() { return regPill; }, get browserTz() { return browserTz; }, get toast() { return toast; }});
 initSlots({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get ST() { return ST; }, get disp() { return disp; }, get TEAM() { return TEAM; }, get CAN() { return CAN; }});
@@ -110,7 +114,7 @@ async function main() {
   document.addEventListener('click', orgClick);
   initSounds({db: () => db, user: () => user, esc, toast, sk: n => skLines(n), theme: t => applyTheme(t), preview: previewSlot, stop: stopPreview, unlock: unlockAudio,
     isMod: id => isOrgOf(id), isStaffOf: c => isStaffOf(c), compName: id => compById(id)?.name || '', contests: () => CONTESTS || []});
-  initPrizes({db: () => db, full: () => STAFF(), can: p => CAN(p), esc, toast, ST: () => ST, dn, user: () => user, $tb: () => $('#tabbody'), audit: (...x) => audit(...x), redraw: () => draw(ST.tab), addUnsub: f => unsubs.push(f), demo: () => DEMO, idToken: () => db.idToken(), comp: id => compById(id), contests: () => CONTESTS || []});
+  initPrizes({db: () => db, name: () => jName(), full: () => STAFF(), can: p => CAN(p), esc, toast, ST: () => ST, dn, user: () => user, $tb: () => $('#tabbody'), audit: (...x) => audit(...x), redraw: () => draw(ST.tab), addUnsub: f => unsubs.push(f), demo: () => DEMO, idToken: () => db.idToken(), comp: id => compById(id), contests: () => CONTESTS || []});
   initSS({db: () => db, esc, toast, ST: () => ST, $tb: () => $('#tabbody'), user: () => user, full: () => STAFF(), contests: () => CONTESTS || [], refresh: () => ssRefresh(), qrSVG, shrink: f => shrinkPhoto(f), setBisWinners,
     seasonKey: x => contestSeasonId(x), seasonName: x => seasonById(contestSeasonId(x))?.name || '',
     onVoteOpen: () => sendPush([...new Set((ST.entries || []).filter(e => !e.withdrawn).map(e => e.id))].map(uid => ({uid, title: 'Best in Show voting is open', body: `Vote for your favorite truck in each scale at ${ST.c?.name || 'the event'}.`, tag: 'vote-' + ST.cid, tab: 'vote'})))});
@@ -218,7 +222,7 @@ const TEAM = () => onTeamOf(ST.c);
 const CAN = p => canDo(ST.c, p);
 // Which Manage tabs each person sees: organizers all of them, moderators only those their jobs use.
 const CHECKIN_JOBS = ['present', 'tech', 'pay', 'undopay', 'free', 'walkin'];
-const TAB_JOBS = {dash: null, setup: ['setup'], checkin: CHECKIN_JOBS, run: ['judges', 'order', 'calls'], scores: ['editscore', 'disputes'], prizes: ['prizes', 'vote'], shine: ['vote']};
+const TAB_JOBS = {dash: null, setup: ['setup'], checkin: CHECKIN_JOBS, run: ['judges', 'order', 'calls'], scores: ['editscore', 'disputes'], prizes: ['prizes', 'vote', 'prizephotos'], shine: ['vote']};
 const tabOk = t => !(t in TAB_JOBS) || STAFF() || (!!TAB_JOBS[t] && CAN(TAB_JOBS[t]));
 // Organizer-only data starts once we know this person runs the event (admin or organizer); moderators get what their jobs need.
 // Driver stats read one saved results document per class (lib/driverstats.js). An organizer's open screen keeps them right:
@@ -237,8 +241,10 @@ function settleSoon() {
 }
 // The winners card on Home reads contest.recap (lib/recap.js), kept right by the same screens.
 async function settleRecap(cid) {
-  if (cid !== ST.cid || !ST.c || !ST.loaded.classUse || !(STAFF() || CAN('prizes'))) return;
-  const now = recapOf({contest: ST.c, runs: ST.runs, scores: ST.scores, use: ST.classUse}), v = stable(now); if (v === stable(ST.c.recap)) return;
+  if (cid !== ST.cid || !ST.c || !ST.loaded.classUse || !ST.loaded.entries || !(STAFF() || CAN('prizes'))) return;
+  const args = () => ({contest: ST.c, runs: ST.runs, scores: ST.scores, use: ST.classUse}); let now = recapOf(args());
+  if (now && asksFirst(ST.c)) { const earlier = await earlierDrivers({...ST.c, id: cid}).catch(() => null); if (cid !== ST.cid || !ST.c) return; now = recapOf({...args(), entries: earlier && ST.entries, earlier}); }
+  const v = stable(now); if (v === stable(ST.c.recap)) return;
   const was = (ST.settled = ST.settled || {})['~recap'], n = was?.v === v ? was.n + 1 : 1; if (n > 3) return;
   ST.settled['~recap'] = {v, n}; await db.setQuiet('contests/' + cid, {recap: now}).catch(() => {});
 }
@@ -262,11 +268,12 @@ function staffSubs() {
   if (full && ST.c?.compId) { unsubs.push(watchAsks(ST.c.compId, () => { if (ST.tab === 'dash') draw('dash'); })); unsubs.push(db.watch('plans/' + ST.c.compId, p => { ST.plan = p; })); unsubs.push(db.watch('config/tiers', d => { ST.tiers = d?.list || null; })); }
   if (full) unsubs.push(db.watch(`contests/${cid}/activity`, x => { ST.activity = x.sort((p, q) => q.at - p.at).slice(0, 200); if (ST.tab === 'dash') draw(ST.tab); }));
   unsubs.push(() => { ST.spUn?.(); ST.spUn = null; ST.spComp = undefined; }, onSponsors(() => { if (['info', 'results', 'prizes'].includes(ST.tab)) { ST.drawn = null; draw(ST.tab); } }));
-  unsubs.push(db.watch(`contests/${cid}/prizes`, x => { ST.prizes = x; if (['prizes', 'info', 'results'].includes(ST.tab)) { if (ST.tab === 'prizes') ST.drawn = null; draw(ST.tab); } }));
+  unsubs.push(db.watch(`contests/${cid}/prizes`, x => { ST.prizes = x; if (['prizes', 'info', 'results'].includes(ST.tab) || ST.pics?.length) { if (ST.tab === 'prizes') ST.drawn = null; draw(ST.tab); } }));
+  if (full || CAN('prizephotos')) unsubs.push(() => { ST.pics = null; }, db.watch(`contests/${cid}/prizePhotos`, x => { const had = ST.pics?.length; ST.pics = x; if (had || x.length) { if (ST.tab === 'prizes') ST.drawn = null; draw(ST.tab); } }));
   if (full || CAN('vote')) unsubs.push(db.watch(`contests/${cid}/ballots`, x => { ST.ballots = x; ssRefresh(); }));
   if (full || CAN('disputes')) unsubs.push(db.watch(`contests/${cid}/disputes`, x => { ST.disputes = x.sort((p, q) => q.at - p.at); if (ST.tab === 'scores') draw(ST.tab); }));
   if (full) unsubs.push(db.watch('forms', f => { ST.forms = f.sort((a, b) => a.name.localeCompare(b.name)); }));
-  unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; if (ST.loaded.entries) regChangeAlert(ST.entries || [], e); ST.entries = e; ST.loaded.entries = true; publishClassUse(); draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; if (ST.loaded.entries) regChangeAlert(ST.entries || [], e); ST.entries = e; ST.loaded.entries = true; publishClassUse(); settleSoon(); draw(ST.tab); }));
 }
 // Two-judge data (seats and each judge's scorecard) is only readable by judges and admins, so it is watched once the person is one.
 function judgeWatch(cid) {
@@ -308,7 +315,7 @@ function draw(tab) {
   $('#tabbody')?.classList.remove('judgev'); wake(tab === 'judge' || tab === 'tv'); document.body.dataset.tab = tab;
   const tabs = [['info', 'Info'], ['register', 'Register'], ['live', 'Live'], ['schedule', 'Schedule'], ['results', 'Results'], ['media', 'Videos'], ['tv', 'TV']];
   if (user) tabs.push(['judge', 'Judge']);
-  const ADM = [['dash', 'Dashboard'], ['checkin', 'Check-in'], ['run', 'Run control'], ['scores', 'Scores'], ['prizes', 'Prizes'], ['shine', 'Show & Shine'], ['setup', 'Setup']].filter(x => tabOk(x[0])), inAdm = ADM.some(x => x[0] === tab);
+  const ADM = [['dash', 'Dashboard'], ['checkin', 'Check-in'], ['run', 'Run control'], ['scores', 'Scores'], ['prizes', `Prizes${photosWaiting() ? ` (${photosWaiting()})` : ''}`], ['shine', 'Show & Shine'], ['setup', 'Setup']].filter(x => tabOk(x[0])), inAdm = ADM.some(x => x[0] === tab);
   if (inAdm) ST.lastAdm = tab;
   if (TEAM() && ADM.length) tabs.push([ST.lastAdm || ADM[0][0], 'Manage \u25be', 'manage']);
   const acc = /^#[0-9a-f]{6}$/i.test(c.accent || '') ? c.accent : '';
@@ -609,6 +616,7 @@ function dash() {
     ${tile(`${done}/${liveRuns.length}`, 'runs done', liveRuns.length ? Math.round(100 * done / liveRuns.length) + '% complete' : '', `#/c/${ST.cid}/run`)}
     ${tile(`${onDuty}`, 'judges on duty', `${vols} volunteer${vols === 1 ? '' : 's'} here`, `#/c/${ST.cid}/run`)}
   </div>
+  ${photosWaiting() ? `<div class="note"><b>${photosWaiting()} sponsor photo${photosWaiting() > 1 ? 's' : ''} waiting for approval.</b> <a href="#/c/${ST.cid}/prizes">Open Prizes</a></div>` : ''}
   ${q.alerts.length ? `<div class="note"><b>${q.alerts.length} judge relief alert${q.alerts.length > 1 ? 's' : ''}.</b> <a href="#/c/${ST.cid}/run">Open Run control</a></div>` : ''}
   ${activityCard()}<h2>Courses</h2>${(c.courses || []).map(co => { const o = q.courses[co.id];
     return `<div class="card drow"><b>${esc(co.name)}</b><span>${o.running ? 'Running: ' + esc(o.running.display) : o.called ? 'At the line: ' + esc(o.called.display) : '<span class="muted">Idle</span>'}</span><span class="sub">${o.waitingCount} waiting</span></div>`; }).join('')}
@@ -819,7 +827,7 @@ async function dupCreate() {
   $('[data-a=dupgo]').disabled = true; msg.innerHTML = '<p class="muted">Creating…</p>';
   try { await db.set('contests/' + id, doc, false); }
   catch (e) { $('[data-a=dupgo]').disabled = false; return bad('Could not create the event: ' + e.message); }
-  for (const p of ST.prizes || []) { const {id: _p, winner: _w, handoff: _h, handoffAt: _ha, tracking: _t, stockTaken: _st, ...plan} = p; await db.set(`contests/${id}/prizes/${_p}`, {...plan, ...(plan.make?.needed ? {make: {...plan.make, status: 'todo', reminded: {}}} : {}), ts: Date.now()}, false).catch(() => {}); if (ST.costs?.[_p]) await db.set(`contests/${id}/prizeCosts/${_p}`, {cost: ST.costs[_p]}, false).catch(() => {}); }
+  for (const p of ST.prizes || []) { const {id: _p, winner: _w, handoff: _h, handoffAt: _ha, tracking: _t, stockTaken: _st, ...plan} = dropSponsorPhoto(p); await db.set(`contests/${id}/prizes/${_p}`, {...plan, ...(plan.make?.needed ? {make: {...plan.make, status: 'todo', reminded: {}}} : {}), ts: Date.now()}, false).catch(() => {}); if (ST.costs?.[_p]) await db.set(`contests/${id}/prizeCosts/${_p}`, {cost: ST.costs[_p]}, false).catch(() => {}); }
   for (const g of (await db.list(`contests/${ST.cid}/commonPrizes`).catch(() => [])) || []) { const {id: gid, ...rest} = g; await db.set(`contests/${id}/commonPrizes/${gid}`, rest, false).catch(() => {}); }
   $('#dupm')?.remove(); toast(`Created "${name}". Check the setup, then publish when it’s ready.`); location.hash = `#/c/${id}/setup`;
 }
@@ -1403,6 +1411,7 @@ document.addEventListener('input', e => {
   if (t.closest('#rf')) { if (t.dataset.q) readAnswer(t, reg.answers); else if (t.name === 'first' || t.name === 'last') { reg[t.name] = t.value; reg.typed = true; } else if (t.dataset.rself) { reg.self = {...(reg.self || {}), [t.dataset.rself]: t.type === 'checkbox' ? (t.checked ? 1 : 0) : Number(t.value)}; }
     else if (t.dataset.rkid) { const k = t.dataset.rkid, j = Number(t.dataset.j), a = [...(reg.kidCounts?.[k] || [])]; while (a.length <= j) a.push(0); a[j] = t.type === 'checkbox' ? (t.checked ? 1 : 0) : Number(t.value); reg.kidCounts = {...(reg.kidCounts || {}), [k]: a}; }
     else if (t.dataset.nick) { const a = [...(reg.kidNames || [])]; a[Number(t.dataset.nick)] = t.value.slice(0, 20); reg.kidNames = a; regRedraw('cls'); }
+    else if (t.dataset.kfirst) { const a = [...(reg.kidFirst || [])]; a[Number(t.dataset.kfirst)] = t.checked; reg.kidFirst = a; }
     else if (t.dataset.rnum) { const k = t.dataset.rnum; reg.numFor = {...(reg.numFor || {}), [k]: {...(reg.numFor?.[k] || {}), [t.dataset.key]: t.value.trim()}}; liveNumbers(); }
     else if (t.dataset.rcar) { const k = t.dataset.rcar; reg.carsFor = {...(reg.carsFor || {}), [k]: {...(reg.carsFor?.[k] || {}), [t.dataset.key]: t.value}}; if (t.dataset.key === 's0') reg.cars = {...(reg.cars || {}), [k]: t.value}; }
     else if (t.dataset.car) { reg.cars = reg.cars || {}; reg.cars[t.dataset.car] = t.value; } else if (t.type === 'checkbox') reg[t.name] = t.checked; else if (t.name) reg[t.name] = t.value; }
@@ -1493,7 +1502,7 @@ document.addEventListener('click', async e => {
     if (typed === null) return;
     const cid = ST.cid, comp = ST.c.compId, paths = [];
     toast('Deleting…', null, 30000);
-    for (const col of ['entries', 'runs', 'scores', 'cards', 'seats', 'breaks', 'sigs', 'judges', 'live', 'private', 'disputes', 'prizes', 'commonPrizes', 'prizeCodes', 'prizeCosts', 'shipping', 'ssEntries', 'ballots', 'perks', 'results', 'judgeRivals', 'judgeBars', 'contacts', 'links']) {
+    for (const col of ['entries', 'runs', 'scores', 'cards', 'seats', 'breaks', 'sigs', 'judges', 'live', 'private', 'disputes', 'prizes', 'prizePhotos', 'commonPrizes', 'prizeCodes', 'prizeCosts', 'shipping', 'ssEntries', 'ballots', 'perks', 'results', 'judgeRivals', 'judgeBars', 'contacts', 'links']) {
       const docs = col === 'entries' ? ST.entries : col === 'runs' ? ST.runs : col === 'scores' ? ST.scores : col === 'cards' ? ST.cards : col === 'seats' ? ST.seats : col === 'breaks' ? ST.breaks : await db.list(`contests/${cid}/${col}`).catch(() => []);
       (docs || []).forEach(d => paths.push(`contests/${cid}/${col}/${d.id}`));
     }

@@ -453,9 +453,19 @@ label.f2{display:flex;flex-direction:column;gap:4px;font-weight:600;flex:1;min-w
 .spgrp{margin:6px 0 10px}.spgh{font-weight:600;margin:8px 0 2px}
 .spbar{align-items:center;gap:6px;margin-bottom:6px}
 .spbulk{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 10px;background:var(--card);border:2px solid var(--acc);border-radius:10px;margin:8px 0}
+.spbulk[hidden]{display:none}
 .spdeliv a{font-weight:600}.spdeliv img{margin-top:4px}
 .potypes{margin:6px 0 10px;padding-left:22px}.potypes li{display:flex;gap:6px;align-items:center;margin:3px 0}
 .pzmove{display:inline-flex;gap:2px;margin-right:4px}
+.pzlogo{object-fit:contain}.pzicon{display:grid;place-items:center}.pzicon::before{content:'';width:26px;height:26px;background:currentColor;opacity:.55;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linejoin='round'%3E%3Cpath d='M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7C9 7 7 6 7 4.5S10 2.500 12 7c2-4.500 5-4 5-2.500S15 7 12 7z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linejoin='round'%3E%3Cpath d='M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7C9 7 7 6 7 4.5S10 2.500 12 7c2-4.500 5-4 5-2.500S15 7 12 7z'/%3E%3C/svg%3E") center/contain no-repeat}
+.picuntil{flex-basis:100%}
+.picrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}.picrow .grow{min-width:130px}
+.picbox{margin:10px 0;text-align:center}.picbox img{display:block;margin:0 auto;max-width:100%;max-height:min(300px,34vh);border-radius:10px}.picbox img[hidden]{display:none}
+.picbox figcaption{font-weight:700;margin-top:6px}#pic_none:not([hidden]){display:grid;place-items:center;height:110px;border:2px dashed var(--line);border-radius:10px}
+.btn:has(#pic_file){position:relative}#pic_file{position:absolute;inset:0;opacity:0;width:100%;min-width:0}.btn:has(#pic_file:focus-visible){outline:3px solid var(--acc);outline-offset:2px}
+.picck{display:flex;gap:10px;align-items:flex-start;margin:12px 0}.picck input{width:22px;height:22px;flex:none;margin:0}
+.picrev{display:flex;gap:12px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--line)}.picbig{width:170px;max-width:100%;height:auto;max-height:220px;object-fit:contain;align-self:flex-start;border-radius:10px}
+.picrev .grow{min-width:200px}.piclist{margin:4px 0 8px;padding-left:18px}
 .dvhow{display:grid;gap:6px;margin:8px 0}
 @media (max-width:560px){.spitem{flex-wrap:wrap}.spacts{flex-direction:row;flex-wrap:wrap;width:100%}}
 
@@ -477,6 +487,7 @@ label.f2{display:flex;flex-direction:column;gap:4px;font-weight:600;flex:1;min-w
 .regtot{margin:12px 0;padding-top:10px;border-top:2px solid var(--line);font-size:17px}
 .kidbox{margin:6px 0 4px 28px;padding:10px 12px;border-left:3px solid var(--line)}
 .kidnick{align-items:center;gap:8px;margin:4px 0}.kidnick span{min-width:110px}
+.ftime{margin:10px 0}.ftime .row{margin:4px 0}.ftime .seg{margin:0}
 .minornote{background:var(--wbg);border-color:var(--warn)}
 label.f.off{opacity:.5}
 

@@ -8,7 +8,7 @@ export const otherOf = (r, uid) => r.from === uid ? r.to : r.from;
 const SELF = '#self';
 
 // Every other account holder this person has faced: [{uid, name, meets: [{cid, event, date, classId, cls, me, them}]}], most
-// meetings first. One meeting = one class at one event, by each one's best run. events: mystats.js enteredEvents.
+// meetings first. One meeting = one class at one event, by each one's best run. events: myevents.js enteredEvents.
 export function faced(events, uid) {
   const by = new Map();
   [...(events || [])].sort((a, b) => String(a.date).localeCompare(String(b.date))).forEach(e => (e.results || []).forEach(d => {

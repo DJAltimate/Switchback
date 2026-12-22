@@ -2,6 +2,7 @@
 // expiry, and a shipping address form for prizes being shipped.
 //  contests/{cid}/shipping/{uid}: the address for that event's prizes (the driver and the event's staff can read it).
 //  profiles/{uid}/private/address: the driver's saved address, used to fill the form next time (only they can read it).
+import {varyLine} from './lib/prizephoto.js';
 const ord = n => ['', '1st', '2nd', '3rd'][n] || n + 'th';
 const STATUS = {pending: 'Ready to pick up at the prize table', picked: 'Picked up', owed: 'Waiting for you: the organizer has it', ship: 'Being shipped to you', shipped: 'Shipped'};
 let X = null;
@@ -9,18 +10,19 @@ let X = null;
 export async function renderMyPrizes(el, ctx) {
   X = {...ctx, el, won: []};
   const {db, uid, esc} = ctx;
-  const out = [];
-  for (const c of (ctx.contests() || [])) {
+  const savedRead = db.get(`profiles/${uid}/private/address`).catch(() => null);
+  const out = (await Promise.all((ctx.contests() || []).map(async c => {
+    const perksRead = db.list(`contests/${c.id}/perks`).catch(() => []);
     let ps = []; try { ps = (await db.list(`contests/${c.id}/prizes`)).filter(p => p.winner?.uid === uid); } catch (e) {}
     // Discount codes: readable only once this driver checked in at that event.
-    let perks = []; { try { perks = await db.list(`contests/${c.id}/perks`); } catch (e) {} }
-    if (!ps.length && !perks.length) continue;
+    const perks = await perksRead;
+    if (!ps.length && !perks.length) return null;
     for (const p of ps.filter(p => p.kind === 'egift')) { try { p._code = await db.get(`contests/${c.id}/prizeCodes/${p.id}`); } catch (e) { p._code = null; } }
     let ship = null; if (ps.some(p => ['ship', 'owed', 'shipped'].includes(p.handoff))) { try { ship = await db.get(`contests/${c.id}/shipping/${uid}`); } catch (e) {} }
-    out.push({c, ps, ship, perks});
-  }
+    return {c, ps, ship, perks};
+  }))).filter(Boolean);
   X.won = out;
-  let saved = null; try { saved = await db.get(`profiles/${uid}/private/address`); } catch (e) {}
+  const saved = await savedRead;
   X.saved = saved;
   if (!el.isConnected) return;
   if (!out.length) { el.innerHTML = '<p class="muted">No prizes or discount codes yet. Good luck at the next event!</p>'; return; }
@@ -31,7 +33,7 @@ export async function renderMyPrizes(el, ctx) {
     ${ps.map(p => `<div class="pzchip">${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}<div class="grow">
       <b>${esc(p.title)}</b> <span class="sub">${label(c, p)}${p.sponsor ? ' · from ' + esc(p.sponsor) : ''}</span>
       <div class="sub">${p.kind === 'egift' ? (p._code?.code ? 'Your code is below' : 'Your code is on its way') : esc(STATUS[p.handoff || 'pending'] || '')}${p.handoff === 'shipped' && p.tracking ? ' · tracking ' + esc(p.tracking) : ''}</div>
-      ${p._code?.code ? `<div class="mpcode"><code>${esc(p._code.code)}</code><button class="btn sm" data-mp="copy" data-code="${esc(p._code.code)}">Copy</button><div class="sub">${p._code.noExpiry ? 'Doesn’t expire' : p._code.expires ? 'Use by ' + esc(p._code.expires) : ''}</div>${p._code.terms ? `<div class="sub" style="white-space:pre-line">${esc(p._code.terms)}</div>` : ''}</div>` : ''}
+      ${p._code?.code ? `<div class="mpcode"><code>${esc(p._code.code)}</code><button class="btn sm" data-mp="copy" data-code="${esc(p._code.code)}">Copy</button><div class="sub">${p._code.noExpiry ? 'Doesn’t expire' : p._code.expires ? 'Use by ' + esc(p._code.expires) : ''}</div>${p._code.terms ? `<div class="sub" style="white-space:pre-line">${esc(p._code.terms)}</div>` : ''}</div>` : ''}${varyLine(p)}
     </div></div>`).join('')}
     ${needsAddr ? `<div class="mpship"><b>Shipping address</b>${ship ? `<div class="sub">${esc([ship.name, ship.line1, ship.line2, [ship.city, ship.state, ship.zip].filter(Boolean).join(' ')].filter(Boolean).join(', '))}</div><button class="btn sm" data-mp="addr" data-c="${esc(c.id)}">Change address</button>` : `<div class="sub">Add where to send your prize.</div><button class="btn sm pri" data-mp="addr" data-c="${esc(c.id)}">Add shipping address</button>`}</div>` : ''}
     ${perks?.length ? `<div class="mpship"><b>Discount codes</b>${perks.map(x => `<div class="mpcode"><span>${esc(x.title)}</span> <code>${esc(x.code)}</code> <button class="btn sm" data-mp="copy" data-code="${esc(x.code)}">Copy</button>${x.expires ? `<div class="sub">Use by ${esc(x.expires)}</div>` : ''}${x.details ? `<div class="sub">${esc(x.details)}</div>` : ''}</div>`).join('')}</div>` : ''}</div>`;

@@ -45,6 +45,9 @@ const event = (id, name, date, n, final) => {
     docs[`contests/${id}/runs/${rid}`] = {uid: 'u' + (j === 2 ? 0 : j), kid: j === 2 ? 0 : null, kidId: j === 2 ? 'k1' : '', classId: k.id, courseId: k.courseId, state: 'done', display: who, carNumber: String(j * 9 + 3), present: true, seq: 1};
     docs[`contests/${id}/scores/${rid}`] = {runId: rid, classId: k.id, display: who, status: 'final', counts: {prog: 8, ...(place === 3 ? {lava: 1} : {})}, total: -24 + (place === 3 ? 20 : 0), timeMs: 90000 + place * 1400 + i * 100, ts: 1}; }));
 };
+// Everyone at e1 has a registration: u0 (with a child nobody was asked about) was at the December event, u3 is new and u1 walked in.
+const ent = (uid, x) => { docs[`contests/e1/entries/${uid}`] = {uid, name: uid, email: '', adult: true, young: 0, present: true, judge: 'no', counts: {k0: 1}, self: {k0: 1}, kidCounts: {}, kidIds: [], ts: 1, ...x}; };
+ent('u0', {name: 'Sam T.', young: 1, counts: {k0: 2}, kidCounts: {k0: [1]}, kidConsent: true, kidNames: ['Turbo'], kidIds: ['k1'], answers: {prev: 'No'}}); ent('u1', {name: 'Riley K.', prev: false}); ent('u3', {name: 'Jo M.', answers: {prev: 'No'}});
 docs['competitions/rc'] = {name: 'Rumble Club', published: true, seasonsMigrated: true};
 docs['seasons/rc-s1'] = {compId: 'rc', name: 'This season', start: day(-30), end: day(60), published: true, points: [25]};
 docs['seasons/rc-s0'] = {compId: 'rc', name: 'Last season', start: day(-120), end: day(-60), published: true, points: [25]};
@@ -67,8 +70,16 @@ await page.goto(base + '#/c/e1/dash'); await page.waitForTimeout(3000); check(!(
 await edit({'contests/e1': {prizeFinal: Object.fromEntries(NAMES.map((_, i) => ['k' + i, 5]))}}); check(await saved('e1'), 'marking the last class final saves the recap');
 const r = await recap('e1'); check(r.runs === 32 && r.drivers === 4 && r.courses.map(c => c.runs).join() === '28,4' && r.gates === 256 && r.lava === 8, 'its totals are right');
 
-await home(); await page.waitForSelector('.latest .rcp-b img'); let t = await text('.latest');
-check(/32\s*runs/.test(t) && /28\s*Standard Tile/.test(t) && /XL Tile MAX\s*#12 Riley K\./.test(t) && /8 trips into the LAVA/.test(t) && /closest finish 1\.4 s/.test(t), 'the winners card shows runs, winners and the fun numbers');
+check(r.first === 0, 'earlier results outweigh a form that says first time');
+await home(); await page.waitForSelector('.latest .rcp-b img'); check(!/first-time/.test(await text('.latest')), 'no first-time line when there are none');
+// Without earlier results the answers count, and one missing answer holds the number back until the desk fills it in.
+await edit({'contests/e2': {compId: 'other'}, 'contests/e0': {compId: 'other'}}); await home(); await page.goto(base + '#/c/e1/checkin'); await page.waitForSelector('[data-f=first]');
+await page.waitForFunction(() => JSON.parse(localStorage.getItem('rcc_demo'))['contests/e1'].recap.first === null); check(/Ask 2: first time\?/.test(await text('#ckstats')), 'no count while somebody wasn\u2019t asked, and the desk says who is left');
+await page.click('[data-f=first]'); await page.waitForTimeout(200); check(!/Jo M\./.test(await text('#cklist')) && /Riley K\./.test(await text('#cklist')), 'only those registrations are listed');
+for (const u of ['u1', 'u0']) { if (!(await page.$(`[data-ft][data-id=${u}]`))) await page.click(`[data-a=tog][data-id=${u}]`); if (u === 'u0') await shot('desk-ask'); await page.click(`[data-ft="${u === 'u0' ? 1 : 0}"][data-id=${u}]${u === 'u0' ? '[data-kid="0"]' : ''}`); await page.waitForTimeout(300); }
+check(await page.waitForFunction(() => JSON.parse(localStorage.getItem('rcc_demo'))['contests/e1'].recap.first === 3).then(() => true, () => false), 'then the count is saved'); check(!/first time\?/.test(await text('#ckstats')), 'and nobody is left to ask');
+await edit({'contests/e2': {compId: 'rc'}, 'contests/e0': {compId: 'rc'}}); await home(); await page.waitForSelector('.latest .rcp-b img'); let t = await text('.latest');
+check(/32\s*runs/.test(t) && /28\s*Standard Tile/.test(t) && /XL Tile MAX\s*#12 Riley K\./.test(t) && /8 trips into the LAVA/.test(t) && /closest finish 1\.4 s/.test(t) && /3 first-time drivers/.test(t), 'the winners card shows runs, winners and the fun numbers');
 check(t.includes('Rust <b>Bucket</b>'), 'Best in Show shows with its photo, names as plain text');
 check((await page.$$('.latest .rcp')).length === 1 && (await page.$$('.latest .rcp-m')).length === 2, 'the newest event is in full, the others one line each');
 const order = await page.$$eval('.compgrp a.card', l => l.map(a => a.getAttribute('href').split('/')[2])); check(order.join() === 'e3,e1,e2', 'upcoming events come first, then finished ones');
