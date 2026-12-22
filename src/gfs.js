@@ -58,15 +58,16 @@ export async function organizerEmails(env, compId, max = 20) {
   const rows = await call(env, `${base(env)}:runQuery`, {method: 'POST', body: JSON.stringify(q)});
   return (rows || []).filter(r => r.document).map(r => fromFirestore(r.document)).filter(m => m.role === 'organizer' && m.email).map(m => String(m.email).toLowerCase()).slice(0, max);
 }
-// Every document of one collection name anywhere in the database (one request per 500).
-export async function collectionGroup(env, id, budget) {
+// Every document in the database whose path passes keep (one request per 500). The query names no collection, which
+// Firestore reads as all of them.
+export async function allDocs(env, budget, keep = () => true) {
   const out = []; let after = null;
   for (;;) {
     if (budget && budget.left-- <= 0) { budget.partial = true; break; }
-    const q = {structuredQuery: {from: [{collectionId: id, allDescendants: true}], orderBy: [{field: {fieldPath: '__name__'}}], limit: 500, ...(after ? {startAt: {values: [{referenceValue: after}], before: false}} : {})}};
+    const q = {structuredQuery: {from: [{allDescendants: true}], orderBy: [{field: {fieldPath: '__name__'}}], limit: 500, ...(after ? {startAt: {values: [{referenceValue: after}], before: false}} : {})}};
     const rows = await call(env, `${base(env)}:runQuery`, {method: 'POST', body: JSON.stringify(q)});
     const docs = (rows || []).filter(r => r.document).map(r => r.document);
-    docs.forEach(d => out.push({path: d.name.split('/documents/')[1], updateTime: d.updateTime, fields: d.fields || {}}));   // raw, so a restore is exact
+    docs.forEach(d => { const path = d.name.split('/documents/')[1]; if (keep(path)) out.push({path, updateTime: d.updateTime, fields: d.fields || {}}); });   // raw, so a restore is exact
     if (docs.length < 500) break; after = docs[docs.length - 1].name;
   }
   return out;

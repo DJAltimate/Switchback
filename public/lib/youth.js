@@ -2,7 +2,8 @@
 // New registrations store the breakdown: self {classId: n} (the registrant's own entries) and kidCounts
 // {classId: [n for Youth Driver 1, n for Youth Driver 2, ...]}; counts {classId: total} is kept for everything else.
 // Entries in a class are numbered: the registrant's first, then Youth Driver 1's, then Youth Driver 2's...
-// Older registrations had only counts: their first entry was the registrant's if 18+, the rest youth drivers.
+// Older registrations had only counts: the first entry was the registrant's if 18+, the rest youth drivers. Someone
+// under 18 can't bring youth drivers, so all of theirs are their own.
 export const nick = s => String(s || '').replace(/[<>"&]/g, '').replace(/\s+/g, ' ').trim().slice(0, 20);
 export function totals(self, kidCounts, kids) {
   const out = {}, ks = new Set([...Object.keys(self || {}), ...Object.keys(kidCounts || {})]);
@@ -16,8 +17,8 @@ export function slotWho(e, classId, i) {
     for (let j = 0; j < kc.length; j++) { const n = Number(kc[j]) || 0; if (r < n) return {kid: j, truck: r, of: n}; r -= n; }
     return {kid: Math.max(0, kc.length - 1), truck: r, of: 1};
   }
-  if (i === 0 && e.adult) return {kid: null, truck: 0, of: 1};
-  return {kid: i - (e.adult ? 1 : 0), truck: 0, of: 1};
+  if (!e.adult) return {kid: null, truck: i, of: Number(e.counts?.[classId]) || 1};
+  return i === 0 ? {kid: null, truck: 0, of: 1} : {kid: i - 1, truck: 0, of: 1};
 }
 export const kidName = (e, j) => (e.kidConsent && nick(e.kidNames?.[j])) || `Youth Driver ${j + 1}`;
 export function slotLabel(e, classId, i) {

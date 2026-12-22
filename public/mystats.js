@@ -5,6 +5,7 @@ import {myLines, driversOf, summary, compareTrucks, truckTitles, runReport, fini
 import {cardPage, refreshCard} from './drivercard.js';
 import {announced} from './lib/awards.js';
 import {driverBadges, badgeLines, badgeNews, KEEPER} from './lib/badges.js';
+import {myLinks} from './walklinks.js';
 import {initGoalSetup, loadGoals, loadSetups, goalsHTML, setupHTML, formOpen, closeForm} from './goalsetup.js';
 // My stats (#/me/stats), badges (#/me/badges), goals (#/me/goals), truck comparison (#/me/trucks), one truck's history (#/me/truck/{carId}) and run reports (#/me/run/{cid}/{classId}/{runId}).
 // Everything comes from contests/{cid}/results (see lib/driverstats.js), so only classes whose results are final count.
@@ -24,8 +25,11 @@ const pts = n => `${n} point${Math.abs(n) === 1 ? '' : 's'}`, one = n => String(
 // judged = also the events they only judged. The list's `missed` is true when something didn't load.
 export async function enteredEvents(uid, judged = false) {
   let missed = false;
+  // Events raced as a walk-in, before they had an account, that an organizer has linked to it.
+  const linked = new Set((await myLinks(uid)).filter(l => l.status === 'linked').map(l => l.cid));
   const got = await Promise.all(G.contests().map(async c => {
     let e = null; try { e = await G.db().get(`contests/${c.id}/entries/${uid}`); } catch (x) { missed = true; }
+    if (!e && linked.has(c.id)) e = {id: uid, uid, name: '', counts: {}, carsFor: {}, linked: true};
     if (!e && !(judged && Object.values(c.prizeFinal || {}).some(Boolean) && (G.onTeam(c) || await G.db().get(`contests/${c.id}/judges/${uid}`).catch(() => { missed = true; })))) return null;
     let results = []; try { results = await G.db().list(`contests/${c.id}/results`); } catch (x) { missed = true; }
     return {contest: c, date: String(eventStart(c) || ''), season: G.seasonKey(c) || '', entry: e, results};
