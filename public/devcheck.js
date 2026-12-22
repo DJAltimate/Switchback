@@ -1,8 +1,10 @@
 // Pre-event device check (sound, screen, connection, clock on every judge phone and the TV) and practice runs.
 // Moved out of app.js unchanged; app.js passes in what it owns through G (live getters).
 import {calcTotal, fmtTime} from './lib/scoring.js';
-import {usesGates, gateCount, blankGates, markGate, setGate, finishGates, gateCounts, gateLine} from './lib/gates.js';
+import {usesGates, gateCount, blankGates, markGate, setGate, finishGates, gateCounts, gateLine, touchButton, tally, BONUS_TOUCH} from './lib/gates.js';
 import {gateBarHTML, isGateButton, showGate} from './gates.js';
+import {bonusAfter, bonusButton, fitAfter, setAfter, madeAfter, finishLabel} from './lib/finish.js';
+import {afterRowsHTML} from './finish.js';
 import {BUILD} from './build.js';
 import {paint} from './lib/paint.js';
 import {isIOS, standalone} from './push.js';
@@ -64,17 +66,20 @@ function practiceTab() {
   clearInterval(ptmr); body.classList.add('judgev');
   if (!P) P = {phase: 'ready', counts: {}, classId: c.classes?.[0]?.id || '', timedOut: false};
   const t = calcTotal({...G.rulesOf(), buttons: btns, counts: P.counts, timedOut: P.timedOut, pointOut: false});
-  const el = () => P.phase === 'running' ? (P.fin ? P.stop : G.now()) - P.start : P.phase === 'done' ? P.stop - P.start : 0;
+  const touchId = touchButton(btns)?.id;
+  const el = () => P.phase === 'running' ? (P.fin ? P.stop : G.now()) - P.start : P.stop ? P.stop - P.start : 0;
   const head = `<div class="note practice"><b>Practice run</b>: nothing is saved. <button class="btn sm" data-a="pexit">Leave practice</button></div>`;
   if (P.phase === 'ready') body.innerHTML = head + `<div class="card"><h2>Practice Driver</h2><label class="f">Class</label><select id="pcls">${(c.classes || []).map(k => `<option value="${k.id}" ${k.id === P.classId ? 'selected' : ''}>${G.esc(k.name)}</option>`).join('')}</select>
     <p class="sub">Try the whole run: start, count with the buttons, stop the clock, then have someone sign.</p><button class="btn pri big" data-a="pstart">Start run and timer</button></div>`;
   else if (P.phase === 'countdown') { body.innerHTML = head + `<div class="cdown"><div class="cdn" id="pcd">3</div><p>Get ready\u2026</p></div>`;
     ptmr = setInterval(() => { const left = P.go - G.now(); if (left <= 0) { P.phase = 'running'; P.start = P.go; practiceTab(); return; } const g = G.$('#pcd'); if (g) g.textContent = Math.ceil(left / 1000); }, 50); }
+  else if (P.phase === 'bonus') body.innerHTML = head + `<div class="card"><div class="jtimer" id="ptime">${fmtTime(el())}</div><div class="jtotal">${t.total} pts</div><div class="finmsg"><b>Course run is over</b><span>The time is final. Penalties don\u2019t count now, only the bonus.</span></div>
+    ${afterRowsHTML(P.after, btns, false)}<button class="btn pri big" data-a="pdone">Review score</button></div>`;
   else if (P.phase === 'running' || P.phase === 'done') {
     body.innerHTML = head + `<div class="card"><div class="row"><b class="grow">Practice Driver</b><span class="sub">${G.esc((c.classes.find(k => k.id === P.classId) || {}).name || '')}</span></div>
       <div class="jtimer" id="ptime">${fmtTime(el())}</div><div class="jtotal">${t.total} pts</div>
-      ${byGate ? (P.phase === 'running' ? gateBarHTML(P, true) : `<p>${G.esc(gateLine(P.gates))}</p>`) : ''}${btns.filter(b => !byGate || !isGateButton(btns, b)).map(b => `<div class="row" style="justify-content:space-between;padding:8px 0;border-top:1px dashed var(--line)"><div class="grow"><b>${G.esc(b.label)}</b><div class="sub">${b.pts >= 0 ? '+' : ''}${b.pts} per tap</div></div><span class="step"><button class="jb" data-a="pm" data-b="${b.id}" ${P.phase === 'done' ? 'disabled' : ''}>\u2212</button><b style="font:800 32px var(--head);min-width:34px;text-align:center">${P.counts[b.id] || 0}</b><button class="jb" data-a="pp" data-b="${b.id}" ${P.phase === 'done' ? 'disabled' : ''}>+</button></span></div>`).join('')}
-      ${P.phase === 'running' ? `<label class="f"><input type="checkbox" id="pto" ${P.timedOut ? 'checked' : ''}> Timed out</label><button class="btn pri big" data-a="pstop">${P.fin ? 'Review score' : 'Stop clock'}</button>`
+      ${byGate ? (P.phase === 'running' ? gateBarHTML(P, true, btns) : `<p>${G.esc(gateLine(P.gates))}</p>`) : ''}${btns.filter(b => !byGate || !isGateButton(btns, b) || (b.id === touchId && bonusButton(btns))).map(b => `<div class="row" style="justify-content:space-between;padding:8px 0;border-top:1px dashed var(--line)"><div class="grow"><b>${G.esc(byGate && b.id === touchId ? BONUS_TOUCH : b.label)}</b><div class="sub">${b.pts >= 0 ? '+' : ''}${b.pts} per tap</div></div><span class="step"><button class="jb" data-a="pm" data-b="${b.id}" ${P.phase === 'done' ? 'disabled' : ''}>\u2212</button><b style="font:800 32px var(--head);min-width:34px;text-align:center">${(P.counts[b.id] || 0) - (byGate && b.id === touchId ? tally(P.gates).touched : 0)}</b><button class="jb" data-a="pp" data-b="${b.id}" ${P.phase === 'done' ? 'disabled' : ''}>+</button></span></div>`).join('')}
+      ${P.phase === 'running' ? `<label class="f"><input type="checkbox" id="pto" ${P.timedOut ? 'checked' : ''}> Timed out</label><button class="btn pri big" data-a="pstop">${P.fin ? 'Review score' : byGate ? 'Stopped early' : G.esc(finishLabel({two: false, lead: true, n: bonusAfter(c), timedOut: P.timedOut}))}</button>`
         : `<div class="good"><h3>${t.total} pts \u00b7 ${fmtTime(P.stop - P.start)}</h3><p>Now the driver signs:</p></div><canvas id="sigpad" class="sigpad"></canvas>
            <div class="row"><button class="btn" data-a="pclear">Clear</button><button class="btn pri" data-a="pagain">Practice again</button></div>`}</div>`;
     if (P.phase === 'done') G.sigPad(G.$('#sigpad'));
@@ -86,15 +91,17 @@ function practiceClick(a, t) {
   if (!P) return false;
   if (a === 'gsel') { const v = t.dataset.i === 'F' ? 'F' : Number(t.dataset.i); P.gsel = P.gsel === v ? null : v; practiceTab(); return true; }
   if (['gmark', 'gfin', 'gunfin'].includes(a)) {
-    const i = Number(t.dataset.i), v = t.dataset.v;
+    const i = Number(t.dataset.i), v = t.dataset.v, from = P.gates;
     if (a === 'gmark') P.gates = v === '.' ? setGate(P.gates, i, v) : markGate(P.gates, i, v);
-    else if (a === 'gfin') { P.was = P.gates; P.gates = finishGates(P.gates); P.fin = true; P.stop = G.now(); }
+    else if (a === 'gfin') { P.was = P.gates; P.gates = finishGates(P.gates); P.fin = true; P.stop = G.now(); const n = bonusAfter(G.ST.c); if (n) { P.after = fitAfter('', n); P.phase = 'bonus'; } }
     else { P.gates = P.was || P.gates; P.fin = false; P.start += G.now() - P.stop; }
-    P.gsel = null; P.counts = gateCounts(P.counts, P.gates, G.ST.c.scoreButtons); clink(0, a === 'gunfin'); practiceTab(); return true; }
+    P.gsel = null; P.counts = gateCounts(P.counts, P.gates, G.ST.c.scoreButtons, from); clink(0, a === 'gunfin'); practiceTab(); return true; }
   if (a === 'pstart') { P.classId = G.$('#pcls')?.value || P.classId;
     { const c = G.ST.c, co = (c.courses || []).find(x => x.id === (c.classes || []).find(k => k.id === P.classId)?.courseId); if (usesGates(c, co)) P.gates = blankGates(gateCount(co)); } unlockAudio(); P.phase = 'countdown'; P.go = G.now() + 3000; for (let n = 0; n < 3; n++) beepLow(n); beepHigh(3); practiceTab(); return true; }
-  if (a === 'pp' || a === 'pm') { const b = t.dataset.b; P.counts[b] = Math.max(0, (P.counts[b] || 0) + (a === 'pp' ? 1 : -1)); clink(0, a === 'pm'); practiceTab(); return true; }
-  if (a === 'pstop') { P.timedOut = !!G.$('#pto')?.checked || P.timedOut; if (!P.fin) P.stop = G.now(); P.phase = 'done'; practiceTab(); return true; }
+  if (a === 'pp' || a === 'pm') { const b = t.dataset.b; P.counts[b] = Math.max(P.gates && b === touchButton(G.ST.c.scoreButtons)?.id ? tally(P.gates).touched : 0, (P.counts[b] || 0) + (a === 'pp' ? 1 : -1)); clink(0, a === 'pm'); practiceTab(); return true; }
+  if (a === 'pstop') { P.timedOut = !!G.$('#pto')?.checked || P.timedOut; if (!P.fin) P.stop = G.now(); const n = P.gates ? 0 : bonusAfter(G.ST.c); P.after = fitAfter('', n); P.phase = n ? 'bonus' : 'done'; practiceTab(); return true; }
+  if (a === 'bmark') { const b = bonusButton(G.ST.c.scoreButtons).id, was = madeAfter(P.after); P.after = setAfter(P.after, Number(t.dataset.i), t.dataset.v); P.counts[b] = Math.max(0, (P.counts[b] || 0) + madeAfter(P.after) - was); clink(0); practiceTab(); return true; }
+  if (a === 'pdone') { P.phase = 'done'; practiceTab(); return true; }
   if (a === 'pclear') { practiceTab(); return true; }
   if (a === 'pagain') { P = null; practiceTab(); return true; }
   if (a === 'pexit') { P = null; clearInterval(ptmr); location.hash = `#/c/${G.ST.cid}/judge`; return true; }

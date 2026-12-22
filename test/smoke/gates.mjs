@@ -89,11 +89,15 @@ await until(async () => /gate 5 ✓/.test(await page.innerText('#gpn')) && await
 await reopen(); await page.waitForSelector('.gstrip'); check(await score() === 3 && (await page.$$('.gchip.c')).length === 4, 'a reload keeps the gates');
 // No signal: taps still land on this phone.
 await ctx.setOffline(true); await tap('.gact .gmain'); check((await mine('B')).gates === 'ccccc...' && /Offline/.test(await page.innerText('#syncrow')) && await fits(), 'gates can be marked with no signal, and the card still fits'); await ctx.setOffline(false); await tap('#gc_4'); await tap('[data-a=gmark][data-v="."]');
+// A touched gate is dead: one touch, no progress, on to the next gate.
+await tap('.gact .gtouch'); { const c = await mine('B'); check(c.gates === 'cccct...' && c.counts.gate === 2 && c.counts.prog === 4 && await score() === 13 && /Gate 6 cleared/.test(await page.innerText('.gact')), 'Gate touch closes the gate: one penalty, no progress, next gate up'); }
+check(await page.innerText('#n_gate') === '1', 'the bonus gate touch row only counts its own'); await tap('[data-a=jm][data-b=gate]'); await tap('[data-a=jm][data-b=gate]'); check((await mine('B')).counts.gate === 1 && await page.innerText('#n_gate') === '0', 'and can\u2019t take off a gate\u2019s touch'); await tap('[data-a=jp][data-b=gate]'); await shot('touch');
+await tap('#gc_4'); check(await fits() && await page.$$eval('.gact .btn', b => b.every(x => x.scrollWidth <= x.clientWidth)), 'fixing it fits'); await shot('fix-touch'); await tap('[data-a=gmark][data-v="."]'); check(await score() === 3 && (await mine('B')).counts.gate === 1, 'taking it back takes the penalty off');
 // Jumping ahead, and taking it back.
 await tap('#gc_6'); await tap('[data-a=gmark][data-v=c]'); check((await mine('B')).gates === 'ccccssc.', 'clearing gate 7 from gate 5 marks 5 and 6 skipped');
 await tap('#gc_6'); await tap('[data-a=gmark][data-v="."]'); for (const i of [5, 4]) { await tap('#gc_' + i); await tap('[data-a=gmark][data-v="."]'); } check((await mine('B')).gates === 'cccc....' && await score() === 3, 'and each can be put back');
 // Finish.
-await clear(4); check(/Finish: stop clock/.test(await page.innerText('.gact')), 'after the last gate the button is Finish'); await clear(1);
+await clear(4); check(/Finish line: stop timer/.test(await page.innerText('.gact')), 'after the last gate the button is Finish'); await clear(1);
 await until(async () => (await get(E + '/runs/B')).stoppedMs > 0, 'Finish stops the clock'); const stopped = (await get(E + '/runs/B')).stoppedMs;
 await tap('[data-a=jp][data-b=bonus]'); check(await score() === 8 * -3 + 15 - 5 && await fits() && !(await page.isVisible('#pausebtn')), 'the card stays open for a bonus'); await shot('finished');
 await tap('#gc_F'); await tap('[data-a=gunfin]'); await until(async () => (await get(E + '/runs/B')).stoppedMs === null, 'a finish tapped by mistake restarts the clock'); await clear(1);
@@ -101,15 +105,15 @@ const time = (await get(E + '/runs/B')).stoppedMs; check(Math.abs(time - stopped
 // Compare: same counts, different gates.
 await edit({[E + '/cards/B_j2']: {counts: {prog: 7, gskip: 1, gate: 1, roll: 1, bonus: 1}, gates: 'cccscccc', fin: true, atFinish: {prog: 7}}});
 await tap('#gc_7'); await tap('[data-a=gmark][data-v=s]'); await tap('[data-a=jfinish]'); await page.waitForSelector('.gcl');
-check((await page.$$('.gcd')).length === 2 && await page.isDisabled('[data-a=jconf]') && /2 lines differ/.test(await text()), 'same counts at different gates don\u2019t match'); await shot('compare');
+check(/BONUS GATE TOUCH/i.test(await text()) && (await page.$$('.gcd')).length === 2 && await page.isDisabled('[data-a=jconf]') && /2 lines differ/.test(await text()), 'same counts at different gates don\u2019t match'); await shot('compare');
 await tap('[data-a=gset][data-i="3"][data-v=s]'); await tap('[data-a=gset][data-i="7"][data-v=c]'); await until(async () => !(await page.isDisabled('[data-a=jconf]')), 'fixed on the compare screen');
 await tap('[data-a=jback]'); await page.waitForSelector('.gstrip'); check((await get(E + '/runs/B')).stoppedMs === time, 'going back to the card after the finish leaves the clock stopped'); await tap('[data-a=jfinish]');
 await tap('[data-a=jconf]'); await page.waitForTimeout(150); { const c = await mine('B'); await edit({[E + '/cards/B_j2']: {confirmed: true, sig: c.sig, atFinish: c.counts}}); }
 await page.waitForSelector('#sigpad'); check(/7 of 8 gates cleared, skipped 4/.test(await text()), 'the driver sees their gates before signing'); await tap('[data-a=signone]');
 await until(async () => (await get(E + '/runs/B')).state === 'done', 'and the run is submitted');
-{ const s = await get(E + '/scores/B'); check(s.gates === 'cccscccc' && s.total === -21 + 10 + 15 - 5 && s.timeMs === time && s.marks.some(m => m.b === 'gate' && m.g === 5), 'the score keeps the gates, the total and where the penalties were: ' + s.total); }
+{ const s = await get(E + '/scores/B'); check(s.gates === 'cccscccc' && s.total === -21 + 10 + 15 - 5 && s.timeMs === time && s.marks.some(m => m.b === 'gate' && m.g === 6), 'the score keeps the gates, the total and where the penalties were: ' + s.total); }
 // Editing the score.
-await go('scores'); await tap('[data-a=editscore][data-r=B]'); await tap('[data-a=gedit][data-i="3"]'); await tap('[data-a=gedit][data-i="3"]'); await page.fill('#ereason', 'Video'); await tap('[data-a=savescore]');
+await go('scores'); await tap('[data-a=editscore][data-r=B]'); await tap('[data-a=gedit][data-i="3"]'); await tap('[data-a=gedit][data-i="3"]'); await tap('[data-a=gedit][data-i="3"]'); check(await page.inputValue('#ec_gate') === '2', 'touched adds to the gate touches there'); await tap('[data-a=gedit][data-i="3"]'); await tap('[data-a=gedit][data-i="3"]'); await tap('[data-a=gedit][data-i="3"]'); await page.fill('#ereason', 'Video'); await tap('[data-a=savescore]');
 await until(async () => { const s = await get(E + '/scores/B'); return s.gates === 'cccccccc' && s.counts.prog === 8 && s.counts.gskip === 0 && s.total === -24 + 10; }, 'an organizer can fix a gate afterwards');
 
 // One judge, on an iPhone SE, with 30 gates and a point out.
@@ -123,6 +127,15 @@ await tap('[data-a=jfinish]'); await page.waitForSelector('[data-a=jsubmit]'); c
 
 // Practice.
 await go('practice'); await tap('[data-a=pstart]'); await page.waitForSelector('.gstrip'); await clear(2); check(/Gate 3 cleared/.test(await page.innerText('.gact')), 'practice runs have the gates too');
+await tap('[data-a=pexit]');
+// With bonus obstacles after the finish line.
+await page.setViewportSize({width: 390, height: 844});
+await edit({[E]: {bonusAfter: 1, pointOut: 180, courses: [{id: 'c1', name: 'Course 1', gateCount: 4}]}, [E + '/runs/C']: {state: 'done'}, [E + '/runs/D']: {...run('D', 4), ...going()}}); await go('judge'); await page.waitForSelector('#gc_3');
+check(/Stopped early/.test(await page.textContent('#stopbtn')), 'the bottom button is for a run that stops early'); await clear(2); await tap('.gact .gmain'); await tap('.gact .gtouch'); await clear(1); await page.waitForSelector('.jlfin');
+await tap('[data-a=bmark][data-v=m]'); check(await score() === -9 + 10 - 5 && (await get(E + '/runs/D')).stoppedMs > 0, 'the finish goes to the bonus step');
+await tap('[data-a=junfin]'); await page.waitForSelector('.gstrip'); await until(async () => (await get(E + '/runs/D')).stoppedMs === null && (await get(E + '/scores/D')).gates === 'ccct' && await score() === 1, 'and back, with the gates as they were');
+await clear(1); await page.waitForSelector('.jlfin'); await tap('[data-a=bmark][data-v=m]'); await reopen(); await page.waitForSelector('.jlfin'); check(await score() === -4, 'a reload comes back to the bonus step');
+await tap('[data-a=jfinish]'); await page.waitForSelector('[data-a=jsubmit]'); check(/3 of 4 gates cleared, touched 4/.test(await text()), 'the review says which gate was touched');
 check(!errors.length, 'no errors' + (errors.length ? ': ' + errors.join('; ') : ''));
 await browser.close(); server.close();
 console.log(fails ? `${fails} failed` : 'all passed');

@@ -105,8 +105,15 @@ The `*.workers.dev` address keeps working as a backup.
 - **Re-paste `firestore.rules`** into Firebase and publish (adds `seats` and `cards`). Without it, judges can't take seats or save cards.
 - On the Judge tab each judge picks a course and takes the **Lead** or **Second** seat. Runs can't start until both seats on that course are filled.
 - Each judge keeps their own card. During the run each line shows the partner's count with ✓ or ⚠.
-- The lead's "Stop clock & compare" sets the official time. Both judges then see the cards side by side, fix their own numbers until every line matches, and press **Confirm score**. The score is final only when both have confirmed identical cards.
+- The lead's "Finish: stop timer & compare" button sets the official time. Both judges then see the cards side by side, fix their own numbers until every line matches, and press **Confirm score**. The score is final only when both have confirmed identical cards.
 - Organizers can clear seats in Run control. In Scores, two-judge runs are tagged "2 judges", plus "reconciled" if the judges' cards differed at the finish; the edit view shows each judge's card at the finish.
+
+## Bonus obstacles after the finish line
+
+- Setup > Scoring > **Bonus obstacles after the finish line**: how many tries drivers get once the timer has stopped (0 to 10, 0 = none). It needs a scoring button with "bonus" in its name and negative points.
+- The judge finishes in two steps. **Finish line: stop timer** ends the course run and sets the official time. Then each bonus obstacle is marked **Made it** or **Missed or didn't try**. One left unmarked counts as missed. Penalties can't be added there.
+- With two judges, both mark the bonus, and the number made has to match like any other line.
+- Tapped the finish too soon? **Not finished: restart timer** takes back any bonus marked after it and carries on without counting the time in between.
 
 ## Driver signature
 
@@ -151,7 +158,7 @@ The `*.workers.dev` address keeps working as a backup.
 
 - **Who controls the clock:** with two judges, only the **lead** can start, cancel and stop the run. With one judge, the seated judge does. Other screens show "The lead judge starts the run."
 - **Start:** pressing Start sets GO three seconds ahead on the server's clock. Both judges' phones and the TV count down 3-2-1 together and beep, then time from that moment. Cancel during the countdown resets it on every screen.
-- **Stop:** the official time is when the **lead** presses Stop clock (or hits Point OUT). That time is saved on the run and freezes every screen's timer. The second judge's Finish only moves them to the compare screen.
+- **Stop:** the official time is when the **lead** presses the finish button (or hits Point OUT). That time is saved on the run and freezes every screen's timer. The second judge's Finish only moves them to the compare screen.
 - **Shared clock:** each signed-in device measures the difference between its clock and the server's once, so phones with slightly wrong clocks still agree.
 - **Sync badge:** the Judge tab shows ✓ Synced, Saving N…, or Offline.
 - **Re-paste `firestore.rules`** into Firebase and publish (adds `clocks`).
@@ -220,7 +227,7 @@ Setup → Scoring → **Judges score each gate, one at a time**. Off unless you 
 
 - Each course's gates come from its Crawlagon import (the highest numbered marker), or type the number under Courses. Courses built with the older 1 to 6 markers repeat numbers, so type the number for those. A course with neither is scored the usual way.
 - Turning it on adds a **Skipped gate** scoring line, worth the same as a gate touch. Change its points like any other line. A ruleset that already has a gate skip or missed gate line uses that one.
-- The judge taps **Gate 5 cleared** or **Skipped**. Penalties are saved with the gate the driver is on. Tap a gate in the strip to fix it or to add a penalty there.
+- The judge taps **Gate 5 cleared**, **Gate touch** or **Skipped**, and the next gate comes up. A touched gate is dead: one gate touch, no progress, and the driver moves on. Other penalties are saved with the gate the driver is on. A touch at a bonus gate, which has no number, goes on the **Bonus gate touch** row. Tap a gate in the strip to fix it or to add a penalty there.
 - Clearing a later gate, or finishing, marks any gate passed over as skipped. Gates never reached (time ran out, point out) cost nothing.
 - **Finish** stops the lead judge's clock and leaves the card open for bonus taps until the judge moves on.
 - With two judges, both must agree on every gate, not just the totals.

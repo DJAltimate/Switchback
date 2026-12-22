@@ -663,13 +663,15 @@ a.ms-run{display:flex;gap:10px;align-items:center;color:inherit;text-decoration:
 .gchip small{font:700 11px/1 var(--body)}
 .gchip.c{background:var(--okbg);border-color:var(--ok);color:var(--ok)}
 .gchip.s{background:var(--wbg);border-color:var(--warn);color:var(--warn)}
+.gchip.t{background:color-mix(in srgb,#b3261e 14%,var(--card));border-color:#b3261e;color:#b3261e}
 .gchip.now{border-color:var(--ink);background:var(--ink);color:var(--card)}
 .gchip.sel{outline:3px solid var(--acc);outline-offset:1px}
 .gchip.end{flex-basis:34px;border-style:dashed;color:var(--mut)}.gchip.end.c{color:var(--ok)}
 .gchip.diff{box-shadow:inset 0 -5px 0 #b3261e}
 .gact{display:flex;gap:8px;flex:none;padding:2px 0 4px}
 .judgev .jl .gact .btn{margin:0;min-height:60px;min-width:0}
-.gact .gmain{flex:1;font-size:21px}.gact .gskip{flex:0 0 92px;white-space:normal;line-height:1.1;font-size:16px}
+.gact .btn{white-space:normal;line-height:1.1;padding-left:6px;padding-right:6px}.gact .gmain{flex:1;font-size:20px}.gact .gskip{flex:0 0 82px;font-size:16px}.gact .gtouch{color:#b3261e;border-color:#b3261e}
+.gact.fix{gap:5px}.gact.fix .btn{padding-left:2px;padding-right:2px}.gact.fix .gmain{font-size:15px}.gact .gback{flex:0 0 44px;font-size:20px}
 .gpn{display:flex;justify-content:space-between;gap:8px;flex:none;min-height:17px;font-size:13px;font-weight:600;color:var(--mut)}
 .judgev .jl .gpn .pc{margin:0}
 /* Short phones (iPhone SE in Safari): everything tightens so nothing scrolls; break and void sit under Menu. */
@@ -677,10 +679,22 @@ a.ms-run{display:flex;gap:10px;align-items:center;color:inherit;text-decoration:
   body:has(.jl:not(.jlmenu)) .judgev .jlg .jvoidrow{display:none}.jlg .jlbtns{flex-direction:row}.judgev .jlg .timer{font-size:40px}.jlg .gpn{min-height:15px;font-size:12px}}
 .gwrap{flex-wrap:wrap}.gwrap .gchip{flex:0 0 46px}
 .cmpr.gcl{grid-template-columns:1fr 28px}.cmpr.gcd{display:block}.cmpr.gcd .row{margin-top:6px}
-.judgev .jl .jlfoot .btn.big{min-width:0;white-space:normal;line-height:1.1}.jlg .jlpause[hidden]{display:none}
+.jlg .jlpause[hidden]{display:none}
+.judgev .jl .jlfoot .btn.big{min-width:0;white-space:normal;line-height:1.1}
 /* Menu is in the top left corner, on the sync line. Pause is pressed in a hurry: it has the right of the header to itself. */
 .jltop{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 2px 4px}.jltop .syncrow{margin:0}
 .judgev .jl .jlbtns{align-self:center}.judgev .jl .jlpause{min-width:112px;min-height:64px;font-size:20px;border-width:2px}
 @media(max-height:640px){.jl:not(.jlg) .jlrows{grid-template-rows:repeat(var(--n),minmax(50px,1fr))}.judgev .jl .jlpause{min-width:100px;min-height:50px}.judgev .jl .jlfoot .btn.big{min-height:48px}.jltop{margin-bottom:2px}.jltop .jlmenu-b{min-height:32px;padding:4px 14px}}
 /* The sync line already says when the phone is offline, so the banner doesn't take room from the scoring rows. */
 body:has(.jl:not(.jlmenu)) #net:is(.off,.on){display:none}
+/* After the finish line (public/finish.js): the run is over, only the bonus obstacles are left. */
+.finmsg{display:flex;flex-direction:column;gap:2px;background:var(--okbg);border:2px solid var(--ok);border-radius:12px;padding:8px 12px;margin:6px 0;flex:none}
+.finmsg b{font:800 24px/1.1 var(--head);color:var(--ok)}.finmsg span{font-size:15px;font-weight:600}
+.borows{flex:1;min-height:0;overflow:auto}
+.bofin{border-top:1px dashed var(--line);padding:8px 0}.bofin:first-child{border-top:0}
+.bobtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}.judgev .bobtns .btn{margin:0;min-height:60px;min-width:0;white-space:normal;line-height:1.1;font-size:18px}
+.bopn{min-height:18px}
+@media(max-height:640px){.judgev .bobtns .btn{min-height:50px}.finmsg{padding:5px 10px;margin:3px 0}.finmsg b{font-size:20px}.finmsg span{font-size:13px}.bofin{padding:5px 0}}
+.bopn{font-size:13px;color:var(--mut);font-weight:600}.judgev .bobtns .btn.bomiss{background:var(--ink);color:var(--card);border-color:var(--ink)}
+/* The driver's name wraps rather than being cut off beside the bigger Pause button. */
+.judgev .jl .jlwho .now{font-size:17px;line-height:1.05;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}

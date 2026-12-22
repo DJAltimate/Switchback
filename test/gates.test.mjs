@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {gateCount, gateRepeats, gateHoles, usesGates, withSkipButton, skipButton, clearedButton, markGate, finishGates, currentGate, gateCounts, gateTaps, gateDiffs, gateLine, fitGates} from '../public/lib/gates.js';
+import {gateCount, gateRepeats, gateHoles, usesGates, withSkipButton, skipButton, clearedButton, markGate, finishGates, currentGate, gateCounts, gateTaps, gateDiffs, gateLine, fitGates, ownTouches} from '../public/lib/gates.js';
 import {RULESETS} from '../public/lib/rulesets.js';
 import {eventScoring, sameScoring, rulesetPatch, rulesetChanges, nextVersion} from '../public/lib/rulesetops.js';
 import {pushRows, pushPatch} from '../public/lib/pushdown.js';
@@ -28,6 +28,10 @@ assert.ok(sameScoring(eventScoring(on), mrr));
 // marking gates
 let g = '.....'; g = markGate(g, 0, 'c'); assert.equal(currentGate(g), 1); g = markGate(g, 3, 'c'); assert.equal(g, 'cssc.', 'gates passed over are skipped'); assert.equal(currentGate(g), 4);
 assert.equal(finishGates(g), 'csscs'); assert.equal(currentGate('ccccc'), 5); assert.equal(fitGates('cc', 4), 'cc..'); assert.equal(gateLine('ccsc.'), '3 of 5 gates cleared, skipped 3');
+// a touched gate: one touch, no progress; touches at bonus gates share the count and survive changes to the gates
+{ let c = gateCounts({gate: 1}, 'cct..', on.scoreButtons, '.....'); assert.deepEqual([c.prog, c.gate, c.gskip], [2, 2, 0]); c = gateCounts(c, 'ccc..', on.scoreButtons, 'cct..'); assert.equal(c.gate, 1); assert.equal(currentGate('cct..'), 3); assert.equal(markGate('.....', 2, 't'), 'sst..');
+  assert.equal(gateLine('ctcs'), '2 of 4 gates cleared, touched 2, skipped 4'); assert.deepEqual(gateTaps('c.', 't.', on.scoreButtons), [{b: 'prog', d: -1, g: 1}, {b: 'gate', d: 1, g: 1}]);
+  const l = compareCards(on.scoreButtons, {counts: {gate: 2}, gates: 't'}, {counts: {gate: 1}, gates: 'c'}).lines; ownTouches(l, on.scoreButtons, 't', 'c'); const x = l.find(y => y.id === 'gate'); assert.deepEqual([x.mine, x.partner, x.match, x.label], [1, 1, true, 'Bonus gate touch']); }
 // totals: 3 cleared (-9), 1 skipped (+10), a touch and a rollover (+15)
 { const counts = gateCounts({gate: 1, roll: 1}, 'ccsc....', on.scoreButtons); assert.equal(calcTotal({buttons: on.scoreButtons, counts}).total, 16); }
 // taps and marks carry the gate; undoing gate 1 takes gate 1's mark, not the latest

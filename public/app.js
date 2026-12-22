@@ -13,8 +13,10 @@ import {rulesetPatch, stampOf} from './lib/rulesetops.js';
 import {pushPatch} from './lib/pushdown.js';
 import {formOf, fieldsHTML, readAnswer, missingAnswers, cleanAnswers, answersText, builderHTML, BUILT_IN_FORMS, newFieldId} from './forms.js';
 import {cardSig, compareCards, canFinalize} from './lib/twojudge.js';
-import {gateCount, gateHoles, gateRepeats, usesGates, withSkipButton, blankGates, fitGates, markGate, setGate, finishGates, gateCounts, gateTaps, gateLine, clearedButton, gateDiffs} from './lib/gates.js';
+import {gateCount, gateHoles, gateRepeats, usesGates, withSkipButton, blankGates, fitGates, markGate, setGate, finishGates, gateCounts, gateTaps, gateLine, clearedButton, gateDiffs, touchButton, tally, ownTouches, BONUS_TOUCH} from './lib/gates.js';
 import {initGates, isGateButton, tapGate, gateBarHTML, showGate, paintGatePartner, gateCompareHTML, gateEditTap} from './gates.js';
+import {bonusAfter, bonusButton, fitAfter, setAfter, madeAfter, nudgeAfter, finishLabel} from './lib/finish.js';
+import {initFinish, afterHTML, afterSetupHTML} from './finish.js';
 import {BUILD} from './build.js';
 import {paint, afterPaint} from './lib/paint.js';
 import {initResultsMail} from './resultsmail.js';
@@ -79,6 +81,7 @@ initRunControl({get $() { return $; }, get esc() { return esc; }, get db() { ret
 initCheckin({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get ST() { return ST; }, get TEAM() { return TEAM; }, get slotsFor() { return slotsFor; }, get baseRun() { return baseRun; }, get lateSlots() { return lateSlots; }, get joinLine() { return joinLine; }, get truckPick() { return truckPick; }, get kidNamesHTML() { return kidNamesHTML; }, get collectedOf() { return collectedOf; }});
 initRegister({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get shortDay() { return shortDay; }, get regTimer() { return regTimer; }, get youthIds() { return youthIds; }, get now() { return now; }, get toast() { return toast; }, contests: () => CONTESTS});
 initGates({get esc() { return esc; }});
+initFinish({get esc() { return esc; }});
 initEarly({db: () => db, user: () => user, redraw: () => { if (ST.c && ['info', 'register'].includes(ST.tab)) { ST.drawn = null; draw(ST.tab); } }});
 initSeriesForm({db: () => db, get esc() { return esc; }, get toast() { return toast; }, contests: () => CONTESTS});
 initPublish({get saveJudgeBars() { return saveJudgeBars; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get TEAM() { return TEAM; }, get draw() { return draw; }, get DEVICE() { return DEVICE; }, get personName() { return personName; }, get isMe() { return isMe; }, get shortName() { return shortName; }, get fmtClock() { return fmtClock; }, get schedRows() { return schedRows; }, get swapBanner() { return swapBanner; }, get now() { return now; }, get toast() { return toast; }});
@@ -894,7 +897,8 @@ function setup() {
   <button class="btn sm" data-a="savers">Save this scoring as a ruleset</button>${D.compId ? ` <a class="btn sm" href="#/k/${esc(D.compId)}">Manage rulesets</a>` : ''}</div>
   <p class="sub">Each button adds its points per tap; the judge can also tap minus. Negative points are awards, such as gate progress.</p><div id="sbrows">${(D.scoreButtons || []).map((b, i) => `<div class="row sbrow" data-i="${i}"><button type="button" class="grip" data-grip="${i}" aria-label="Drag to reorder ${esc(b.label)} (or use the arrow keys)" title="Drag to reorder">\u2630</button><input type="text" class="grow" data-p="scoreButtons.${i}.label" value="${esc(b.label)}"><span class="sub">pts</span><input type="number" style="width:80px" data-p="scoreButtons.${i}.pts" data-n="1" value="${b.pts}"><button class="rm" data-a="delbtn" data-i="${i}">remove</button></div>`).join('')}</div><p class="sub">Drag \u2630 to change the order judges see the buttons in.</p><button class="btn sm" data-a="addbtn">+ Add scoring button</button>
   <h4>Gate by gate</h4><label class="f" style="font-weight:400"><input type="checkbox" data-p="gateScoring" ${D.gateScoring ? 'checked' : ''}> Judges score each gate, one at a time</label>
-  <p class="sub">${D.gateScoring ? `Judges mark every gate cleared or skipped, and penalties are saved with the gate they happened at. ${clearedButton(D.scoreButtons) ? 'Set the points for a skipped gate on its line above, and check each course\u2019s number of gates under Courses.' : '<b>This needs a scoring button for clearing a gate, such as \u201cGate progress\u201d with negative points. Until there is one, judges score the usual way.</b>'}` : 'Off: judges count gates with the buttons above.'}</p>
+  <p class="sub">${D.gateScoring ? `Judges mark every gate cleared, touched or skipped, and then the next gate comes up. A touched gate is done: it takes one gate touch and no progress. Other penalties are saved with the gate they happened at. ${clearedButton(D.scoreButtons) ? 'Set the points for a skipped gate on its line above, and check each course\u2019s number of gates under Courses.' : '<b>This needs a scoring button for clearing a gate, such as \u201cGate progress\u201d with negative points. Until there is one, judges score the usual way.</b>'}` : 'Off: judges count gates with the buttons above.'}</p>
+  ${afterSetupHTML(D)}
   ${t('timeLimitSec', 'Run time limit (seconds)', 'number')}
   <label class="f">When time runs out</label><select data-p="timeoutRule"><option value="penalty" ${D.timeoutRule === 'dnf' ? '' : 'selected'}>Add penalty points</option><option value="dnf" ${D.timeoutRule === 'dnf' ? 'selected' : ''}>Score it as a DNF</option></select>
   ${t('timePenalty', 'Penalty points for running out of time (when adding penalty points)', 'number')}${t('pointOut', 'Point OUT: stop the run when penalty points reach this (0 = off; awards don\u2019t count)', 'number')}
@@ -1043,13 +1047,17 @@ const canRunClock = co => TWO() ? mySeat(co) === 'lead' : !!mySeat(co);
 const clockLead = co => !TWO() || mySeat(co) === 'lead';
 // "2 time outs (1:05.0)" for a score or run that was paused, '' if it never was.
 const pauseTxt = x => { const n = x?.pauses ?? x?.pauseLog?.length ?? 0; return n ? `${n} time out${n > 1 ? 's' : ''} (${fmtTime(Number(x.pausedMs) || 0)})` : ''; };
+// Gate touches that came from the gates themselves. The card's own touch row is only for bonus gates, which have no number.
+const isTouch = b => b === touchButton(ST.c.scoreButtons)?.id, gateTouches = b => (J.gates != null && isTouch(b) ? tally(J.gates).touched : 0);
 const seatsFull = co => { const s = seatDoc(co); return !!(s.lead?.uid && s.second?.uid); };
 // The gates as they stood when this judge finished, kept beside atFinish. keep = don't replace what's already saved.
 const atGates = keep => { if (J.gates == null) return {}; if (!keep || !J.atGates) J.atGates = J.gates; return {atGates: J.atGates}; };
-const gateFields = () => (J.gates == null ? {} : {gates: J.gates, fin: !!J.fin});
+// fin = the course run is over (the driver crossed the finish), after = the bonus obstacles after it (lib/finish.js). Only saved for
+// runs scored by gates and contests with those obstacles.
+const runFields = () => { const g = J.gates != null, a = J.after != null || !!bonusAfter(ST.c); return {...(g ? {gates: J.gates} : {}), ...(g || a ? {fin: !!J.fin} : {}), ...(a ? {after: J.after || ''} : {})}; };
 function cardSave(run, extra = {}, _now = false) {
   if (!run || !mySeat(run.courseId)) return;
-  const write = () => db.set(`contests/${ST.cid}/cards/${run.id}_${user.uid}`, {runId: run.id, uid: user.uid, name: jName(), seat: mySeat(run.courseId), counts: {...J.counts}, ...gateFields(), taps: (J.taps || []).slice(-300), timedOut: !!J.timedOut, pointOut: !!J.pointOut, ts: Date.now(), confirmed: false, ...extra});
+  const write = () => db.set(`contests/${ST.cid}/cards/${run.id}_${user.uid}`, {runId: run.id, uid: user.uid, name: jName(), seat: mySeat(run.courseId), counts: {...J.counts}, ...runFields(), taps: (J.taps || []).slice(-300), timedOut: !!J.timedOut, pointOut: !!J.pointOut, ts: Date.now(), confirmed: false, ...extra});
   // Written on every tap, not delayed: a background or locked phone may never run a delayed save.
   return write();
 }
@@ -1078,6 +1086,7 @@ function paintPartner() {
   const run = curRun(); if (!run || !TWO()) return;
   if (J.gates != null) { const w = partnerOf(run.courseId); paintGatePartner(J, w, cardOf(run.id, w?.uid)); }
   const p = partnerOf(run.courseId), pc = cardOf(run.id, p?.uid) || (p?.uid ? {counts: {}, timedOut: false} : null), btns = ST.c.scoreButtons || [], cmp = compareCards(btns, {counts: J.counts, timedOut: J.timedOut}, pc);
+  if (J.gates != null) ownTouches(cmp.lines, btns, J.gates, pc?.gates);
   cmp.lines.forEach(l => { const el = $('#pn_' + l.id); if (!el) return; el.className = 'pc ' + (l.partner === null ? '' : l.match ? 'ok' : 'bad');
     el.textContent = l.partner === null ? (p?.uid ? `${p.name}: waiting` : 'No partner yet') : `${p.name}: ${l.partner} ${l.match ? '\u2713' : '\u26a0'}`; });
 }
@@ -1101,7 +1110,8 @@ function compareView(run, head) {
     } }
   const c = ST.c, btns = c.scoreButtons || [], seat = mySeat(run.courseId), p = partnerOf(run.courseId), pc = cardOf(run.id, p?.uid) || (p?.uid ? {counts: {}, timedOut: false} : null), mine = cardOf(run.id, user.uid);
   const lead = cardOf(run.id, seatDoc(run.courseId).lead?.uid), tLead = seat === 'lead' ? J.timeMs : lead?.timeMs;
-  const byGate = J.gates != null, inGates = l => byGate && isGateButton(btns, l), cmp = compareCards(btns, {counts: J.counts, timedOut: J.timedOut, gates: J.gates}, pc), sigNow = cardSig(btns, J.counts, J.timedOut, J.gates);
+  const byGate = J.gates != null, cmp = compareCards(btns, {counts: J.counts, timedOut: J.timedOut, gates: J.gates}, pc), inGates = l => byGate && isGateButton(btns, l) && !(isTouch(l.id) && (l.mine || l.partner || bonusButton(btns))), sigNow = cardSig(btns, J.counts, J.timedOut, J.gates);
+  if (byGate) ownTouches(cmp.lines, btns, J.gates, pc?.gates);
   const iConf = !!(mine?.confirmed && mine.sig === sigNow), pConf = !!(pc?.confirmed && pc.sig === cardSig(btns, pc.counts, pc.timedOut, pc.gates));
   const total = calcTotal({...rulesOf(), buttons: btns, counts: J.counts, timedOut: J.timedOut, pointOut: !!J.pointOut}).total, diff = cmp.lines.filter(l => l.match === false && !inGates(l)).length + (byGate && pc ? gateDiffs(J.gates, pc.gates).length : 0) + (cmp.timedOut.match === false ? 1 : 0);
   const mark = m => m === null ? '<span class="muted">\u2026</span>' : m ? '<span class="okm">\u2713</span>' : '<span class="badm">\u26a0</span>';
@@ -1202,7 +1212,8 @@ function judge() {
   if (J.runId !== run.id) { const ex = ST.scores.find(s => s.id === run.id), mc = two && cardOf(run.id, user.uid);
     J = mc ? {courseId: J.courseId, runId: run.id, counts: {...mc.counts}, taps: [...(mc.taps || [])], timedOut: !!mc.timedOut, pointOut: !!mc.pointOut, timeMs: mc.timeMs ?? null, finishing: !!mc.atFinish, atGates: mc.atGates || null}
       : {courseId: J.courseId, runId: run.id, counts: ex?.status === 'live' && !two ? {...ex.counts} : {}, taps: ex?.status === 'live' && !two ? (ex.marks || []).map(m => ({...m, d: 1})) : [], timedOut: !two && !!(ex?.timedOut), finishing: false};
-    startGates(run, mc || (!two && ex?.status === 'live' ? ex : null)); }
+    const was = mc || (!two && ex?.status === 'live' ? ex : null); startGates(run, was);
+    if (was?.fin && bonusAfter(c)) { J.fin = true; J.after = fitAfter(was.after, bonusAfter(c)); J.timeMs = was.timeMs ?? null; } }
   if (two && J.finishing) return compareView(run, head);
   if (!two && J.finishing && J.signing === run.id) return signView(run, head, {counts: J.counts, timedOut: J.timedOut, timeMs: J.timeMs, pointOut: J.pointOut, gates: J.gates});
   const limit = (c.timeLimitSec || 180) * 1000;
@@ -1217,15 +1228,17 @@ function judge() {
   }
   // The live scorecard fills the phone screen with nothing to scroll: the page header and tabs step aside (Menu brings
   // them back) and the scoring rows share whatever height is left, however many buttons the ruleset has.
-  const byGate = J.gates != null, btns = (c.scoreButtons || []).filter(b => !byGate || !isGateButton(c.scoreButtons, b));
+  const byGate = J.gates != null, btns = (c.scoreButtons || []).filter(b => !byGate || !isGateButton(c.scoreButtons, b) || (isTouch(b.id) && (bonusButton(c.scoreButtons) || J.counts[b.id] > gateTouches(b.id))));
+  const nAfter = bonusAfter(c), stopTxt = () => J.fin ? (two ? 'Compare cards' : 'Review score') : byGate ? (two ? 'Stopped early: compare' : 'Stopped early') : esc(finishLabel({two, lead: clockLead(run.courseId), n: nAfter, timedOut: J.timedOut}));
   // Menu sits in the top left corner, on the sync line, well away from Pause.
   const menu = `<button class="btn sm jlmenu-b" data-a="jchrome" aria-pressed="${ST.jchrome ? 'true' : 'false'}">${ST.jchrome ? 'Hide menu' : 'Menu'}</button>`, top = head.replace(/^<div class="syncrow".*?<\/div>/, x => `<div class="jltop">${menu}${x}</div>`);
+  if (J.fin && J.after) return bonusStep(run, top, cls(run.classId), tot().total);
   paint(body, top + `<div class="course jl ${byGate ? 'jlg ' : ''}${ST.jchrome ? 'jlmenu' : ''}" style="--n:${Math.max(1, btns.length)}"><div class="jlhead"><div class="jlwho"><div class="sub">${esc(cls(run.classId))}</div><div class="now">${esc(run.display)}</div></div>
   <div class="timer" id="tm">--:--</div><div class="jlbtns">${clockLead(run.courseId) ? `<button class="btn sm jlpause" id="pausebtn" data-a="jpause">Pause</button>` : ''}</div></div>
-  <p class="note" id="stopnote" hidden>The lead judge stopped the clock. Finish your card, then compare.</p>
+  <p class="note" id="stopnote" hidden>${nAfter ? 'The lead judge stopped the timer. When your card is right, tap Finish for the bonus.' : 'The lead judge stopped the clock. Finish your card, then compare.'}</p>
   <p class="note" id="pausenote" hidden>${clockLead(run.courseId) ? 'Clock paused for a time out. Taps still count. Tap Resume to restart it.' : `Clock paused by ${esc(leadFirst(run.courseId))} for a time out.`}</p>
-  ${byGate ? gateBarHTML(J, clockLead(run.courseId)) : ''}<div class="jlrows">${btns.map(b => `<div class="jlrow"><div class="jllbl"><b>${esc(b.label)}</b><div class="jlmeta"><span class="sub">${b.pts >= 0 ? '+' : ''}${b.pts} per tap</span>${two ? `<span class="pc" id="pn_${b.id}"></span>` : ''}</div></div><span class="step"><button class="jb" data-a="jm" data-b="${b.id}" aria-label="Remove one ${esc(b.label)}">−</button><b class="jln" id="n_${b.id}">${J.counts[b.id] || 0}</b><button class="jb plus" data-a="jp" data-b="${b.id}" aria-label="Add one ${esc(b.label)}">+</button></span></div>`).join('')}</div>
-  <div class="jlfoot"><div class="jlscore"><span>Score</span><b class="now" id="tot">${tot().total}</b></div><button class="btn ${byGate && !J.fin ? '' : 'pri'} big" data-a="jfinish">${J.fin ? (two ? 'Compare cards' : 'Review score') : two ? (mySeat(run.courseId) === 'lead' ? 'Stop clock &amp; compare' : 'Finish &amp; compare') : 'Finish run'}</button></div>
+  ${byGate ? gateBarHTML(J, clockLead(run.courseId), c.scoreButtons) : ''}<div class="jlrows">${btns.map(b => `<div class="jlrow"><div class="jllbl"><b>${esc(byGate && isTouch(b.id) ? BONUS_TOUCH : b.label)}</b><div class="jlmeta"><span class="sub">${b.pts >= 0 ? '+' : ''}${b.pts} per tap</span>${two ? `<span class="pc" id="pn_${b.id}"></span>` : ''}</div></div><span class="step"><button class="jb" data-a="jm" data-b="${b.id}" aria-label="Remove one ${esc(b.label)}">−</button><b class="jln" id="n_${b.id}">${(J.counts[b.id] || 0) - gateTouches(b.id)}</b><button class="jb plus" data-a="jp" data-b="${b.id}" aria-label="Add one ${esc(b.label)}">+</button></span></div>`).join('')}</div>
+  <div class="jlfoot"><div class="jlscore"><span>Score</span><b class="now" id="tot">${tot().total}</b></div><button class="btn ${byGate && !J.fin ? '' : 'pri'} big" id="stopbtn" data-a="jfinish">${stopTxt()}</button></div>
   <p class="jvoidrow">${myBreak() ? '' : '<button class="btn sm" data-a="brkreq">Request a break</button> '}<button class="btn sm warn" data-a="jvoid" data-r="${run.id}">Void / restart</button></p></div>`);
   if (byGate) showGate(J);
   const tick = () => {
@@ -1240,7 +1253,7 @@ function judge() {
     if (paused) { tm.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; tm.style.color = 'var(--acc)'; return; }
     if (J.lastS !== s) { J.lastS = s; if (rem > 0 && (s === 30 || s === 10)) doubleBeep(); else if (rem > 0 && s < 10 && s > 0) warnTick(); else if (rem <= 0 && !J.buzzed) { J.buzzed = true; buzzerEnd(); } }
     tm.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; tm.style.color = rem < 15000 ? 'var(--warn)' : '';
-    if (rem <= 0 && !J.timedOut) { J.timedOut = true; $('#tot').textContent = tot().total; liveSave(run); }
+    if (rem <= 0 && !J.timedOut) { J.timedOut = true; $('#tot').textContent = tot().total; $('#stopbtn').innerHTML = stopTxt(); liveSave(run); }
   };
   tick(); tmr = setInterval(tick, 250);
 }
@@ -1378,6 +1391,36 @@ function checkPointOut() {
 // Leave the confirm/compare screen and go back to live scoring. If the clock owner had stopped the clock (Stop, or a
 // point out), it restarts from the time it stopped at. The minutes spent on the confirm screen don't count: they go
 // into pausedMs, like a time out, but aren't logged as one. (Before, the clock stayed frozen on the stop time.)
+// The step after the finish line. The timer stays as the lead judge stopped it.
+function bonusStep(run, top, cls, total) {
+  const two = TWO(), lead = clockLead(run.courseId);
+  paint($('#tabbody'), top + afterHTML({after: J.after, buttons: ST.c.scoreButtons, two, lead, total, runId: run.id, who: run.display, cls, menu: ST.jchrome}));
+  const tick = () => {
+    if (two) paintPartner();
+    const live = ST.runs.find(r => r.id === run.id) || run, done = live.stoppedMs != null, tm = $('#tm'), st = $('#finst'); if (!tm) return;
+    tm.textContent = fmtTime(done ? live.stoppedMs : runElapsed(live, now())); tm.style.color = done ? 'var(--moss)' : '';
+    if (st) st.textContent = done ? 'The time is final. Penalties don\u2019t count now, only the bonus.' : `${leadFirst(run.courseId)} hasn\u2019t stopped the timer yet.`;
+  };
+  tick(); tmr = setInterval(tick, 250);
+}
+function finishLine(r) {
+  const lead = clockLead(r.courseId); J.timeMs = lead ? Math.min(runElapsed(r, now()), (ST.c.timeLimitSec || 180) * 1000) : null; J.fin = true; J.after = fitAfter('', bonusAfter(ST.c));
+  if (lead) db.set(`contests/${ST.cid}/runs/${r.id}`, {stoppedMs: J.timeMs, ...endPause(r, now())});
+  if (TWO()) cardSave(r, lead ? {timeMs: J.timeMs} : {}); liveSave(r); judge();
+}
+function markBonus(i, v) {
+  const r = curRun(), b = bonusButton(ST.c.scoreButtons)?.id; if (!r || !J.fin || !b) return;
+  const d = (v === 'm' ? 1 : 0) - (J.after[i] === 'm' ? 1 : 0); J.after = setAfter(J.after, i, v);
+  if (d) { J.counts[b] = Math.max(0, (J.counts[b] || 0) + d); logTap(b, d); clink((ST.c.scoreButtons || []).findIndex(x => x.id === b), d < 0); } else checkTick();
+  liveSave(r); judge();
+}
+// The finish was tapped too soon: any bonus marked after it is taken back and the run goes on.
+function unfinish() {
+  const b = bonusButton(ST.c.scoreButtons)?.id, n = Math.min(madeAfter(J.after), J.counts[b] || 0);
+  for (let i = 0; i < n; i++) { J.counts[b]--; logTap(b, -1); }
+  if (J.finFrom) changeGates(J.finFrom); J.finFrom = null; J.gsel = null;
+  J.fin = false; J.after = ''; undoBloop(); backToScoring(); const r = curRun(); if (r) liveSave(r);
+}
 function backToScoring() {
   const r = curRun(), lead = r && clockLead(r.courseId); J.finishing = false; J.pointOut = false;
   // After the finish (gate by gate) the clock stays stopped: going back is only to add a bonus or fix a count.
@@ -1388,7 +1431,7 @@ function backToScoring() {
 }
 function scoreDoc(run, status) {
   const c = ST.c, t = calcTotal({...rulesOf(), buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, pointOut: !!J.pointOut});
-  return {runId: run.id, classId: run.classId, courseId: run.courseId, display: run.display, carNumber: run.carNumber || '', counts: J.counts, ...gateFields(), marks: runMarks(J.counts, J.taps), base: t.base, penalty: t.penalty, total: t.total, timedOut: J.timedOut, pointOut: !!J.pointOut, timeMs: J.timeMs ?? null, pauses: (run.pauseLog || []).length, pausedMs: Number(run.pausedMs) || 0, status, judgeUid: user.uid, judgeName: jName(), ts: Date.now()};
+  return {runId: run.id, classId: run.classId, courseId: run.courseId, display: run.display, carNumber: run.carNumber || '', counts: J.counts, ...runFields(), marks: runMarks(J.counts, J.taps), base: t.base, penalty: t.penalty, total: t.total, timedOut: J.timedOut, pointOut: !!J.pointOut, timeMs: J.timeMs ?? null, pauses: (run.pauseLog || []).length, pausedMs: Number(run.pausedMs) || 0, status, judgeUid: user.uid, judgeName: jName(), ts: Date.now()};
 }
 // Each scoring tap with its time on the run clock (ms). timed = false: a count fixed on the compare screen, where the
 // clock no longer says when it happened.
@@ -1406,7 +1449,7 @@ function startGates(run, saved) {
 }
 function changeGates(next, timed = true) {
   const taps = gateTaps(J.gates, next, ST.c.scoreButtons);
-  taps.forEach(x => logTap(x.b, x.d, timed, x.g)); J.gates = next; J.counts = gateCounts(J.counts, next, ST.c.scoreButtons);
+  taps.forEach(x => logTap(x.b, x.d, timed, x.g)); J.counts = gateCounts(J.counts, next, ST.c.scoreButtons, J.gates); J.gates = next;
 }
 function gateMark(i, v) {
   const r = curRun(), was = {gates: J.gates, fin: J.fin}; if (!r || J.finishing) return;
@@ -1416,7 +1459,7 @@ function gateMark(i, v) {
 // The finish stops the clock (the lead judge's) but keeps the card open, for bonus taps. Gates never marked were skipped.
 function gateFinish() {
   const r = curRun(); if (!r || J.fin || J.finishing) return;
-  (J.last = J.last || []).push({gates: J.gates, fin: false}); J.finFrom = J.gates; changeGates(finishGates(J.gates)); J.fin = true; J.gsel = null; checkTick();
+  (J.last = J.last || []).push({gates: J.gates, fin: false}); J.finFrom = J.gates; changeGates(finishGates(J.gates)); J.fin = true; J.after = bonusAfter(ST.c) ? fitAfter('', bonusAfter(ST.c)) : null; J.gsel = null; checkTick();
   if (clockLead(r.courseId)) { const live = r.stoppedMs != null ? Number(r.stoppedMs) : Math.min(runElapsed(r, now()), (ST.c.timeLimitSec || 180) * 1000);
     J.timeMs = live; db.set(`contests/${ST.cid}/runs/${r.id}`, {stoppedMs: live, ...endPause(r, now())}); }
   if (TWO()) cardSave(r, J.timeMs != null && clockLead(r.courseId) ? {timeMs: J.timeMs} : {}); liveSave(r); judge(); checkPointOut();
@@ -1581,9 +1624,9 @@ document.addEventListener('click', async e => {
   else if (a === 'sndpanel') sndPanel();
   else if (a === 'sndtest') { dingDong(); setTimeout(() => clink(0), 1100); setTimeout(submitChime, 1400); }
   // An accidental tap that set off a point out: take that tap back off and carry on scoring, clock running again.
-  else if (a === 'jundo') { const b = (J.last || []).pop(); if (b?.gates) { changeGates(b.gates); J.fin = b.fin; } else if (b && J.counts[b] > 0) { J.counts[b]--; logTap(b, -1); } undoBloop(); const r = curRun(); if (r) liveSave(r); backToScoring(); }
+  else if (a === 'jundo') { const b = (J.last || []).pop(); if (b?.gates) { changeGates(b.gates); J.fin = b.fin; if (!J.fin && J.after) J.after = ''; } else if (b && J.counts[b] > 0) { J.counts[b]--; logTap(b, -1); } undoBloop(); const r = curRun(); if (r) liveSave(r); backToScoring(); }
   else if (a === 'jchrome') { ST.jchrome = !ST.jchrome; judge(); }
-  else if (a === 'jp' || a === 'jm') { const b = t.dataset.b, n = Math.max(0, (J.counts[b] || 0) + (a === 'jp' ? 1 : -1)); if (n !== (J.counts[b] || 0)) logTap(b, a === 'jp' ? 1 : -1); J.last = J.last || []; if (a === 'jp') J.last.push(b); else { const ix = J.last.lastIndexOf(b); if (ix >= 0) J.last.splice(ix, 1); } clink((ST.c.scoreButtons || []).findIndex(x => x.id === b), a === 'jm'); J.counts[b] = n; $('#n_' + b).textContent = n; const r = curRun(), c = ST.c; $('#tot').textContent = calcTotal({...rulesOf(), buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, pointOut: !!J.pointOut}).total; if (r) liveSave(r); if (a === 'jp') checkPointOut(); }
+  else if (a === 'jp' || a === 'jm') { const b = t.dataset.b, n = Math.max(gateTouches(b), (J.counts[b] || 0) + (a === 'jp' ? 1 : -1)); if (n !== (J.counts[b] || 0)) logTap(b, a === 'jp' ? 1 : -1); J.last = J.last || []; if (a === 'jp') J.last.push(b); else { const ix = J.last.lastIndexOf(b); if (ix >= 0) J.last.splice(ix, 1); } clink((ST.c.scoreButtons || []).findIndex(x => x.id === b), a === 'jm'); J.counts[b] = n; $('#n_' + b).textContent = n - gateTouches(b); const r = curRun(), c = ST.c; $('#tot').textContent = calcTotal({...rulesOf(), buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, pointOut: !!J.pointOut}).total; if (r) liveSave(r); if (a === 'jp') checkPointOut(); }
   else if (['gsel', 'gmark', 'gfin', 'gunfin'].includes(a) && location.hash.includes('/practice')) practiceClick(a, t);
   else if (a === 'gsel') { const v = t.dataset.i === 'F' ? 'F' : Number(t.dataset.i); J.gsel = J.gsel === v ? null : v; judge(); }
   else if (a === 'gmark') gateMark(Number(t.dataset.i), t.dataset.v);
@@ -1591,6 +1634,9 @@ document.addEventListener('click', async e => {
   else if (a === 'gunfin') gateUnfinish();
   else if (a === 'gset') { changeGates(setGate(J.gates, Number(t.dataset.i), t.dataset.v), false); clink(0); const r = curRun(); if (r) liveSave(r); judge(); }
   else if (a === 'gedit') gateEditTap(Number(t.dataset.i), ST.c.scoreButtons);
+  else if (a === 'bmark' && ST.tab === 'judge') markBonus(Number(t.dataset.i), t.dataset.v);
+  else if (a === 'junfin') unfinish();
+  else if (a === 'jfinish' && !J.fin && J.gates == null && bonusAfter(ST.c)) { const r = curRun(); if (r) finishLine(r); }
   else if (a === 'jfinish') { const r = curRun(), lead = !TWO() || mySeat(r.courseId) === 'lead'; J.timeMs = lead && J.fin && J.timeMs != null ? J.timeMs : lead ? Math.min(runElapsed(r, now()), (ST.c.timeLimitSec || 180) * 1000) : null; J.finishing = true;
     if (lead) db.set(`contests/${ST.cid}/runs/${r.id}`, {stoppedMs: J.timeMs, ...endPause(r, now())});
     if (TWO()) await cardSave(r, {atFinish: {...J.counts}, ...atGates(), ...(lead ? {timeMs: J.timeMs} : {})}, true); if (TWO() && lead) liveSave(r); judge(); }
@@ -1602,7 +1648,7 @@ document.addEventListener('click', async e => {
   else if (a === 'brkcover') { const b = (ST.breaks || []).find(x => x.id === t.dataset.id); const rv = b && barAtLine(b.courseId); if (rv) return toast(`${barReason(myBar(rv), rv)} Another judge has to cover it.`); if (b?.status === 'open') { await db.set(`contests/${ST.cid}/breaks/${b.id}`, {status: 'covered', coverUid: user.uid, coverName: jName(), coveredAt: Date.now()}); applyCovers(); } else toast('Someone else is already covering that.'); }
   else if (a === 'unseat') { const m = mySeat(J.courseId); if (m) db.set(`contests/${ST.cid}/seats/${J.courseId}`, {[m]: null}); }
   else if (a === 'clearseat') { const snap = snapSeat(t.dataset.c); await db.set(`contests/${ST.cid}/seats/${t.dataset.c}`, {lead: null, second: null}); toast('Judge seats cleared.', () => db.set(`contests/${ST.cid}/seats/${t.dataset.c}`, snap)); }
-  else if (a === 'cp' || a === 'cm') { const b = t.dataset.b, n = Math.max(0, (J.counts[b] || 0) + (a === 'cp' ? 1 : -1)); if (n !== (J.counts[b] || 0)) logTap(b, a === 'cp' ? 1 : -1, false); J.counts[b] = n; clink((ST.c.scoreButtons || []).findIndex(x => x.id === b), a === 'cm'); const r = curRun(); if (r) liveSave(r); judge(); }
+  else if (a === 'cp' || a === 'cm') { const b = t.dataset.b, n = Math.max(gateTouches(b), (J.counts[b] || 0) + (a === 'cp' ? 1 : -1)); if (n !== (J.counts[b] || 0)) { logTap(b, a === 'cp' ? 1 : -1, false); if (J.fin && J.after && b === bonusButton(ST.c.scoreButtons)?.id) J.after = nudgeAfter(J.after, a === 'cp' ? 1 : -1); } J.counts[b] = n; clink((ST.c.scoreButtons || []).findIndex(x => x.id === b), a === 'cm'); const r = curRun(); if (r) liveSave(r); judge(); }
   else if (a === 'jconf') { const r = curRun(); await cardSave(r, {confirmed: true, sig: cardSig(ST.c.scoreButtons || [], J.counts, J.timedOut, J.gates), atFinish: cardOf(r.id, user.uid)?.atFinish || {...J.counts}, ...atGates(true), ...(J.timeMs != null && mySeat(r.courseId) === 'lead' ? {timeMs: J.timeMs} : {})}, true); checkTick(); judge(); }
   else if (a === 'junconf') { const r = curRun(); await cardSave(r, {confirmed: false, atFinish: cardOf(r.id, user.uid)?.atFinish || {...J.counts}, ...atGates(true)}, true); judge(); }
   else if (a === 'sigclear') sigPad($('#sigpad'));
