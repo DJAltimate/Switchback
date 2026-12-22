@@ -1,4 +1,5 @@
 import {regState, eventStart, eventDays} from './lib/regwindow.js';
+import {pushRows, pushPatch, classChanges, generalRulesChange} from './lib/pushdown.js';
 import {seasonStatus, seasonIdOf, bucketSeasons, suggestName, defaultRange, firstSeason, titleMinimum, seasonRecord, rangeText, seasonsOn as seasonsOnDate, findSeries, seriesIdOf, seriesList, seriesMinimum, seriesRecord, bySeries, SERIES_RULES, tieKey, tieDecision} from './lib/seasons.js';
 import {ask} from './lib/ask.js';
 import {watchSponsors, onSponsors, sponsorStrip} from './sponsors.js';
@@ -7,7 +8,7 @@ import {seasonStandings, titleOf, driverOf, DEFAULT_POINTS} from './lib/season.j
 import {seedClaims, lapsed} from './lib/numbers.js';
 import {prizePlaces, seasonPrizeRecord, holdKey} from './lib/seasonprizes.js';
 import {KINDS, kindName} from './lib/prizes.js';
-import {SCALES, classCounts, compClassesFrom, compClassList, normName} from './lib/classes.js';
+import {SCALES, oneName, classCounts, compClassesFrom, compClassList, normName} from './lib/classes.js';
 import {roleAt, can as canRole, isOrganizer, memberId, memberRecord, validEmail, PERM_GROUPS, PRESETS, presetOf, permLabel, untilAfter, modActive} from './lib/roles.js';
 import {betaPlan, DEFAULT_TIERS, LIMIT_KEYS, limitsOf, canAddEvent, eventUsage, usageLevel} from './lib/plans.js';
 // Competitions (series of events), their teams, organizer applications and the admin page.
@@ -319,7 +320,7 @@ async function standingsFor(c, sc, counted) {
   const held = events.filter(e => e.scores.some(s => s.status === 'final')).length, all = counted.filter(x => x.published).length;
   const over = sc.final || seasonStatus(se, today()) === 'past';
   const min = sc.x ? seriesMinimum(over ? all : held, sc.x.minRule) : minOf(se, held, all);
-  return {at: Date.now(), missed, se: se.id, scope: sc.id, min, held, s: seasonStandings(events.filter(e => e.scores.some(s => s.status === 'final')), {points: sc.points, bestN: sc.bestN, minEvents: min})};
+  return {at: Date.now(), missed, se: se.id, scope: sc.id, min, held, s: seasonStandings(oneName(events.filter(e => e.scores.some(s => s.status === 'final')), c.classes), {points: sc.points, bestN: sc.bestN, minEvents: min})};
 }
 const countedIn = (sc, evs) => evs.filter(e => contestSeasonId(e) === sc.se.id && (sc.x ? contestSeriesId(e) === sc.x.id : e.countsSeason !== false));
 // The titles an account's drivers hold in seasons and series marked final with champions shown. Not while 1st place is
@@ -467,7 +468,7 @@ export function compPage(app, unsubs, compId) {
       unsubs.push(() => { TEAMSUB[compId]?.(); PLANSUB[compId]?.(); delete TEAMSUB[compId]; delete PLANSUB[compId]; EDIT = null; }); }
     if (!c) { app.innerHTML = COMPS.length ? '<h1>Competition not found</h1><a href="#/">Back to events</a>' : G.sk(3); return; }
     if (staff) { migrateSeasons(c); migrateClasses(c); seedNumbers(c); watchNumbers(c.id); }
-    G.theme(c.theme || '');
+    G.theme(c.theme || ''); readRulesForm();
     const vis = e => {const s = seasonById(contestSeasonId(e)); return staff || (e.published && (!s || s.published)); };
     const evs = (G.contests() || []).filter(e => e.compId === compId && vis(e)).sort((a, b) => (eventStart(a) || '').localeCompare(eventStart(b) || ''));
     const when = SEASONVIEW['k:' + compId] || 'current', groups = seasonGroups(compId, evs, when, staff);
@@ -481,12 +482,12 @@ export function compPage(app, unsubs, compId) {
     ${groups.map(g => seasonHead(g.season) + (seasonBody('k:' + compId, g, card) || '<p class="muted">No events in this season yet.</p>')).join('') || `<div class="empty">No ${when} events.</div>`}
     ${sponsorStrip(compId)}${staff ? `<p><a class="btn" href="#/k/${esc(compId)}/sponsors">Sponsors and Sponsor access</a></p>` : ''}
     <h2 id="standings">Season standings</h2>${standList.length > 1 ? `<label class="f2"><select data-ochg="seasonsel" aria-label="Season for standings">${standList.map(x => `<option value="${esc(x.id)}" ${se?.id === x.id ? 'selected' : ''}>${esc(x.name)} (${seasonStatus(x, today())})</option>`).join('')}</select></label>` : se ? `<p class="sub">${esc(se.name)} \u00b7 ${esc(rangeText(se))}</p>` : ''}<div id="season"></div>
-    ${staff ? classesCard(c) + numbersCard(c) + seasonsCard(c) + `<h2>Team</h2><div id="team">${teamHTML(c)}</div>` + compSettings(c) : ''}`;
+    ${staff ? generalRulesCard(c) + pushCard(c, 'rules') + classesCard(c) + pushCard(c, 'classes') + numbersCard(c) + seasonsCard(c) + `<h2>Team</h2><div id="team">${teamHTML(c)}</div>` + compSettings(c) : ''}`;
     loadSeason(c, se, (G.contests() || []).filter(e => e.compId === compId));
     if (want && !scrolled) { scrolled = true; setTimeout(() => document.getElementById('standings')?.scrollIntoView(), 50); }
   };
   draw(); unsubs.push(onComps(draw)); unsubs.push(G.onContests(draw)); unsubs.push(watchSponsors(compId)); unsubs.push(onSponsors(id => { if (id === compId) draw(); }));
-  compRedraw = draw; unsubs.push(() => { compRedraw = null; });
+  compRedraw = draw; unsubs.push(() => { compRedraw = null; GRDRAFT = null; PUSH = null; });
 }
 let compRedraw = null;
 // ---- Manage > Classes (organizers): the competition's class list ----
@@ -511,8 +512,54 @@ function classesCard(c) {
       <div class="row wrap"><label class="f2">Scale<select class="cl-scale" data-i="${i}"><option value="">\u2013</option>${SCALES.map(x => `<option ${k.scale === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
       <label class="f2">18+ $<input type="number" min="0" class="cl-fa" data-i="${i}" value="${Number(k.feeAdult) || 0}"></label><label class="f2">17 &amp; under $<input type="number" min="0" class="cl-fy" data-i="${i}" value="${Number(k.feeYoung) || 0}"></label></div>
       <label class="f">Rules</label><textarea class="cl-rules" data-i="${i}" rows="2">${esc(k.rules || '')}</textarea></div>`).join('') + `<div class="row"><button class="btn sm" data-o="cladd">+ Add class</button></div><div class="row" style="margin-top:8px"><button class="btn pri" data-o="clsave" data-c="${esc(c.id)}">Save classes</button><button class="btn" data-o="clcancel">Cancel</button></div>`
-      : `${list.length ? `<div class="cllist">${list.map(k => `<div class="row seasonrow"><div class="grow"><b>${esc(k.name)}</b>${k.scale ? ` <span class="pill">${esc(k.scale)}</span>` : ''}<div class="sub">$${Number(k.feeAdult) || 0} (18+) \u00b7 $${Number(k.feeYoung) || 0} (17 and under)</div></div></div>`).join('')}</div>` : '<p class="muted">No classes yet.</p>'}<p><button class="btn" data-o="cledit" data-c="${esc(c.id)}">Edit classes</button></p>`}</div>`;
+      : `${list.length ? `<div class="cllist">${list.map(k => `<div class="row seasonrow"><div class="grow"><b>${esc(k.name)}</b>${k.scale ? ` <span class="pill">${esc(k.scale)}</span>` : ''}<div class="sub">$${Number(k.feeAdult) || 0} (18+) \u00b7 $${Number(k.feeYoung) || 0} (17 and under)</div></div></div>`).join('')}</div>` : '<p class="muted">No classes yet.</p>'}<p><button class="btn" data-o="cledit" data-c="${esc(c.id)}">Edit classes</button>${list.length ? ` <button class="btn" data-o="pushcmp" data-c="${esc(c.id)}" data-k="classes">Compare with events</button>` : ''}</p>`}</div>`;
 }
+// ---- Manage > General rules (organizers) ----
+// competition.generalRules: the rules for every class at every event. Each event keeps its own copy (contest.generalRules),
+// which is what drivers see. Until the competition has a copy, the box starts from the next event's.
+let GRDRAFT = null;   // [compId, text] while the general rules are being edited
+const readRulesForm = () => { const el = $('#gr-text'); if (GRDRAFT && el) GRDRAFT[1] = el.value; };   // a live update redraws the page: keep what was typed
+const upcoming = compId => (G.contests() || []).filter(e => { const end = eventDays(e).end; return e.compId === compId && (!end || end >= today()); }).sort((a, b) => (eventStart(a) || '9').localeCompare(eventStart(b) || '9'));
+const rulesOf = c => c.generalRules ?? (upcoming(c.id).find(e => e.generalRules)?.generalRules || '');
+function generalRulesCard(c) {
+  const editing = GRDRAFT?.[0] === c.id, txt = editing ? GRDRAFT[1] : rulesOf(c), own = c.generalRules !== undefined;
+  return `<div class="card" id="genrules"><h3>General rules</h3><p class="sub">Rules for every class at every event. New events start with these. When you save, you pick which upcoming events to update.</p>
+    ${editing ? `<textarea id="gr-text" rows="12" maxlength="8000" aria-label="General rules">${esc(txt)}</textarea><div class="row" style="margin-top:8px"><button class="btn pri" data-o="grsave" data-c="${esc(c.id)}">Save general rules</button><button class="btn" data-o="grcancel">Cancel</button></div>`
+      : `${txt ? `${own ? '' : '<p class="sub">Not saved here yet. This is the text from your next event.</p>'}<details><summary>Show the rules</summary><div class="rules">${esc(txt)}</div></details>` : '<p class="muted">No general rules yet.</p>'}<p><button class="btn" data-o="gredit" data-c="${esc(c.id)}">Edit general rules</button>${own ? ` <button class="btn" data-o="pushcmp" data-c="${esc(c.id)}" data-k="rules">Compare with events</button>` : ''}</p>`}</div>`;
+}
+// ---- Which upcoming events get the change? (lib/pushdown.js) ----
+// Shown under the card that was just saved. Events with any score are locked: their rules stay as they were raced.
+let PUSH = null;   // {compId, kind, changes, scored: Set, on: {eventId: ticked}, busy}
+async function startPush(compId, kind, changes, quiet) {
+  const evs = upcoming(compId); PUSH = null;
+  if (!changes.length || !evs.length) { if (quiet) G.toast('No upcoming events to compare.'); compRedraw?.(); return; }
+  const scored = new Set();
+  await Promise.all(evs.map(async e => { try { if ((await G.db().list(`contests/${e.id}/scores`)).length) scored.add(e.id); } catch (x) { scored.add(e.id); } }));
+  const rows = pushRows(evs, changes, e => scored.has(e.id));
+  if (!rows.some(r => r.todo.length)) { if (quiet) G.toast('Every upcoming event matches.'); compRedraw?.(); return; }
+  PUSH = {compId, kind, changes, scored, on: Object.fromEntries(rows.map(r => [r.id, r.on])), busy: false};
+  compRedraw?.(); setTimeout(() => document.getElementById('pushcard')?.scrollIntoView({block: 'center', behavior: 'smooth'}), 30);
+}
+const pushNow = () => pushRows(upcoming(PUSH.compId), PUSH.changes, e => PUSH.scored.has(e.id));
+function pushCard(c, kind) {
+  if (PUSH?.compId !== c.id || PUSH.kind !== kind) return '';
+  const rows = pushNow(), n = rows.filter(r => r.todo.length && !r.locked && PUSH.on[r.id]).length, names = l => l.map(x => esc(x.label)).join('; ');
+  return `<div class="card pushcard" id="pushcard"><h3>Update your upcoming events?</h3><p class="sub">Each event keeps its own copy, so nothing changes there until you update it. Fees, courses and driver limits stay as they are on the event.</p>
+    ${rows.map(r => { const off = r.locked || !r.todo.length;
+      const note = !r.todo.length ? 'Already up to date' : r.locked ? 'Has scores, so it keeps its rules' : `Will change: ${names(r.todo)}`;
+      return `<label class="pushrow ${off ? 'off' : ''}"><input type="checkbox" data-push="${esc(r.id)}" ${!off && PUSH.on[r.id] ? 'checked' : ''} ${off || PUSH.busy ? 'disabled' : ''}><span><b>${esc(r.event.name)}</b>${r.event.published ? '' : ' <span class="pill w">draft</span>'}<span class="sub">${note}</span>${!off && r.edited.length ? `<span class="sub warnline">Its wording is different now: ${names(r.edited)}. Updating replaces it.</span>` : ''}</span></label>`; }).join('')}
+    <div class="row" style="margin-top:8px"><button class="btn pri" data-o="pushgo" ${n && !PUSH.busy ? '' : 'disabled'}>${PUSH.busy ? 'Updating\u2026' : n ? `Update ${n} event${n > 1 ? 's' : ''}` : 'Pick an event'}</button><button class="btn" data-o="pushno" ${PUSH.busy ? 'disabled' : ''}>Not now</button></div></div>`;
+}
+async function applyPush() {
+  if (!PUSH || PUSH.busy) return;
+  const P = PUSH, rows = pushNow().filter(r => r.todo.length && !r.locked && P.on[r.id]); if (!rows.length) return;
+  P.busy = true; compRedraw?.();
+  let done = 0; const bad = [];
+  for (const r of rows) { try { await G.db().set('contests/' + r.id, pushPatch(r.event, r.todo)); done++; } catch (x) { bad.push(r.event.name); } }
+  P.busy = false; if (!bad.length && PUSH === P) PUSH = null;
+  G.toast(bad.length ? `Could not update ${bad.join(', ')}. Try again.` : `${done} event${done > 1 ? 's' : ''} updated.`); compRedraw?.();
+}
+document.addEventListener('change', e => { const t = e.target; if (!PUSH || !t.dataset?.push) return; PUSH.on[t.dataset.push] = t.checked; compRedraw?.(); });
 // Reads the class form back into the draft (so adding or removing a row keeps what was typed).
 const readClassForm = () => { if (!CLDRAFT) return; const v = (cls, i) => document.querySelector(`.${cls}[data-i="${i}"]`)?.value ?? '';
   CLDRAFT[1] = CLDRAFT[1].map((k, i) => ({...k, name: v('cl-name', i), scale: v('cl-scale', i), feeAdult: Number(v('cl-fa', i)) || 0, feeYoung: Number(v('cl-fy', i)) || 0, rules: v('cl-rules', i)})); };
@@ -731,7 +778,7 @@ async function newEvent(compId) {
   const c = compById(compId), last = (G.contests() || []).filter(e => e.compId === compId).sort((a, b) => (eventStart(b) || '').localeCompare(eventStart(a) || ''))[0];
   const keep = ['tz', 'location', 'about', 'courses', 'classes', 'generalRules', 'timeLimitSec', 'timePenalty', 'pointOut', 'dnfScore', 'timeoutRule', 'scoreButtons', 'scoringSummary', 'ruleset', 'requireTech', 'deckSize', 'judgesPerRun', 'theme', 'accent', 'bannerUrl', 'playlistUrl', 'regForm'];
   const base = last ? Object.fromEntries(keep.filter(k => last[k] !== undefined).map(k => [k, last[k]])) : {};
-  await G.newContest({...base, compId, theme: c?.theme ?? base.theme ?? '', name: (c?.name || 'New event') + ' – new event'});
+  await G.newContest({...base, ...(c?.generalRules !== undefined ? {generalRules: c.generalRules} : {}), compId, theme: c?.theme ?? base.theme ?? '', name: (c?.name || 'New event') + ' – new event'});
 }
 
 export async function orgClick(e) {
@@ -747,7 +794,18 @@ export async function orgClick(e) {
   if (t.dataset.o === 'cldel') { readClassForm(); const k = CLDRAFT[1][Number(t.dataset.i)]; if (k?.id && !confirm(`Remove ${k.name || 'this class'} from the competition? Events that already run it keep it as an event-only class.`)) return; CLDRAFT[1].splice(Number(t.dataset.i), 1); compRedraw?.(); return; }
   if (t.dataset.o === 'clsave') { readClassForm(); const list = compClassList(CLDRAFT[1]); if (typeof list === 'string') return G.toast(list);
     const ids = new Set(); list.forEach(k => { let id = k.id, n = 2; while (ids.has(id)) id = k.id + '-' + n++; k.id = id; ids.add(id); });
-    try { await G.db().set('competitions/' + t.dataset.c, {classes: list, classesMigrated: true}); CLDRAFT = null; G.toast('Classes saved.'); } catch (x) { G.toast('Could not save: ' + (x.message || x)); } return; }
+    const before = compById(t.dataset.c)?.classes || [];
+    try { await G.db().set('competitions/' + t.dataset.c, {classes: list, classesMigrated: true}); CLDRAFT = null; G.toast('Classes saved.'); } catch (x) { G.toast('Could not save: ' + (x.message || x)); return; }
+    clearSeasonCache(); await startPush(t.dataset.c, 'classes', classChanges(before, list)); return; }
+  if (t.dataset.o === 'gredit') { const c = compById(t.dataset.c); if (!c) return; GRDRAFT = [c.id, rulesOf(c)]; compRedraw?.(); $('#gr-text')?.focus({preventScroll: true}); return; }
+  if (t.dataset.o === 'grcancel') { GRDRAFT = null; compRedraw?.(); return; }
+  if (t.dataset.o === 'grsave') { const c = compById(t.dataset.c); if (!c) return; readRulesForm(); const from = rulesOf(c), to = GRDRAFT[1].trim().slice(0, 8000);
+    try { await G.db().set('competitions/' + c.id, {generalRules: to}); GRDRAFT = null; G.toast('General rules saved.'); } catch (x) { G.toast('Could not save: ' + (x.message || x)); return; }
+    await startPush(c.id, 'rules', [generalRulesChange(from, to)]); return; }
+  if (t.dataset.o === 'pushcmp') { const c = compById(t.dataset.c); if (!c) return;
+    await startPush(c.id, t.dataset.k, t.dataset.k === 'rules' ? [generalRulesChange(undefined, c.generalRules || '')] : classChanges(null, c.classes || []), true); return; }
+  if (t.dataset.o === 'pushno') { PUSH = null; compRedraw?.(); return; }
+  if (t.dataset.o === 'pushgo') { await applyPush(); return; }
   if (t.dataset.o === 'spzadd') { PZADD = t.dataset.k || ''; if (lastSeason) loadSeason(...lastSeason); if (PZADD) setTimeout(() => document.getElementById('spz-title')?.focus(), 30); return; }
   if (t.dataset.o === 'spzsave') { const se = seasonById(t.dataset.se); if (!se) return;
     const rec = seasonPrizeRecord({compId: se.compId, seasonId: se.id, scope: t.dataset.scope, cls: t.dataset.cls, place: t.dataset.pl, title: $('#spz-title')?.value, kind: $('#spz-kind')?.value, value: $('#spz-value')?.value, sponsor: $('#spz-sponsor')?.value});
