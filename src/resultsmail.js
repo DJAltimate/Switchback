@@ -12,6 +12,7 @@
 //   more, sentAt} is a copy for organizers' screens and for the cron to find events with something to send.
 import {fromFirestore} from './confirm.js';
 import {hasSA, getDoc, listDocs, patchDoc} from './gfs.js';
+import {withEmails} from '../public/lib/contacts.js';
 import {sendOne} from './push.js';
 import {mailPlan, personEmail, holdUntil, awardLabel, winKey} from '../public/lib/resultsmail.js';
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
@@ -21,9 +22,9 @@ const privPath = cid => `contests/${cid}/private/resultsMail`;
 const mailOn = env => !!(env.RESEND_API_KEY && env.MAIL_FROM);
 
 async function load(env, cid, use = () => true) {
-  use(6); const p = 'contests/' + cid;
-  const [c, entries, runs, scores, prizes, codes] = await Promise.all([getDoc(env, p), ...['entries', 'runs', 'scores', 'prizes', 'prizeCodes'].map(x => listDocs(env, `${p}/${x}`))]);
-  return {c, entries, runs, scores, prizes, codes: Object.fromEntries(codes.map(k => [k.id, k]))};
+  use(7); const p = 'contests/' + cid;
+  const [c, entries, runs, scores, prizes, codes, contacts] = await Promise.all([getDoc(env, p), ...['entries', 'runs', 'scores', 'prizes', 'prizeCodes', 'contacts'].map(x => listDocs(env, `${p}/${x}`))]);
+  return {c, entries: withEmails(entries, contacts), runs, scores, prizes, codes: Object.fromEntries(codes.map(k => [k.id, k]))};
 }
 async function post(env, msgs, key) {
   const r = await fetch('https://api.resend.com/emails/batch', {method: 'POST', headers: {authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json', ...(key ? {'idempotency-key': key} : {})}, body: JSON.stringify(msgs)});
@@ -68,7 +69,7 @@ export async function onResultsEmail({request, env}) {
     catch (e) { return json({error: 'Someone else just sent these.'}, 409); }
     await patchDoc(env, 'contests/' + cid, {resultsMail: {state: held ? 'held' : 'sending', sendAt, at: now, n: 0, of: plan.people.length}});
     if (held) return json({held: true, sendAt, of: plan.people.length});
-    const out = await sendOut(env, cid, site, now, {left: 24});   // what this request has left of its 50 outside calls
+    const out = await sendOut(env, cid, site, now, {left: 23});   // what this request has left of its 50 outside calls
     return json({sent: out.n || 0, of: plan.people.length, error: out.err ? limitText(out.err) : ''});
   } catch (e) { return json({error: e.message}, 500); }
 }
@@ -130,7 +131,7 @@ export async function resultsTick(env, now = Date.now(), budget = {left: 42}) {
   if (!mailOn(env)) return out;
   budget.left -= 2; const cs = await listDocs(env, 'contests');   // the sign-in token and the list
   for (const c of cs.filter(c => (['held', 'sending'].includes(c.resultsMail?.state) || c.resultsMail?.more) && c.resultsMail.sendAt <= now)) {
-    if (budget.left < 16) break;
+    if (budget.left < 17) break;
     try { out.push({id: c.id, ...await sendOut(env, c.id, site, now, budget)}); } catch (e) { out.push({id: c.id, err: e.message}); }
   }
   return out;

@@ -6,6 +6,7 @@
 // Sent prizes are recorded on the event as prizeNotified {prizeId: time} and prizeNotifiedTo {prizeId: who}, so a second
 // press only sends new ones, and a prize that changed hands counts as new.
 import {fromFirestore} from './confirm.js';
+import {withEmails} from '../public/lib/contacts.js';
 import {sendOne} from './push.js';
 import {awardLabel, prizeRow, isTold, winKey} from '../public/lib/resultsmail.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -36,8 +37,8 @@ export async function onPrizeNotify({request, env}) {
   let b; try { b = await request.json(); } catch (e) { return json({error: 'bad request'}, 400); }
   const {cid, idToken, classId, special, bis, resend, test} = b || {};
   if (!/^[\w-]{1,80}$/.test(cid || '') || !idToken) return json({error: 'bad request'}, 400);
-  let entries, codesL, pushes;
-  try { [entries, codesL, pushes] = await Promise.all([listAs(env, `contests/${cid}/entries`, idToken), listAs(env, `contests/${cid}/prizeCodes`, idToken).catch(() => []), listAs(env, `contests/${cid}/push`, idToken).catch(() => [])]); }
+  let entries, codesL, pushes, contacts;
+  try { [entries, codesL, pushes, contacts] = await Promise.all([listAs(env, `contests/${cid}/entries`, idToken), listAs(env, `contests/${cid}/prizeCodes`, idToken).catch(() => []), listAs(env, `contests/${cid}/push`, idToken).catch(() => []), listAs(env, `contests/${cid}/contacts`, idToken).catch(() => [])]); entries = withEmails(entries, contacts); }
   catch (e) { return json({error: e.status === 403 ? 'organizers only' : e.message}, e.status === 403 ? 403 : 500); }
   const [cr, prizesAll] = await Promise.all([fetch(base(env) + 'contests/' + cid).then(r => r.json()), listAs(env, `contests/${cid}/prizes`)]);
   const c = {id: cid, ...fromFirestore(cr)}, site = new URL(request.url).origin;

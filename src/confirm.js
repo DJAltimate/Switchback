@@ -79,7 +79,7 @@ export async function onRequestPost({request, env}) {
     const [cr, er] = await Promise.all([fetch(base), fetch(`${base}/entries/${u.localId}`, {headers: {authorization: 'Bearer ' + idToken}})]);
     if (!cr.ok || !er.ok) return json({error: 'entry not found'}, 404);
     const contest = doc(await cr.json()), entry = doc(await er.json());
-    if (String(entry.email).toLowerCase() !== String(u.email).toLowerCase()) return json({error: 'email mismatch'}, 403);
+    if (entry.email && String(entry.email).toLowerCase() !== String(u.email).toLowerCase()) return json({error: 'email mismatch'}, 403);
     const site = new URL(request.url).origin, root = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/contests/`, auth = {headers: {authorization: 'Bearer ' + idToken}};
     // Other dates registered or requested in the same go: read as the signed-in person, so only their own.
     const others = (await Promise.all(moreIds.map(async cid => {
@@ -88,8 +88,8 @@ export async function onRequestPost({request, env}) {
       const q = await fetch(`${root}${cid}/requests/${u.localId}`, auth); if (q.ok) { const oq = doc(await q.json()); return oq.entry ? {contest: oc, entry: oq.entry, cid, requested: true} : null; }
       return null;
     }))).filter(Boolean);
-    const one = {...entry, uid: u.localId}, cal = others.length
-      ? calAttachMany([{c: contest, entry: one, cid: contestId}, ...others.map(o => ({c: o.contest, entry: {...o.entry, uid: u.localId}, cid: o.cid, desc: o.requested ? `You asked to be entered in ${o.contest.name || 'this event'} when registration opens.` : ''}))], site, env)
+    const one = {...entry, uid: u.localId, email: u.email}, cal = others.length
+      ? calAttachMany([{c: contest, entry: one, cid: contestId}, ...others.map(o => ({c: o.contest, entry: {...o.entry, uid: u.localId, email: u.email}, cid: o.cid, desc: o.requested ? `You asked to be entered in ${o.contest.name || 'this event'} when registration opens.` : ''}))], site, env)
       : calAttach(contest, one, contestId, site, env, 'REQUEST');
     const html = buildEmail(contest, entry, site, contestId).replace(/<\/div>$/, othersHTML(others, site) + '</div>');
     const r = await fetch('https://api.resend.com/emails', {method: 'POST', headers: {authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json'},

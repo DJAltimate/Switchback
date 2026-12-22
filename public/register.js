@@ -18,6 +18,7 @@ import {initQuick, quickOn, quickStart, quickHTML, quickSubmit, quickNext} from 
 import {syncReg} from './regsync.js';
 import {initDates, moreDatesCheck, moreDatesSave} from './multidate.js';
 import {regFor} from './early.js';
+import {saveWithEmail} from './contacts.js';
 let G = {};
 export function initRegister(g) { G = g; initQuick(g, {reg, redraw: () => register(), radio, minorBox, parentBox, classPicker, totalHTML: regTotalHTML, perClass, isMinor}); initDates(g, {prepareEntry, claimNumbers, saveTruckNumbers}); }
 // ---------- registration ----------
@@ -229,7 +230,7 @@ async function submitReg(form) {
   const more = quickOn(c) ? await moreDatesCheck(r, entry) : null; if (typeof more === 'string') return bad(more);
   msg.innerHTML = '<p class="muted">Saving…</p>';
   try {
-    await G.db.set(`contests/${G.ST.cid}/entries/${G.user.uid}`, entry, false);
+    await saveWithEmail(G.db, G.ST.cid, G.user.uid, G.user.email, `contests/${G.ST.cid}/entries/${G.user.uid}`, entry);
     await ssSaveFromForm(G.user.uid, entry, ssSnap).catch(e => G.toast('Show and Shine entry not saved: ' + e.message));
     claimNumbers(c, nums).catch(() => {});
     saveTruckNumbers(classNums);
@@ -287,7 +288,7 @@ async function prepareEntry(c, r, {mine = null, usage = {}, other = false, kidId
   // After registration closes, an entry keeps its classes, drivers and fee group exactly; only details change.
   const locked = !regFor(c, G.now()).open && mine && !mine.withdrawn;
   const split = locked ? {fit: mine.counts || {}, wait: mine.wait} : splitRequest(counts, c.classes || [], usage, mine?.withdrawn ? {} : mine?.wait || {}, Date.now(), mine?.withdrawn ? {} : mine?.counts || {});
-  const entry = {uid: G.user.uid, name: `${r.first.trim()} ${r.last.trim()}`, email: G.user.email, heard: String(answers.heard || ''), prev: answers.prev === 'Yes',
+  const entry = {uid: G.user.uid, name: `${r.first.trim()} ${r.last.trim()}`, heard: String(answers.heard || ''), prev: answers.prev === 'Yes',
     setup: F.setup ? String(r.setup).startsWith('Yes') : false, judge: F.judge ? r.judge : 'no', adult: locked ? !!mine.adult : r.adult.startsWith('Yes'), young: locked ? Number(mine.young || 0) : nk, self: locked ? (mine.self || self) : self, kidCounts: locked ? (mine.kidCounts || kidCounts) : kidCounts, kidConsent: !!(nk && r.kidConsent), kidNames, kidIds, ...(nk && formAsks(F) ? {kidFirst: Array.from({length: nk}, (_, j) => !!r.kidFirst?.[j])} : {}), carsFor, counts: split.fit, wait: split.wait, ack: true,
     freeAsk: !!(F.freeAsk && r.freeAsk), answers,
     carNumber: String(G.ST.profile?.carNumber || ''), cars: Object.fromEntries(Object.keys(carsFor).filter(k => carsFor[k].s0).map(k => [k, carsFor[k].s0])),

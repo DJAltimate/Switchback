@@ -1112,6 +1112,7 @@ test('multi-date requests: a driver asks for a date before it opens; only then, 
   await assertSucceeds(getDoc(d(me, `contests/later/requests/${uid}`)));
   await assertFails(getDoc(d(as(users.driver2), `contests/later/requests/${uid}`)), 'not someone else\'s');
   await assertSucceeds(getDoc(d(as(users.mod), `contests/later/requests/${uid}`)), 'organizers see requests');
+  await assertFails(getDoc(d(as(users.desk), `contests/later/requests/${uid}`)), 'requests carry an email');
   await assertFails(setDoc(d(as(users.driver2), `contests/later/requests/${uid}`), req(users.driver2)), 'only under your own id');
   await assertFails(setDoc(d(me, `contests/open/requests/${uid}`), req(users.driver)), 'an open date gets an entry, not a request');
   await assertFails(setDoc(d(me, `contests/auto/requests/${uid}`), req(users.driver)), 'not for an unpublished event');
@@ -1149,4 +1150,48 @@ test('returning list: organizers manage it; drivers can only look up themselves'
   await assertSucceeds(getDoc(d(as(users.driver2), 'returning/comp1~driver2@example.com')), 'your own, even when you aren\'t on it');
   await assertFails(getDoc(d(as(users.driver2), 'returning/comp1~driver@example.com')), 'not someone else\'s');
   await assertSucceeds(deleteDoc(d(mod, 'returning/comp1~old@example.com')));
+});
+
+test('emails: the person, organizers and moderators with contact details only; judges, other drivers and visitors never', async () => {
+  const p = 'contests/open/contacts/driver1', mail = users.driver.email;
+  await env.withSecurityRulesDisabled(async ctx => {
+    const put = (path, v) => setDoc(doc(ctx.firestore(), path), v);
+    await put(p, { email: mail, at: NOW });
+    await put('members/helper@example.com__comp1', { email: 'helper@example.com', compId: 'comp1', role: 'moderator', perms: ['contacts'], events: [], until: 0 });
+  });
+  for (const u of [users.driver, users.mod, users.admin, users.helper]) await assertSucceeds(getDoc(d(as(u), p)));
+  for (const u of [users.mod, users.admin, users.helper]) await assertSucceeds(getDocs(collection(as(u), 'contests/open/contacts')));
+  for (const db of [users.desk, users.marshal, users.head, users.judge, users.driver2, users.otherMod, users.expired, users.scoped].map(u => as(u)).concat(anon())) {
+    await assertFails(getDoc(d(db, p))); await assertFails(getDocs(collection(db, 'contests/open/contacts')));
+  }
+  for (const u of [users.desk, users.helper, users.driver2]) await assertFails(setDoc(d(as(u), p), { email: u.email, at: NOW }));
+  await assertFails(deleteDoc(d(as(users.helper), p)));
+  await assertFails(setDoc(d(as(users.driver), p), { email: 'other@example.com', at: NOW }));
+  await assertFails(setDoc(d(as(users.driver, false), p), { email: mail, at: NOW }));
+  await assertFails(setDoc(d(as(users.driver), p), { email: mail, at: NOW, x: 1 }));
+  await assertSucceeds(deleteDoc(d(as(users.mod), p))); await assertSucceeds(setDoc(d(as(users.mod), p), { email: mail, at: NOW }), 'undo of a deleted registration');
+});
+
+test('emails: a registration is saved without one, together with the contact record; an old app can still send it along', async () => {
+  const me = as(users.driver2), p = 'contests/open/entries/driver2', { email, ...noMail } = entry(users.driver2), both = db => { const b = writeBatch(db); b.set(d(db, p), noMail); b.set(d(db, 'contests/open/contacts/driver2'), { email, at: NOW }); return b.commit(); };
+  await assertFails(both(as(users.driver)));
+  await assertSucceeds(both(me)); await assertSucceeds(both(me));
+  await assertSucceeds(setDoc(d(me, p), entry(users.driver2)), 'old app');
+  await assertFails(setDoc(d(me, p), entry(users.driver2, { email: 'someone@else.com' })));
+});
+
+test('emails: withdrawing after registration closed works whether or not the registration still has its email', async () => {
+  const p = 'contests/closed/entries/driver2', out = { counts: {}, withdrawn: true, ts: NOW + 1 }, { email, ...noMail } = entry(users.driver2);
+  const seedAs = v => env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), p), v)), me = as(users.driver2);
+  await seedAs(entry(users.driver2)); await assertSucceeds(setDoc(d(me, p), { ...noMail, ...out }));
+  await seedAs(noMail); await assertSucceeds(setDoc(d(me, p), { ...noMail, ...out }));
+  await seedAs(noMail); await assertFails(setDoc(d(me, p), { ...noMail, ...out, email: 'x@example.com' }));
+});
+
+test('same-person links: the event\'s team reads them, only the server writes them; anyone can ask for the rules version', async () => {
+  await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), 'contests/open/links/same'), { same: { a: 'b' } }));
+  await assertSucceeds(getDoc(d(as(users.desk), 'contests/open/links/same')));
+  for (const db of [as(users.judge), as(users.driver), anon()]) await assertFails(getDoc(d(db, 'contests/open/links/same')));
+  for (const u of [users.desk, users.mod, users.driver]) await assertFails(setDoc(d(as(u), 'contests/open/links/same'), { same: {} }));
+  await assertSucceeds(getDoc(d(anon(), 'rulesVersion/contacts'))); await assertFails(setDoc(d(as(users.admin), 'rulesVersion/contacts'), { a: 1 }));
 });

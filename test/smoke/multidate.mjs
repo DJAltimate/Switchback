@@ -77,6 +77,7 @@ const j = await entry('jan'), f = await entry('feb'), m = await doc(`contests/ma
 check(j?.counts.ksjan === 1 && j.counts.kmjan === 1, 'this date is saved');
 check(f?.counts.xfeb === 1 && Object.keys(f.counts).length === 1 && f.answers.qlunch === 'Yes' && f.judge === 'learn' && f.kidIds?.length === j.kidIds?.length, 'February gets its own entry, with its own class ids, same answers');
 check(m?.entry?.counts?.ksmar === 1 && m.entry.counts.kmmar === 1 && m.uid === me, 'March, not open yet, is saved as a request');
+check([j, f, m?.entry].every(e => e && !('email' in e)) && (await doc(`contests/jan/contacts/${me}`))?.email === 'admin@example.com' && (await doc(`contests/feb/contacts/${me}`))?.email === 'admin@example.com', 'the email is kept apart from the registrations');
 check(s?.seriesId === 'w1' && s.compId === 'pr', 'the whole-series sign-up is saved');
 check(!(await entry('fun')), 'the unticked fun run is left alone');
 check((await page.innerText('#rmsg')).includes('doesn\u2019t run'), 'it says February doesn\u2019t run a class');

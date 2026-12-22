@@ -4,6 +4,7 @@
 //   GET  /api/backups (admin)         list backups;  GET /api/backups/<name> (admin) download one;  POST /api/backups (admin) back up now
 //   cron (every 10 min)              results and prizes emails that are due (resultsmail.js), then registration timing (regjobs.js),
 //                                     then multi-date registration (multijobs.js)
+//   cron (every 10 min), last        drivers' emails of events not done yet move to their own records (contacts.js)
 //   cron (nightly)                    back up everything to R2, keep 30 days, and sweep every open registration's waitlist.
 import {digestTick} from './sponsorupdate.js';
 import {hasSA, getDoc, listDocs, patchDoc, allDocs} from './gfs.js';
@@ -12,6 +13,7 @@ import {regChanged} from './regchange.js';
 import * as gfs from './gfs.js';
 import {regState} from '../public/lib/regwindow.js';
 import {regTick} from './regjobs.js';
+import {emailsTick, moveEmails, emailOf, sweep, SWEEP_COST} from './contacts.js';
 import {resultsTick} from './resultsmail.js';
 import {multiTick} from './multijobs.js';
 import {sponsorTick} from './sponsorjobs.js';
@@ -30,7 +32,7 @@ export async function syncContest(env, cid, site, moved = []) {
   for (const p of promotions(entries, classes)) {
     const e = entries.find(x => x.id === p.entryId); if (!e?.wait?.[p.classId]) continue;
     const counts = {...(e.counts || {}), [p.classId]: (e.counts?.[p.classId] || 0) + p.n}, wait = {...e.wait}; delete wait[p.classId];
-    try { await patchDoc(env, `contests/${cid}/entries/${e.id}`, {counts, wait}, {updateTime: e._updateTime}); } catch (x) { continue; }   // changed meanwhile: next sync
+    try { e._updateTime = (await patchDoc(env, `contests/${cid}/entries/${e.id}`, {counts, wait}, {updateTime: e._updateTime}))?.updateTime; } catch (x) { continue; }   // changed meanwhile: next sync
     e.counts = counts; e.wait = wait; done.push({e, classId: p.classId, n: p.n});
   }
   // People an organizer moved in by hand get the same email.
@@ -39,12 +41,14 @@ export async function syncContest(env, cid, site, moved = []) {
   await patchDoc(env, `contests/${cid}/live/classes`, {use, at: Date.now()});
   for (const d of done) {
     const k = classes.find(x => x.id === d.classId) || {};
-    await mail(env, d.e.email, `You're in: ${k.name} at ${c.name}`, `<div style="font-family:system-ui,sans-serif;max-width:600px"><h2>A spot opened up. You're in!</h2>
+    await mail(env, await emailOf(env, cid, d.e), `You're in: ${k.name} at ${c.name}`, `<div style="font-family:system-ui,sans-serif;max-width:600px"><h2>A spot opened up. You're in!</h2>
       <p>Hi ${esc(String(d.e.name || '').split(' ')[0])}, you were on the waitlist for <b>${esc(k.name)}</b> at <b>${esc(c.name)}</b>, and a spot opened. You're now entered${d.n > 1 ? ` with ${d.n} drivers` : ''}.</p>
       <p>Entry fees are collected at check-in. If you can't make it any more, please update your registration so the next person can have the spot.</p>
       <p><a href="${site}/#/c/${cid}/register">See your registration</a></p></div>`);
   }
   if (done.length) await mail(env, env.ADMIN_EMAIL || env.BUG_EMAIL, `Waitlist: ${done.length} moved in at ${c.name}`, `<div style="font-family:system-ui,sans-serif"><p>Moved in from the waitlist:</p><ul>${done.map(d => `<li>${esc(d.e.name)}: ${esc((classes.find(x => x.id === d.classId) || {}).name)}</li>`).join('')}</ul></div>`);
+  // An older copy of the app still saves the email in the registration: move it to where only organizers can read it.
+  if (c.emailsAt) await moveEmails(env, cid, 'entries', entries).catch(() => {});   // changed meanwhile: next sync
   // Someone already checked in who gets a spot needs their new entry ticked at the desk, like any other change.
   for (const d of done.filter(d => d.e.present).slice(0, 3)) await regChanged(env, gfs, cid, d.e.id, site).catch(() => {});
   return {moved: done.length};
@@ -54,6 +58,8 @@ export async function onRegSync({request, env}) {
   let b = {}; try { b = await request.json(); } catch (e) {}
   if (!/^[\w-]{1,80}$/.test(b.cid || '')) return json({error: 'bad request'}, 400);
   const moved = (Array.isArray(b.moved) ? b.moved : []).slice(0, 5).filter(m => /^[\w-]{1,128}$/.test(m?.entryId || '') && /^[\w-]{1,40}$/.test(m?.classId || ''));
+  // A judge just unlocked: work out whether they are also one of the drivers under another account.
+  if (b.judge) { try { const c = await getDoc(env, `contests/${b.cid}`); if (c?.emailsAt) await sweep(env, c); return json({ok: true}); } catch (e) { return json({error: e.message}, 500); } }
   try { return json(await syncContest(env, b.cid, new URL(request.url).origin, moved)); } catch (e) { return json({error: e.message}, 500); }
 }
 
@@ -105,10 +111,12 @@ export async function scheduled(event, env, ctx) {
       try { await resultsTick(env, Date.now(), budget); } catch (e) {}
       if (budget.left >= 20) { try { await regTick(env, Date.now(), budget); } catch (e) {} }
       if (budget.cs) { try { await multiTick(env, Date.now(), budget, budget.cs); } catch (e) {} }
+      if (budget.cs) { try { await emailsTick(env, Date.now(), budget, budget.cs); } catch (e) {} }
       return;
     }
     if (event.cron === env.CRON_SWEEP || /^30 /.test(event.cron || '')) {
-      try { if (hasSA(env)) { const cs = await listDocs(env, 'contests'); for (const c of cs.filter(x => regState(x).open)) await syncContest(env, c.id, env.SITE_URL || 'https://events.minirockrumble.com'); } } catch (e) {}
+      try { if (hasSA(env)) { const cs = await listDocs(env, 'contests'), open = cs.filter(x => regState(x).open); for (const c of open) await syncContest(env, c.id, env.SITE_URL || 'https://events.minirockrumble.com');
+        let left = 46 - 5 * open.length; for (const c of cs.filter(x => x.emailsAt && regState(x).why !== 'ended')) { if ((left -= SWEEP_COST) < 0) break; await sweep(env, c).catch(() => {}); } } } catch (e) {}
       return;
     }
     if (!hasSA(env) || !env.BACKUPS) return;   // not set up yet

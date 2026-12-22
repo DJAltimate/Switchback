@@ -3,6 +3,7 @@
 // day. Who gets what is in lib/resultsmail.js; the server (src/resultsmail.js) does the sending and keeps
 // contest.resultsMail up to date.
 import {mailPlan, personEmail, holdUntil, winKey} from './lib/resultsmail.js';
+import {withEmails} from './lib/contacts.js';
 import {tzOf} from './lib/regwindow.js';
 import {ask} from './lib/ask.js';
 let G = {}, PV = null, busy = false;
@@ -12,7 +13,7 @@ export function initResultsMail(g) {
   document.addEventListener('click', e => { const t = e.target.closest('[data-rm]'); if (t) click(t).catch(x => G.toast('Could not do that: ' + (x?.message || x))); });
   document.addEventListener('change', e => { if (e.target.id === 'rm_who') showEmail(); });
 }
-const data = codes => ({c: {...G.ST.c, id: G.ST.cid}, entries: G.ST.entries || [], runs: G.ST.runs || [], scores: G.ST.scores || [], prizes: G.ST.prizes || [], codes: codes || {}});
+const data = codes => ({c: {...G.ST.c, id: G.ST.cid}, entries: withEmails(G.ST.entries, G.ST.contacts), runs: G.ST.runs || [], scores: G.ST.scores || [], prizes: G.ST.prizes || [], codes: codes || {}});
 const when = ms => new Intl.DateTimeFormat('en-US', {timeZone: tzOf(G.ST.c), weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'}).format(new Date(ms));
 const clock = ms => new Intl.DateTimeFormat('en-US', {timeZone: tzOf(G.ST.c), hour: 'numeric', minute: '2-digit'}).format(new Date(ms));
 const nextReset = () => (Math.floor(G.now() / 864e5) + 1) * 864e5;   // the email plan's day starts at midnight UTC
