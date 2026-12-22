@@ -3,14 +3,16 @@ import {fmtTime} from './lib/scoring.js';
 import {pedigreeFrom, mergePedigree, pedigreeLine, recordOf, recordTotals, ownerMark} from './lib/pedigree.js';
 import {myLines, driversOf, summary, compareTrucks, truckTitles, runReport, finished, MIN_RUNS} from './lib/driverstats.js';
 import {driverBadges, badgeLines, badgeNews, KEEPER} from './lib/badges.js';
-// My stats (#/me/stats), badges (#/me/badges), truck comparison (#/me/trucks), one truck's history (#/me/truck/{carId}) and run reports (#/me/run/{cid}/{classId}/{runId}).
+import {initGoalSetup, loadGoals, loadSetups, goalsHTML, setupHTML, formOpen, closeForm} from './goalsetup.js';
+// My stats (#/me/stats), badges (#/me/badges), goals (#/me/goals), truck comparison (#/me/trucks), one truck's history (#/me/truck/{carId}) and run reports (#/me/run/{cid}/{classId}/{runId}).
 // Everything comes from contests/{cid}/results (see lib/driverstats.js), so only classes whose results are final count.
 // Private: a signed-in person sees their own runs and their youth drivers' runs, nobody else's.
 let G = {}, AT = '', NEWS = {}, D = null, V = {driver: '', season: '', cls: '', a: '', b: ''};
 export function initMyStats(deps) {
   G = deps;
   addEventListener('hashchange', () => { if (location.hash !== AT) AT = ''; });
-  document.addEventListener('change', e => { const t = e.target.closest('[data-dst]'); if (!t || !D) return; V[t.dataset.dst] = t.value; if (t.dataset.dst === 'driver') { V.cls = V.a = V.b = ''; } draw(); });
+  document.addEventListener('change', e => { const t = e.target.closest('[data-dst]'); if (!t || !D) return; V[t.dataset.dst] = t.value; if (t.dataset.dst === 'driver') { V.cls = V.a = V.b = ''; closeForm(); } draw(); });
+  initGoalSetup(deps, {data: () => D, draw, driver: () => ({key: V.driver.slice(D.uid.length + 1), lines: D.lines.filter(l => l.driver === V.driver)})});
 }
 const esc = s => G.esc(s), $ = s => document.querySelector(s);
 const ord = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
@@ -47,10 +49,16 @@ async function badgeData(uid, events) {
   old.forEach(e => { if (e.contest.vote?.state === 'done' && Object.values(e.contest.vote.winnerTrucks || {}).some(t => t?.uid === uid)) shine.push({...ev(e), win: true}); });
   for (const e of old) { if (!e.entry || !e.date || e.date > today || (shine[0] && shine[0].date <= e.date)) continue;
     const s = await G.db().get(`contests/${e.contest.id}/ssEntries/${uid}`).catch(() => { events.missed = true; }); if (s) { shine.unshift(ev(e)); break; } }
-  const judged = old.map(e => ({...ev(e), n: e.results.reduce((t, d) => t + (Number(d.judges?.[uid]) || 0), 0)})), seasons = {};
+  const judged = old.map(e => ({...ev(e), n: e.results.reduce((t, d) => t + (Number(d.judges?.[uid]) || 0), 0)}));
+  return {had, canSave: seenDoc !== undefined && navigator.onLine !== false, shine, judged, seasons: seasonsHeld()};
+}
+
+// Which events of each season have been run (a class marked final), and whether the season is over.
+function seasonsHeld() {
+  const seasons = {};
   G.contests().forEach(c => { const id = G.seasonKey(c); if (!id || c.countsSeason === false || c.published === false || !Object.values(c.prizeFinal || {}).some(Boolean)) return;
     (seasons[id] = seasons[id] || {over: G.seasonOver(id), held: []}).held.push(c.id); });
-  return {had, canSave: seenDoc !== undefined && navigator.onLine !== false, shine, judged, seasons};
+  return seasons;
 }
 
 export async function statsPage(app, p, unsubs) {
@@ -58,7 +66,7 @@ export async function statsPage(app, p, unsubs) {
   if (!user) { D = null; app.innerHTML = '<div class="card"><h1>My stats</h1><p>Sign in to see your stats.</p><a class="btn pri" href="#/signin">Sign in</a></div>'; return; }
   const here = location.hash; if (D?.uid !== user.uid) { D = null; V = {driver: '', season: '', cls: '', a: '', b: ''}; }
   V.page = p[1]; V.run = p.slice(2);
-  if (AT !== here) { window.scrollTo(0, 0); NEWS = {}; if (D) D.extra = null; }   // a new visit, perhaps opened from far down another page
+  if (AT !== here) { window.scrollTo(0, 0); NEWS = {}; closeForm(); if (D) D.extra = D.goals = null; }   // a new visit, perhaps opened from far down another page
   AT = here;
   if (D) draw(); else app.innerHTML = '<div class="card"><h1>My stats</h1><p class="muted">Loading\u2026</p></div>';
   let turn = 0;
@@ -68,8 +76,10 @@ export async function statsPage(app, p, unsubs) {
     const car = V.page === 'truck' ? await G.db().get(`profiles/${user.uid}/cars/${V.run[0]}`).catch(() => null) : null;
     const extra = V.page === 'badges' ? await badgeData(user.uid, events) : null;
     const titles = ['truck', 'badges'].includes(V.page) ? await titlesFor(user.uid, events) : [];
+    const goals = V.page === 'goals' ? await loadGoals(user.uid) : null, setups = V.page === 'truck' ? await loadSetups(user.uid, V.run[0]) : null;
     if (mine !== turn || location.hash !== here || G.user()?.uid !== user.uid) return;
-    D = {uid: user.uid, events, lines: myLines(events, user.uid), car, carId: V.page === 'truck' ? V.run[0] : '', titles, extra}; draw();
+    D = {uid: user.uid, events, lines: myLines(events, user.uid), car, carId: V.page === 'truck' ? V.run[0] : '', titles, extra, goals, setups, page: V.page};
+    if (!formOpen()) draw();   // never redraw over something they're typing
   };
   let t = null; const soon = () => { clearTimeout(t); t = setTimeout(() => load().catch(() => {}), 150); };
   unsubs.push(G.onContests(soon), G.onComps(soon), () => { clearTimeout(t); turn++; });
@@ -77,11 +87,11 @@ export async function statsPage(app, p, unsubs) {
 }
 
 function draw() {
-  const app = $('#app'); if (!app || !D || !/^#\/me\/(stats|badges|trucks?|run)/.test(location.hash)) return;
-  app.innerHTML = V.page === 'badges' ? badgesHTML() : V.page === 'run' ? runHTML() : V.page === 'truck' ? truckHTML() : V.page === 'trucks' ? trucksHTML() : statsHTML();
+  const app = $('#app'); if (!app || !D || !/^#\/me\/(stats|badges|goals|trucks?|run)/.test(location.hash)) return;
+  app.innerHTML = V.page === 'badges' ? badgesHTML() : V.page === 'goals' ? goalsPage() : V.page === 'run' ? runHTML() : V.page === 'truck' ? truckHTML() : V.page === 'trucks' ? trucksHTML() : statsHTML();
 }
 const back = (href, label) => `<p><a href="${href}">\u2190 ${label}</a></p>`;
-const tabs = on => `<div class="tabs"><a class="tab ${on === 'stats' ? 'on' : ''}" href="#/me/stats">Stats</a><a class="tab ${on === 'badges' ? 'on' : ''}" href="#/me/badges">Badges</a><a class="tab ${on === 'trucks' ? 'on' : ''}" href="#/me/trucks">Compare trucks</a></div>`;
+const tabs = on => `<div class="tabs"><a class="tab ${on === 'stats' ? 'on' : ''}" href="#/me/stats">Stats</a><a class="tab ${on === 'badges' ? 'on' : ''}" href="#/me/badges">Badges</a><a class="tab ${on === 'goals' ? 'on' : ''}" href="#/me/goals">Goals</a><a class="tab ${on === 'trucks' ? 'on' : ''}" href="#/me/trucks">Compare trucks</a></div>`;
 const pick = (key, label, opts, val) => `<label class="ms-pick"><span class="sub">${label}</span><select data-dst="${key}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === val ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
 const empty = '<div class="card"><p><b>No results yet.</b></p><p class="sub">Your stats start with your first scored run. Runs count once the organizer marks that class\u2019s results final.</p></div>';
 
@@ -129,11 +139,19 @@ function statsHTML() {
 }
 
 const when = a => a ? [a.event, a.date && new Date(a.date + 'T12:00:00').toLocaleDateString('en-US', {month: 'short', year: 'numeric'})].filter(Boolean).join(', ') : '';
-function badgesHTML() {
-  const head = `${back('#/me', 'My garage')}<h1>Badges</h1>${tabs('badges')}`, X = D.extra; if (!X) return head + '<p class="muted">Loading\u2026</p>';
+// Drivers to pick from when a page works without results too: always the account holder, then each youth driver with runs.
+function pickDriver() {
   const self = D.uid + '#self', drivers = driversOf(D.lines, 'Me'); if (!drivers.some(d => d.self)) drivers.unshift({id: self, self: true, name: 'Me'});
   if (!drivers.some(d => d.id === V.driver)) V.driver = self;
-  const me = V.driver === self, key = V.driver.slice(D.uid.length + 1);
+  return drivers.length > 1 ? `<div class="row ms-picks">${pick('driver', 'Driver', drivers.map(d => [d.id, d.name]), V.driver)}</div>` : '';
+}
+function goalsPage() {
+  const head = `${back('#/me', 'My garage')}<h1>Goals</h1>${tabs('goals')}`; if (D.page !== 'goals') return head + '<p class="muted">Loading\u2026</p>';
+  return head + pickDriver() + goalsHTML(D.goals, seasonsHeld());
+}
+function badgesHTML() {
+  const head = `${back('#/me', 'My garage')}<h1>Badges</h1>${tabs('badges')}`, X = D.extra; if (!X) return head + '<p class="muted">Loading\u2026</p>';
+  const picker = pickDriver(), me = V.driver === D.uid + '#self', key = V.driver.slice(D.uid.length + 1);
   const list = driverBadges({lines: badgeLines(D.lines.filter(l => l.driver === V.driver), D.events), titles: D.titles.filter(t => t.driver === V.driver), seasons: X.seasons, shine: X.shine, judged: X.judged, self: me});
   // Compare with what they saw last time, once per visit. A half-loaded page never says a badge is gone.
   const news = NEWS[key] = NEWS[key] || badgeNews(list, X.had[key]);
@@ -143,7 +161,7 @@ function badgesHTML() {
   const card = b => { const lv = b.id === 'keeper' && b.level ? ` ${KEEPER[b.level - 1].toLocaleString('en-US')}` : '', more = b.id === 'keeper' && b.level && b.level < KEEPER.length, bar = (!b.got && b.of > 1) || more;
     return `<div class="bdg ${b.got ? 'got' : ''}"><span class="bdg-m" aria-hidden="true">${b.got ? '\u2605' : '\u{1F512}'}</span><div class="grow"><b>${esc(b.name)}${lv}</b>${b.got && news.fresh.includes(b.id) ? ' <span class="pill">New</span>' : ''}<div class="sub">${esc(b.how)}</div>
       ${b.got ? `<div class="sub bdg-at">Unlocked: ${esc(when(b.at))}</div>` : b.note ? `<div class="sub">${esc(b.note)}</div>` : ''}${bar ? `<div class="bdg-p"><i style="width:${Math.round(Math.min(1, b.n / b.of) * 100)}%"></i></div><div class="sub">${b.n} of ${b.of.toLocaleString('en-US')}</div>` : ''}</div></div>`; };
-  return `${head}${drivers.length > 1 ? `<div class="row ms-picks">${pick('driver', 'Driver', drivers.map(d => [d.id, d.name]), V.driver)}</div>` : ''}
+  return `${head}${picker}
     ${lost.length ? `<p class="note"><b>${lost.map(b => esc(b.name)).join(', ')}:</b> ${lost.length > 1 ? 'these changed' : 'this changed'} because a score was corrected or a class was reopened. If the final results still earn it, it comes back by itself.</p>` : ''}
     ${D.events.missed ? '<p class="note">Some events didn\u2019t load, so a badge may be missing here. Check your connection and open this page again.</p>' : ''}
     <div class="card row ms-head"><span class="ms-big">${n} of ${list.length}</span><span class="sub grow">badges unlocked. They come from judged results, once a class is final.</span></div>
@@ -168,6 +186,7 @@ function truckHTML() {
       : had ? `<div class="card"><h3>Who ran it</h3><table class="ms-own"><thead><tr><td></td><th scope="col">You</th><th scope="col">Before you</th><th scope="col">Total</th></tr></thead><tbody>${LINES.map(([l, f]) => `<tr><th scope="row">${l}</th><td>${f(me)}</td><td>${f(had)}</td><td><b>${f(all)}</b></td></tr>`).join('')}</tbody></table></div>`
       : `<div class="card"><h3>Record</h3>${[['Field beaten', field(me)], ['Finished runs', `${me.finished} of ${me.runs}`], ['Clean runs (no penalties)', `${me.clean} of ${me.runs}`], ['Best finish', ord(me.bestPlace)]].map(([l, v]) => `<div class="ms-line"><span>${l}</span><b>${v}</b></div>`).join('')}</div>`}
     ${won.length ? `<div class="card"><h3>Trophies</h3>${won.map(p => `<div class="ms-line"><span>${esc(pedigreeLine(p))}</span></div>`).join('')}</div>` : ''}
+    ${setupHTML(D.setups, lines, !!c)}
     ${lines.length ? `<h2>${had ? 'Your runs' : 'Runs'}</h2>${[...lines].reverse().map(l => runCard(l, true)).join('')}` : ''}`;
 }
 

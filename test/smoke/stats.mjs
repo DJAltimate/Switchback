@@ -57,11 +57,12 @@ docs['profiles/demo-admin/cars/g1'] = {name: 'Blue Bronco', number: '27', model:
 docs['competitions/stc'] = {name: 'Rumble Club', published: true, seasonsMigrated: true};
 docs['seasons/stc-s1'] = {compId: 'stc', name: 'Fall 2026', start: '2026-11-01', end: '2026-11-30', published: true, points: [25, 20, 16], bestN: 1, minPct: 60, awards: true, final: true, series: [{id: 'sx1', name: 'Rock Series', points: [], bestN: 0, minRule: 'none', awards: true, prizes: false, final: true}]};
 docs['contests/st2'].seriesId = 'sx1';
+docs['seasons/stc-s2'] = {compId: 'stc', name: 'Winter now', start: '2026-12-01', end: '2099-01-01', published: true, points: [25], bestN: 0, minPct: 60, awards: false, final: false};
 [0, 1, 2, 3].forEach(i => Object.assign(docs['contests/st' + i], {compId: 'stc', seasonId: 'stc-s1'}));
 const other = await ctx.newPage(); await other.goto(base + 'favicon.svg');
 const edit = patch => other.evaluate(patch => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'); Object.entries(patch).forEach(([k, v]) => { d[k] = {...d[k], ...v}; }); localStorage.setItem('rcc_demo', JSON.stringify(d)); }, patch);
 const saved = cid => page.evaluate(k => JSON.parse(localStorage.getItem('rcc_demo'))[k] || null, `contests/${cid}/results/k`);
-const text = () => page.innerText('#app'), shot = async n => SHOTS ? (await page.addStyleTag({content: '#toast, .toast{display:none!important}'}), page.screenshot({path: join(SHOTS, n + '.png'), fullPage: true})) : null;
+const text = () => page.innerText('#app'), shot = async n => { if (!SHOTS) return; const css = await page.addStyleTag({content: '#toast{display:none!important}'}); await page.screenshot({path: join(SHOTS, n + '.png'), fullPage: true}); await css.evaluate(x => x.remove()); };
 await edit(docs);
 for (const i of [0, 1, 2, 3]) {   // opening each event as its organizer saves its final results
   await page.goto(`${base}#/c/st${i}/dash`);
@@ -100,6 +101,25 @@ check(/of 27/.test(t) && /^got.*New.*Rumble 3, Nov 2026/.test(await badge('Top o
 check(/^got/.test(await badge('Iron Crawler')) && /^locked/.test(await badge('Gavel')), 'whole-season and judging badges');
 await page.selectOption('[data-dst=driver]', {label: 'Mia'}); await page.waitForTimeout(100); check(/of 23/.test(await text()) && !(await badge('Gavel')), 'a youth driver has their own badges');
 await page.goto(base + '#/me'); await page.waitForSelector('#hist a'); await page.goto(base + '#/me/badges'); await page.waitForSelector('.bdg'); check(!/New/.test(await badge('Top of the Rock')), 'a badge is new only once');
+
+// goals: set one, see how it's going, remove it and undo
+await page.click('a[href="#/me/goals"]'); await page.waitForSelector('[data-gsa=goaladd]'); await page.selectOption('[data-dst=driver]', {label: 'Me'}); await page.click('[data-gsa=goaladd]'); await page.fill('#gs_target', '2'); await page.waitForTimeout(100);
+await edit({'contests/st3': {about: 'changed'}}); await page.waitForTimeout(700); check(await page.inputValue('#gs_target').catch(() => '') === '2', 'a change at an event doesn\'t wipe a goal being typed');
+await page.click('[data-gsa=goalsave]'); await page.waitForSelector('.gs-goal'); t = await text();
+check(/2 or fewer gate touches per run/.test(t) && /Winter now/.test(t) && /Just started/.test(t), 'a season goal starts with the running season');
+await page.click('[data-gsa=goaladd]'); await page.selectOption('#gs_type', 'win'); await page.click('[data-gsa=goalsave]'); await page.waitForTimeout(100);
+await page.click('[data-gsa=goaladd]'); await page.selectOption('#gs_type', 'every'); await page.click('[data-gsa=goalsave]'); await page.waitForTimeout(100);
+check((await page.$$('.gs-goal')).length === 3 && !(await page.$('[data-gsa=goaladd]')), 'three goals at a time');
+await edit({'profiles/demo-admin/private/goals': {list: [{id: 'a', driver: 'self', type: 'gate', target: 2, season: 'stc-s1', from: '2026-10-01'}, {id: 'b', driver: 'self', type: 'podium', target: 5, season: '', from: '2026-10-01'}, {id: 'c', driver: 'self', type: 'field', target: 40, season: '', from: '2026-10-01'}]}});
+await page.goto(base + '#/me/stats'); await page.waitForSelector('.ms-tiles'); await page.goto(base + '#/me/goals'); await page.waitForSelector('.gs-goal'); t = await text(); await shot('goals');
+check(/Reached/.test(t) && /1\.6 at the end/.test(t) && /Rumble 1: 3\.5/.test(t) && /2 of 5/.test(t), 'goals show progress from final results');
+await page.click('.gs-goal [data-gsa=goaldel]'); await page.click('#toastundo'); await page.waitForTimeout(200); check((await page.$$('.gs-goal')).length === 3, 'removing a goal can be undone');
+// setup log: two setups split the truck's results
+await page.goto(base + '#/me/truck/g1'); await page.click('[data-gsa=setadd]'); await page.fill('#gs_date', '2026-10-01'); await page.fill('#gs_tires', 'Stock tires'); await page.fill('#gs_battery', '2S 350'); await page.click('[data-gsa=setsave]');
+await page.click('[data-gsa=setadd]'); check(await page.inputValue('#gs_battery') === '2S 350', 'a new setup starts from the last one');
+await page.fill('#gs_date', '2026-11-03'); await page.fill('#gs_tires', 'Soft <b>1.0</b>'); await page.click('[data-gsa=setsave]'); await page.waitForTimeout(100); t = await text(); await shot('setup');
+check(/Soft <b>1\.0<\/b>\s*changed\s*was Stock tires/.test(t) && /2 runs . beat 6 of 8/.test(t) && /2 runs . beat 1 of 8/.test(t), 'the setup log shows what changed and the results of each');
+await page.goto(base + '#/me'); await page.waitForSelector('#hist a');
 
 await page.goto(base + '#/c/st3/dash'); await page.waitForTimeout(500);
 await edit({'contests/st3/scores/s1': {total: -90}}); await page.waitForTimeout(3000);
