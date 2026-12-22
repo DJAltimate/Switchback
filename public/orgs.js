@@ -326,10 +326,10 @@ function prizesBox(sc, s) {
 // The standings of a season or series, added up from every published event that counts for it.
 async function standingsFor(c, sc, counted) {
   const {se} = sc, events = []; let missed = false;
-  for (const e of counted.filter(x => x.published)) {
+  await Promise.all(counted.filter(x => x.published).map(async e => {
     try { const [runs, scores] = await Promise.all([G.db().list(`contests/${e.id}/runs`), G.db().list(`contests/${e.id}/scores`)]); events.push({id: e.id, name: e.name, date: eventStart(e) || '', classes: (e.classes || []).filter(k => classCounts(k, c.classes, se)), scoreButtons: e.scoreButtons || [], runs, scores}); } catch (x) { missed = true; }
-  }
-  events.sort((a, b) => a.date.localeCompare(b.date));
+  }));
+  events.sort((a, b) => a.date.localeCompare(b.date) || String(a.id).localeCompare(String(b.id)));
   const held = events.filter(e => e.scores.some(s => s.status === 'final')).length, all = counted.filter(x => x.published).length;
   const over = sc.final || seasonStatus(se, today()) === 'past';
   const min = sc.x ? seriesMinimum(over ? all : held, sc.x.minRule) : minOf(se, held, all);
@@ -340,20 +340,25 @@ const countedIn = (sc, evs) => evs.filter(e => contestSeasonId(e) === sc.se.id &
 // held for review or a tie waits for the organizer. entered = ids of the events they entered.
 const TITLES = {};
 export async function titlesOf(uid, entered) {
-  const out = [];
+  const out = [], want = [];
   for (const se of SEASONS) {
     const c = compById(se.compId); if (!c) continue;
     for (const sid of ['', ...seriesList(se).map(x => x.id)]) {
       const sc = scopeOf(se, sid); if (!sc.final || !sc.awards) continue;
       const counted = countedIn(sc, (G.contests() || []).filter(e => e.compId === c.id)); if (!counted.some(e => entered.includes(e.id))) continue;
-      const key = se.id + ':' + sc.id; if (!TITLES[key] || Date.now() - TITLES[key].at > 300e3) TITLES[key] = await standingsFor(c, sc, counted);
-      if (TITLES[key].missed) { delete TITLES[key]; continue; }   // an event didn't load: no title on part of the results
-      TITLES[key].s.byClass.forEach(k => {
-        const w = prizePlaces(k.rows, tieDecision(se.ties, tieKey(sc.id, k.name), titleOf(k.rows).map(r => r.driver)))[1]; if (!w?.rows || se.prizeHold?.[holdKey(sc.id, k.name, 1)]) return;
-        w.rows.filter(r => r.driver.startsWith(uid + '#')).forEach(r => out.push({scope: sc.name, cls: k.name, driver: r.driver, co: !!w.co, date: TITLES[key].s.events.at(-1)?.date || '', events: Object.keys(r.perEvent)}));
-      });
+      // Standings read every run of the season, so they are kept for five minutes and shared by everything that asks meanwhile.
+      const key = se.id + ':' + sc.id; if (!TITLES[key] || Date.now() - TITLES[key].at > 300e3) TITLES[key] = {at: Date.now(), p: standingsFor(c, sc, counted)};
+      want.push({se, sc, key, had: TITLES[key]});
     }
   }
+  const got = await Promise.all(want.map(w => w.had.p.catch(() => ({missed: true}))));
+  want.forEach(({se, sc, key, had}, i) => {
+    if (got[i].missed) { if (TITLES[key] === had) delete TITLES[key]; return; }   // an event didn't load: no title on part of the results
+    got[i].s.byClass.forEach(k => {
+      const w = prizePlaces(k.rows, tieDecision(se.ties, tieKey(sc.id, k.name), titleOf(k.rows).map(r => r.driver)))[1]; if (!w?.rows || se.prizeHold?.[holdKey(sc.id, k.name, 1)]) return;
+      w.rows.filter(r => r.driver.startsWith(uid + '#')).forEach(r => out.push({scope: sc.name, cls: k.name, driver: r.driver, co: !!w.co, date: got[i].s.events.at(-1)?.date || '', events: Object.keys(r.perEvent)}));
+    });
+  });
   return out;
 }
 async function loadSeason(c, se, evs) {
