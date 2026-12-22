@@ -603,6 +603,24 @@ test('garage: profiles, trucks and saved addresses belong to their owner only', 
   await assertFails(setDoc(d(them, 'profiles/driver1/private/address'), { line1: 'x' }));
 });
 
+test('driver cards: anyone with the link reads one, nobody lists them, only its driver writes it', async () => {
+  const me = as(users.driver), them = as(users.driver2), id = 'driverCards/abcdefgh12345678', card = { uid: 'driver1', name: 'Pat D.', stats: { events: 2, runs: 3, wins: 1, podiums: 2, beat: 5, others: 9 }, badges: ['First Crawl'], trophies: [] };
+  await assertSucceeds(setDoc(d(me, id), card));
+  await assertSucceeds(getDoc(d(anon(), id)));
+  await assertFails(getDocs(collection(anon(), 'driverCards')), 'no listing');
+  await assertFails(getDocs(collection(me, 'driverCards')), 'no listing');
+  await assertFails(setDoc(d(them, id), { ...card, uid: 'driver2' }), 'can\'t take over a card');
+  await assertFails(setDoc(d(them, 'driverCards/zzzzzzzz12345678'), card), 'can\'t make one for somebody else');
+  await assertFails(setDoc(d(anon(), 'driverCards/zzzzzzzz12345678'), card));
+  await assertFails(setDoc(d(me, 'driverCards/short'), card), 'ids can\'t be guessable');
+  await assertFails(setDoc(d(me, id), { ...card, email: 'a@b.c' }), 'only what the card shows');
+  await assertFails(setDoc(d(me, id), { ...card, stats: { ...card.stats, penalties: 3 } }));
+  await assertFails(setDoc(d(me, id), { ...card, name: 'x'.repeat(61) }));
+  await assertFails(deleteDoc(d(them, id)));
+  await assertSucceeds(deleteDoc(d(me, id)));
+  await assertSucceeds(setDoc(d(me, id), card));
+  await assertSucceeds(deleteDoc(d(as(users.admin), id)));
+});
 test('garage: profile and truck fields are limited', async () => {
   const me = as(users.driver);
   await assertSucceeds(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', last: 'D', carNumber: '7', updatedAt: NOW }));

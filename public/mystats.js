@@ -2,6 +2,7 @@ import {eventStart} from './lib/regwindow.js';
 import {fmtTime} from './lib/scoring.js';
 import {pedigreeFrom, mergePedigree, pedigreeLine, recordOf, recordTotals, ownerMark} from './lib/pedigree.js';
 import {myLines, driversOf, summary, compareTrucks, truckTitles, runReport, finished, MIN_RUNS} from './lib/driverstats.js';
+import {cardPage, refreshCard} from './drivercard.js';
 import {announced} from './lib/awards.js';
 import {driverBadges, badgeLines, badgeNews, KEEPER} from './lib/badges.js';
 import {myLinks} from './walklinks.js';
@@ -58,6 +59,13 @@ async function badgeData(uid, events) {
   return {had, canSave: seenDoc !== undefined && navigator.onLine !== false, shine, judged, seasons: seasonsHeld()};
 }
 
+// Everything the account holder's own driver card can show (never a youth driver's results).
+export async function ownStats(uid) {
+  const events = await enteredEvents(uid, true), lines = myLines(events, uid).filter(l => l.driver === uid + '#self'), [X, all] = await Promise.all([badgeData(uid, events), titlesFor(uid, events)]);
+  const titles = all.filter(t => t.driver === uid + '#self');
+  return {lines, titles, shine: X.shine, missed: events.missed, entries: events.map(e => e.entry).filter(Boolean), badges: driverBadges({lines: badgeLines(lines, events), titles, seasons: X.seasons, shine: X.shine, judged: X.judged, self: true})};
+}
+
 // Which events of each season have been run (a class marked final), and whether the season is over.
 function seasonsHeld() {
   const seasons = {};
@@ -73,6 +81,7 @@ export async function statsPage(app, p, unsubs) {
   V.page = p[1]; V.run = p.slice(2);
   if (AT !== here) { window.scrollTo(0, 0); NEWS = {}; closeForm(); if (D) D.extra = D.goals = null; }   // a new visit, perhaps opened from far down another page
   AT = here;
+  if (V.page === 'card') { D = null; return cardPage(app, unsubs, `${back('#/me', 'My garage')}<h1>Driver card</h1>${tabs('card')}`); }
   if (D) draw(); else app.innerHTML = '<div class="card"><h1>My stats</h1><p class="muted">Loading\u2026</p></div>';
   let turn = 0;
   const load = async () => {
@@ -85,6 +94,7 @@ export async function statsPage(app, p, unsubs) {
     if (mine !== turn || location.hash !== here || G.user()?.uid !== user.uid) return;
     D = {uid: user.uid, events, lines: myLines(events, user.uid), car, carId: V.page === 'truck' ? V.run[0] : '', titles, extra, goals, setups, page: V.page};
     if (!formOpen()) draw();   // never redraw over something they're typing
+    refreshCard(user.uid).catch(() => {});
   };
   let t = null; const soon = () => { clearTimeout(t); t = setTimeout(() => load().catch(() => {}), 150); };
   unsubs.push(G.onContests(soon), G.onComps(soon), () => { clearTimeout(t); turn++; });
@@ -96,7 +106,7 @@ function draw() {
   app.innerHTML = V.page === 'badges' ? badgesHTML() : V.page === 'goals' ? goalsPage() : V.page === 'run' ? runHTML() : V.page === 'truck' ? truckHTML() : V.page === 'trucks' ? trucksHTML() : statsHTML();
 }
 const back = (href, label) => `<p><a href="${href}">\u2190 ${label}</a></p>`;
-const tabs = on => `<div class="tabs"><a class="tab ${on === 'stats' ? 'on' : ''}" href="#/me/stats">Stats</a><a class="tab ${on === 'badges' ? 'on' : ''}" href="#/me/badges">Badges</a><a class="tab ${on === 'goals' ? 'on' : ''}" href="#/me/goals">Goals</a><a class="tab ${on === 'trucks' ? 'on' : ''}" href="#/me/trucks">Compare trucks</a></div>`;
+const tabs = on => `<div class="tabs"><a class="tab ${on === 'stats' ? 'on' : ''}" href="#/me/stats">Stats</a><a class="tab ${on === 'badges' ? 'on' : ''}" href="#/me/badges">Badges</a><a class="tab ${on === 'goals' ? 'on' : ''}" href="#/me/goals">Goals</a><a class="tab ${on === 'trucks' ? 'on' : ''}" href="#/me/trucks">Compare trucks</a><a class="tab ${on === 'card' ? 'on' : ''}" href="#/me/card">Driver card</a></div>`;
 const pick = (key, label, opts, val) => `<label class="ms-pick"><span class="sub">${label}</span><select data-dst="${key}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === val ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
 const empty = '<div class="card"><p><b>No results yet.</b></p><p class="sub">Your stats start with your first scored run. Runs count once the organizer marks that class\u2019s results final.</p></div>';
 
