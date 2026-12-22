@@ -170,6 +170,11 @@ test('seasons: anyone reads them; only the competition\'s organizers (or admin) 
   await assertSucceeds(setDoc(d(mod, 'seasons/w1'), ok));
   await assertSucceeds(getDoc(d(anon(), 'seasons/w1')));
   await assertSucceeds(updateDoc(d(mod, 'seasons/w1'), { final: true }));
+  const honors = { clean: { winners: [{ driver: 'u1#self', name: 'Al B.' }], at: 1 } };
+  await assertSucceeds(updateDoc(d(mod, 'seasons/w1'), { honors }));
+  await assertFails(updateDoc(d(mod, 'seasons/w1'), { honors: 'x' }), 'honors must be a map');
+  await assertFails(updateDoc(d(other, 'seasons/w1'), { honors }), 'not their competition');
+  await assertFails(updateDoc(d(as(users.driver), 'seasons/w1'), { honors }), 'drivers can\'t give themselves an award');
   await assertFails(updateDoc(d(mod, 'seasons/w1'), { compId: 'comp2' }), 'can\'t move a season to another competition');
   await assertFails(updateDoc(d(mod, 'seasons/w1'), { end: '2026-11-01' }), 'must end after it starts');
   await assertFails(setDoc(d(mod, 'seasons/x1'), { ...ok, compId: 'comp2' }), 'not their competition');

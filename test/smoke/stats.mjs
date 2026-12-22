@@ -121,6 +121,13 @@ await page.fill('#gs_date', '2026-11-03'); await page.fill('#gs_tires', 'Soft <b
 check(/Soft <b>1\.0<\/b>\s*changed\s*was Stock tires/.test(t) && /2 runs . beat 6 of 8/.test(t) && /2 runs . beat 1 of 8/.test(t), 'the setup log shows what changed and the results of each');
 await page.goto(base + '#/me'); await page.waitForSelector('#hist a');
 
+// season awards: the organizer sees who leads and announces; everyone else sees only the announced name
+const saw = () => page.innerText('.saw').then(t => t.replace(/\s+/g, ' ')).catch(() => '');
+await page.goto(base + '#/k/stc/s/stc-s1'); await page.waitForSelector('.saw'); t = await saw(); await page.locator('.saw').scrollIntoViewIfNeeded(); if (SHOTS) await page.addStyleTag({content: '#toast{visibility:hidden}'}).then(async x => { await page.locator('.saw').screenshot({path: join(SHOTS, 'awards.png')}); await x.evaluate(y => y.remove()); });
+check(/Most Improved.*Demo A\. beat 6% of the field, then 56%/.test(t) && /Cleanest Driver.*rival-three 0 penalty points per run over 4 runs/.test(t) && /Iron Crawler.*Demo A\., Mia/.test(t), 'organizers see who leads each season award');
+await page.click('.saw [data-saw=give][data-k=improved]'); await page.waitForSelector('.saw [data-saw=undo]'); check(/Demo A\. announced/.test(await saw()), 'an award is announced');
+await page.goto(base + '#/me/stats'); await page.waitForSelector('.ms-tiles'); await page.selectOption('[data-dst=driver]', {label: 'Me'}); check(/Fall 2026\s*Most Improved/.test(await text()), 'the winner sees it in My stats');
+
 await page.goto(base + '#/c/st3/dash'); await page.waitForTimeout(500);
 await edit({'contests/st3/scores/s1': {total: -90}}); await page.waitForTimeout(3000);
 check((await saved('st3'))?.rows[0].runId === 's1', 'a corrected score updates the saved results');
@@ -129,6 +136,11 @@ check(!(await saved('st3')), 'reopening a class takes its results out of the sta
 await page.goto(base + '#/c/st2/dash'); await page.waitForTimeout(500); await edit({'contests/st2': {prizeFinal: {k: null}}}); await page.waitForTimeout(3000);
 await page.goto(base + '#/me/badges'); await page.waitForSelector('.bdg'); await page.selectOption('[data-dst=driver]', {label: 'Me'}); t = await text(); await shot('badges-lost');
 check(/Top of the Rock[^:]*: these changed because a score was corrected/.test(t) && /^locked/.test(await badge('Top of the Rock')), 'a badge that a reopened class takes back is explained');
+await edit({'contests/st3/scores/s1': {total: 90, counts: {gate: 9}}, 'contests/st3/scores/s2': {total: 95, counts: {gate: 9, roll: 1}}, 'contests/st2/scores/s1': {total: 90, counts: {gate: 9}}, 'contests/st2/scores/s2': {total: 95, counts: {gate: 9, roll: 1}}});
+await page.goto(base + '#/'); await page.reload(); await page.goto(base + '#/k/stc/s/stc-s1'); await page.waitForSelector('.saw'); t = await saw();   // a reload signs the demo out
+check(/Most Improved: Demo A\./.test(t) && !/Cleanest|Announce|%/.test(t) && !(await page.$('[data-saw]')), 'signed out: only the announced award, no numbers or buttons');
+await page.goto(base + '#/signin'); await page.click('[data-a=google]'); await page.waitForFunction(() => !location.hash.startsWith('#/signin')); await page.goto(base + '#/k/stc/s/stc-s1'); await page.waitForSelector('.saw [data-saw]'); check(/results changed since/.test(await saw()), 'a corrected score flags an announced award');
+await page.click('.saw [data-saw=undo]'); await page.waitForTimeout(300); check(!/announced/.test((await saw()).replace(/until you announce.*?others\./, '')), 'an award can be taken back');
 check(!errors.length, 'no errors' + (errors.length ? ': ' + errors.join('; ') : ''));
 await browser.close(); server.close();
 console.log(fails ? `${fails} failed` : 'all passed');
