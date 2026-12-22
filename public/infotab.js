@@ -3,6 +3,7 @@
 import {paint} from './lib/paint.js';
 import {ckCodeHTML, myCard} from './qrcheckin.js';
 import {regState, regLine} from './lib/regwindow.js';
+import {regFor} from './early.js';
 import {sponsorStrip} from './sponsors.js';
 import {prizeInfoHTML} from './prizes.js';
 import {bisWinnersHTML} from './showshine.js';
@@ -23,7 +24,7 @@ function courseMapSVG(m) {
   </svg><div class="cmkey"><span style="--k:#1f7a14">Start</span><span style="--k:#d9480f">Numbered gate</span><span style="--k:#1c7ed6">Bonus</span><span class="sub">dashes: driving line</span></div>`;
 }
 function regBlock(c) {
-  const r = regState(c, G.now()); G.regTimer(c);
+  const r = regFor(c, G.now()); G.regTimer(c);
   if (r.open) return `<div class="row" style="align-items:center"><a class="btn pri" href="#/c/${G.ST.cid}/register">${G.ST.mine && !G.ST.mine.withdrawn ? 'My registration' : 'Register'}</a><span class="sub">${G.esc(regLine(r))}</span></div>`;
   return `<div class="row" style="align-items:center"><span class="pill w">${G.esc(regLine(r))}</span>${G.ST.mine && !G.ST.mine.withdrawn ? `<a class="btn sm" href="#/c/${G.ST.cid}/register">My registration</a>` : ''}</div>`;
 }

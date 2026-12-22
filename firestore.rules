@@ -56,7 +56,13 @@ service cloud.firestore {
       let t = request.time.toMillis();
       return c.get('regMode', '') == '' ? c.get('regOpen', false) == true
         : (c.regMode != 'closed' && (c.get('regUntil', 0) == 0 || t < c.get('regUntil', 0))
-           && (c.regMode == 'open' || (c.get('published', false) == true && t >= c.get('regFrom', 0))));
+           && (c.regMode == 'open' || (c.get('published', false) == true && (t >= c.get('regFrom', 0) || earlyOk(c, t)))));
+    }
+    // Returning drivers' early window: automatic mode, after regEarlyFrom, for someone on the competition's returning list
+    // (returning/{compId}~{email}: from check-in records, or added by an organizer).
+    function earlyOk(c, t) {
+      return c.regMode == 'auto' && c.get('regEarlyFrom', 0) > 0 && t >= c.get('regEarlyFrom', 0) && signedIn() && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/returning/$(c.get('compId', '') + '~' + request.auth.token.email.lower()));
     }
     // A request for a date whose registration hasn't opened yet (multi-date registration): the event is published, in
     // auto mode, and opens later. The server turns requests into entries when it opens.
@@ -337,9 +343,18 @@ service cloud.firestore {
       allow read: if (signedIn() && resource.data.uid == request.auth.uid) || isAdmin() || isOrg(resource.data.compId);
       allow create, update: if signedIn() && request.auth.token.email_verified == true && request.resource.data.uid == request.auth.uid
         && id == request.resource.data.compId + '~' + request.resource.data.seriesId + '~' + request.auth.uid
-        && request.resource.data.keys().hasOnly(['uid', 'email', 'name', 'compId', 'seriesId', 'seasonId', 'fromCid', 'ts'])
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'name', 'compId', 'seriesId', 'seasonId', 'fromCid', 'ts', 'seen'])
         && request.resource.data.email == request.auth.token.email;
       allow delete: if (signedIn() && resource.data.uid == request.auth.uid) || isAdmin() || isOrg(resource.data.compId);
+    }
+    // Returning drivers of a competition (early registration): returning/{compId}~{email}. The server adds drivers who
+    // checked in at an earlier event; organizers add or remove anyone. Drivers can see their own.
+    match /returning/{id} {
+      allow read: if (signedIn() && id.split('~').size() == 2 && id.split('~')[1] == request.auth.token.email.lower()) || isAdmin() || (resource != null && isOrg(resource.data.compId));
+      allow create, update: if (isAdmin() || isOrg(request.resource.data.compId)) && request.resource.data.email is string
+        && id == request.resource.data.compId + '~' + request.resource.data.email.lower()
+        && request.resource.data.keys().hasOnly(['compId', 'email', 'name', 'source', 'at']);
+      allow delete: if isAdmin() || isOrg(resource.data.compId);
     }
     // Reserved car numbers: numbers/{compId}~{classId}~{num}. Anyone can see who holds a number. A driver claims a free
     // number for themselves (or their youth driver); the holder can update or give it up; organizers manage them all.

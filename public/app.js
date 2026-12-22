@@ -52,6 +52,7 @@ import {ask} from './lib/ask.js';
 import {totals, slotWho, kidName, slotLabel, nick, carKey, slotCar, regChange, upAlert, soonAlert} from './lib/youth.js';
 import {calEvents, icsText, googleLinks} from './lib/ics.js';
 import {TZS, DEFAULT_TZ, tzOf, eventDays, eventStart, regState, regFields, regLine, fmtWhen, fmtDays, closeShown, liveWins} from './lib/regwindow.js';
+import {initEarly, regFor, isReturning} from './early.js';
 import {initSponsors, sponsorsPage, sponsorWork, watchSponsors, onSponsors, sponsorStrip, watchMine, onMine, mySponsorLinks} from './sponsors.js';
 import {initPrizes, prizesTab, prizeInfoHTML, prizeLine, applyPlan, setBisWinners, addPrize} from './prizes.js';
 import {initSS, ssRegInit, ssRegHTML, ssCheck, ssSnapshot, ssSaveFromForm, ssCheckinBit, shineTab, voteTvHTML, votePage, bisWinnersHTML} from './showshine.js';
@@ -71,6 +72,7 @@ initInfoTab({get $() { return $; }, get esc() { return esc; }, get db() { return
 initRunControl({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get disp() { return disp; }, get draw() { return draw; }, get slotsFor() { return slotsFor; }, get runCar() { return runCar; }, get patchRun() { return patchRun; }, get schedRows() { return schedRows; }, get schedRank() { return schedRank; }, get callable() { return callable; }, get dutyMap() { return dutyMap; }, get seatCourse() { return seatCourse; }, get now() { return now; }, get TWO() { return TWO; }, get seatDoc() { return seatDoc; }, get leadFirst() { return leadFirst; }, get toast() { return toast; }, get snapDocs() { return snapDocs; }});
 initCheckin({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get ST() { return ST; }, get TEAM() { return TEAM; }, get slotsFor() { return slotsFor; }, get baseRun() { return baseRun; }, get lateSlots() { return lateSlots; }, get joinLine() { return joinLine; }, get truckPick() { return truckPick; }, get kidNamesHTML() { return kidNamesHTML; }, get collectedOf() { return collectedOf; }});
 initRegister({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get shortDay() { return shortDay; }, get regTimer() { return regTimer; }, get youthIds() { return youthIds; }, get now() { return now; }, get toast() { return toast; }, contests: () => CONTESTS});
+initEarly({db: () => db, user: () => user, redraw: () => { if (ST.c && ['info', 'register'].includes(ST.tab)) { ST.drawn = null; draw(ST.tab); } }});
 initSeriesForm({db: () => db, get esc() { return esc; }, get toast() { return toast; }, contests: () => CONTESTS});
 initPublish({get saveJudgeBars() { return saveJudgeBars; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get TEAM() { return TEAM; }, get draw() { return draw; }, get DEVICE() { return DEVICE; }, get personName() { return personName; }, get isMe() { return isMe; }, get shortName() { return shortName; }, get fmtClock() { return fmtClock; }, get schedRows() { return schedRows; }, get swapBanner() { return swapBanner; }, get now() { return now; }, get toast() { return toast; }});
 initJudgeBars({get personName() { return personName; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get draw() { return draw; }, get runsNow() { return runsNow; }, get samePerson() { return samePerson; }, get swapBanner() { return swapBanner; }});
@@ -381,7 +383,7 @@ const dateStr = c => c.start
 const regPill = c => { const r = regState(c, now()); return r.open ? '<span class="pill">registration open</span>' : r.why === 'before' ? `<span class="pill w">registration opens ${esc(new Intl.DateTimeFormat('en-US', {timeZone: r.tz, month: 'short', day: 'numeric'}).format(new Date(r.from)))}</span>` : ''; };
 // Redraws the page when registration opens or closes while someone is looking at it.
 function regTimer(c) {
-  clearTimeout(ST.regT); const r = regState(c, now()), next = [r.from, r.until].filter(t => t > now()).sort((a, b) => a - b)[0];
+  clearTimeout(ST.regT); const r = regFor(c, now()), next = [r.why === 'before' && r.earlyFrom && isReturning(c.compId) ? r.earlyFrom : r.from, r.until].filter(t => t > now()).sort((a, b) => a - b)[0];
   if (next && next - now() < 864e5) ST.regT = setTimeout(() => { if (ST.c) { ST.drawn = null; draw(ST.tab); } }, next - now() + 500);
 }
 
@@ -686,13 +688,14 @@ function migrateDates(d) {
   }
   d.dates = (d.dates || []).filter(x => x && (x.date || x.label));
   if (!d.regMode) d.regMode = d.regOpen ? 'auto' : 'closed';
-  d.tz = tzOf(d); d.regOpenAt = d.regOpenAt || {date: '', time: ''}; d.regCloseAt = d.regCloseAt || {date: '', time: ''};
+  d.tz = tzOf(d); d.regOpenAt = d.regOpenAt || {date: '', time: ''}; d.regCloseAt = d.regCloseAt || {date: '', time: ''}; d.regEarlyAt = d.regEarlyAt || {date: '', time: ''};
 }
 const browserTz = () => { try { const z = Intl.DateTimeFormat().resolvedOptions().timeZone; return TZS.some(([k]) => k === z) ? z : DEFAULT_TZ; } catch (e) { return DEFAULT_TZ; } };
 function regNowHTML(d) {
   const s = regState({...d, ...regFields(d)}), {start} = eventDays(d), warn = [];
   if (!start) warn.push('Add the contest days so registration closes by itself after the event.');
   if (d.regMode === 'auto' && s.from && s.until && s.from >= s.until) warn.push('The opening time is after registration closes, so it will never open.');
+  if (d.regMode === 'auto' && d.regEarlyAt?.date && !regFields(d).regEarlyFrom) warn.push('The returning drivers\u2019 time needs to be before Opens, so it isn\u2019t used.');
   return `<div class="${s.open ? 'good' : 'note'}"><b>Right now:</b> ${esc(regLine(s))}${s.why === 'before' && s.until ? `, until ${esc(fmtWhen(closeShown(s.until, s.tz), s.tz))}` : ''}.</div>${warn.map(w => `<div class="note">${esc(w)}</div>`).join('')}`;
 }
 // ---------- share ----------
@@ -764,7 +767,7 @@ function youthIds(nk, names) {
     const id = 'y' + uid8() + uid8(); ST.newKids.push({id, nick: n}); return id;
   });
 }
-const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'regOpenAt', 'regCloseAt', 'start', 'end', 'dates', 'about', 'name', 'prizeFinal', 'prizeSkip', 'prizeNotified', 'prizeNotifiedTo', 'resultsMail', 'vote', 'recap', 'calSeq', 'seasonId', 'season', 'seriesId'];
+const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'regOpenAt', 'regCloseAt', 'regEarlyAt', 'regEarlyFrom', 'returningAt', 'requestsDone', 'start', 'end', 'dates', 'about', 'name', 'prizeFinal', 'prizeSkip', 'prizeNotified', 'prizeNotifiedTo', 'resultsMail', 'vote', 'recap', 'calSeq', 'seasonId', 'season', 'seriesId'];
 // Fields other screens change live (prizes, voting). Saving Setup keeps their current values instead of the copy it opened with.
 const LIVE_KEYS = ['prizeFinal', 'recap', 'prizeSkip', 'prizeNotified', 'prizeNotifiedTo', 'resultsMail', 'vote', 'showShine', 'raffle', 'regAnnounced', 'prizeOrder', 'prizeSeq', 'nudges'];
 const dayDiff = (a, b) => Math.round((Date.UTC(...b.split('-').map((x, i) => i === 1 ? x - 1 : +x)) - Date.UTC(...a.split('-').map((x, i) => i === 1 ? x - 1 : +x))) / 864e5);
@@ -845,6 +848,7 @@ function setup() {
   <div class="radio">${[['auto', 'Automatic: follow the dates below'], ['open', 'Open now'], ['closed', 'Closed now']].map(([v, l]) => `<label><input type="radio" name="regMode" data-p="regMode" value="${v}" ${D.regMode === v ? 'checked' : ''}> ${l}</label>`).join('')}</div>
   <div class="regat ${D.regMode === 'auto' ? '' : 'off'}" id="regat">
     <label class="f">Opens <span class="muted">(blank: as soon as the event is published)</span></label><div class="row"><input type="date" data-p="regOpenAt.date" value="${esc(D.regOpenAt?.date || '')}"><input type="time" data-p="regOpenAt.time" value="${esc(D.regOpenAt?.time || '')}"></div>
+    <label class="f">Returning drivers can register from <span class="muted">(optional, before Opens: drivers who checked in at an earlier event of this competition, and drivers you add on the competition page)</span></label><div class="row"><input type="date" data-p="regEarlyAt.date" value="${esc(D.regEarlyAt?.date || '')}"><input type="time" data-p="regEarlyAt.time" value="${esc(D.regEarlyAt?.time || '')}"></div>
     <label class="f">Closes early <span class="muted">(blank: when the last contest day ends)</span></label><div class="row"><input type="date" data-p="regCloseAt.date" value="${esc(D.regCloseAt?.date || '')}"><input type="time" data-p="regCloseAt.time" value="${esc(D.regCloseAt?.time || '')}"></div>
     <p class="sub">A blank time means midnight for opening, and the end of that day for closing. When registration opens on a set date, drivers from this competition’s past events get an email and a phone alert (if they turned alerts on) the day before, saying when it opens.</p></div>
   <p class="sub">${D.regMode === 'open' ? 'Open now still closes by itself when the last contest day ends.' : D.regMode === 'closed' ? 'Nobody can register until you change this. Staff can still add walk-ups at check-in.' : ''}</p>

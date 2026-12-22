@@ -6,6 +6,7 @@
 import {formOf} from './forms.js';
 import {regState, eventStart, fmtDays, fmtWhen} from './lib/regwindow.js';
 import {contestSeasonId, contestSeriesId, seriesById} from './orgs.js';
+import {regFor} from './early.js';
 import {dateChoices, mapChoices, startPicked, subId} from './lib/multidate.js';
 let G = {}, H = {};
 let D = {};   // {cid, list: null while loading, have: {cid: 'entry' | 'request'}, picked: Set, whole, wasWhole}
@@ -17,7 +18,7 @@ export function initDates(g, h) { G = g; H = h;
     else if (t.matches?.('[data-mwhole]')) { D.whole = t.checked; const s = startPicked(D.list, true); D.list.forEach(x => { if (x.group === 'series' && !D.have[x.c.id] && s.has(x.c.id)) t.checked ? D.picked.add(x.c.id) : D.picked.delete(x.c.id); }); draw(); }
   });
 }
-const choices = c => dateChoices(c, G.contests() || [], {seasonOf: contestSeasonId, seriesOf: contestSeriesId, state: x => regState(x, G.now()), quick: quickOn, form: formOf, startOf: eventStart});
+const choices = c => dateChoices(c, G.contests() || [], {seasonOf: contestSeasonId, seriesOf: contestSeriesId, state: x => regFor(x, G.now()), quick: quickOn, form: formOf, startOf: eventStart});
 
 // The box, in the new form's classes step (only for someone who isn't registered for this date yet).
 export function datesHTML() {
@@ -89,6 +90,7 @@ export async function moreDatesSave(more) {
       lines.push(`<li><b>${esc(it.c.name)}</b>: you\u2019re in${w.length ? `, waitlisted in ${esc(w.join(', '))}` : ''}.`);
     } else {
       await G.db.set(`contests/${it.c.id}/requests/${uid}`, {uid, email: G.user.email, name: entry.name, ts: Date.now(), fromCid: c.id, entry}, false); asked.push(it.c.id); D.have[it.c.id] = 'request';
+      H.claimNumbers(it.c, nums).catch(() => {});   // car numbers are the competition's, so they're held from now
       lines.push(`<li><b>${esc(it.c.name)}</b>: requested. You\u2019ll be entered when registration opens.`);
     }
     if (it.missing.length) lines[lines.length - 1] += ` It doesn\u2019t run ${esc(it.missing.join(', '))}.`;
@@ -96,7 +98,8 @@ export async function moreDatesSave(more) {
   }
   if (more.whole) {
     const sid = contestSeriesId(c);
-    await G.db.set('seriesSubs/' + subId(c.compId, sid, uid), {uid, email: G.user.email, name: more.items[0]?.p.entry.name || '', compId: c.compId, seriesId: sid, seasonId: contestSeasonId(c), fromCid: c.id, ts: Date.now()}, false);
+    await G.db.set('seriesSubs/' + subId(c.compId, sid, uid), {uid, email: G.user.email, name: more.items[0]?.p.entry.name || '', compId: c.compId, seriesId: sid, seasonId: contestSeasonId(c), fromCid: c.id, ts: Date.now(),
+      seen: (G.contests() || []).filter(x => x.compId === c.compId && contestSeriesId(x) === sid).map(x => x.id).slice(0, 60)}, false);   // dates after these are added by the server
     D.wasWhole = true; lines.push('<li>You\u2019re signed up for the whole series. If a date is added, we\u2019ll add you and email you so you can skip it.</li>');
   }
   draw();

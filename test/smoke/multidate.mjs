@@ -102,6 +102,17 @@ await page.click('[data-a=savesetup]'); await page.waitForSelector('.askbox butt
 const okBtn = await page.$('text=Copy to linked dates'); if (okBtn) await okBtn.click(); await settle(); await settle();
 check((await doc('contests/feb')).regForm.fields.length === 3, 'saving a linked form copies it to the other linked dates');
 
+// ---- returning drivers register early ----
+await edit({'contests/apr': {compId: 'pr', name: 'April Rumble', published: true, regMode: 'auto', regNew: true, seasonId: 'pr-s1', start: day(90), end: day(90), dates: [], regForm: form, courses: [{id: 'c1', name: 'Course 1'}],
+  classes: K.map(([k, compClassId, n]) => ({id: k + 'apr', compClassId, name: n, feeAdult: 10, feeYoung: 5, courseId: 'c1', rules: ''})), regFrom: Date.now() + 3 * 864e5, regEarlyFrom: Date.now() - 3600e3, regUntil: Date.now() + 80 * 864e5}});
+await settle(); await page.goto(base + '#/'); await settle(); await page.goto(base + '#/c/apr/register'); await settle(); await settle();
+check(!(await page.$('#rf')) && (await text()).includes('returning drivers'), 'before: the event says when returning drivers can register');
+await page.goto(base + '#/k/pr'); await page.waitForSelector('#retcard', {timeout: 12000}); await settle();
+await page.fill('#rt_email', 'Admin@Example.com'); await page.fill('#rt_name', 'Demo'); await page.click('[data-rt=add]'); await settle();
+check((await doc('returning/pr~admin@example.com'))?.source === 'organizer', 'an organizer adds a returning driver by email'); await shot('4-returning', '#retcard');
+await page.reload(); await page.goto(base + '#/signin'); await page.click('[data-a=google]'); await page.waitForFunction(() => !location.hash.startsWith('#/signin')); await page.goto(base + '#/c/apr/register'); await page.waitForSelector('#rf', {timeout: 12000});
+check(!!(await page.$('#rf')), 'a returning driver can register during the early window');
+
 check(!errors.length, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
 await browser.close(); server.close();
 console.log(fails ? `${fails} failed` : 'all passed');
