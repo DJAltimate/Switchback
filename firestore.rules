@@ -246,11 +246,19 @@ service cloud.firestore {
       allow create: if isAdmin() || isOrg(request.resource.data.get('compId', ''));
       allow update, delete: if isAdmin() || isOrg(resource.data.get('compId', ''));
     }
-    // Saved scoring rulesets. Admins can save any; moderators save them for their own competition.
+    // A competition's own scoring rulesets: only its organizers (and admins) see or change them.
     match /rulesets/{id} {
-      allow read: if signedIn();
+      allow read, delete: if isAdmin() || isOrg(resource.data.compId);
       allow create: if isAdmin() || isOrg(request.resource.data.get('compId', ''));
-      allow update, delete: if isAdmin() || isOrg(resource.data.get('compId', ''));
+      allow update: if isAdmin() || (isOrg(resource.data.compId) && request.resource.data.get('compId', '') == resource.data.compId);
+    }
+    // The standard rulesets every organizer can start from (published changes to the built-in list), and unpublished edits.
+    match /standards/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+    match /rulesetDrafts/{id} {
+      allow read, write: if isAdmin();
     }
     // Each device writes a server timestamp here to measure its clock offset.
     match /clocks/{uid} {
@@ -413,7 +421,7 @@ service cloud.firestore {
       match /results/{classId} {
         allow read: if true;
         allow create, update: if (can(cid, 'prizes') || can(cid, 'editscore')) && request.resource.data.classId == classId && request.resource.data.rows is list
-          && request.resource.data.keys().hasOnly(['classId', 'name', 'scale', 'at', 'limitMs', 'buttons', 'rows']);
+          && request.resource.data.keys().hasOnly(['classId', 'name', 'scale', 'at', 'limitMs', 'buttons', 'judges', 'rows']);
         allow delete: if can(cid, 'prizes') || can(cid, 'editscore');
       }
       match /scores/{sid} {

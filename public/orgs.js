@@ -3,7 +3,7 @@ import {pushRows, pushPatch, classChanges, generalRulesChange} from './lib/pushd
 import {seasonStatus, seasonIdOf, bucketSeasons, suggestName, defaultRange, firstSeason, titleMinimum, seasonRecord, rangeText, seasonsOn as seasonsOnDate, findSeries, seriesIdOf, seriesList, seriesMinimum, seriesRecord, bySeries, SERIES_RULES, tieKey, tieDecision} from './lib/seasons.js';
 import {ask} from './lib/ask.js';
 import {watchSponsors, onSponsors, sponsorStrip} from './sponsors.js';
-import {RULESETS} from './lib/rulesets.js';
+import {initRulesets, standards, rulesetsAdmin, rulesetsCard, watchForComp, rulesetClick, rulesetInput, readRulesetForm, defaultScoring} from './rulesets.js';
 import {seasonStandings, titleOf, driverOf, DEFAULT_POINTS} from './lib/season.js';
 import {seedClaims, lapsed} from './lib/numbers.js';
 import {prizePlaces, seasonPrizeRecord, holdKey} from './lib/seasonprizes.js';
@@ -19,7 +19,11 @@ let G = {}, COMPS = [], compsUnsub = null, APPS = [], MINE = [], mineUnsub = nul
 const listeners = new Set();
 const $ = s => document.querySelector(s);
 
-export function initOrgs(deps) { G = deps; }
+export function initOrgs(deps) {
+  G = deps;
+  initRulesets({db: G.db, esc: G.esc, toast: G.toast, contests: G.contests, onContests: G.onContests, comp: compById, push: startPush, pushCard});
+  document.addEventListener('click', rulesetClick); document.addEventListener('input', rulesetInput);
+}
 export const comps = () => COMPS;
 export const compById = id => COMPS.find(c => c.id === id) || null;
 export function onComps(fn) { listeners.add(fn); return () => listeners.delete(fn); }
@@ -69,7 +73,7 @@ export function applyPage(app, unsubs) {
   <label class="f">Your name</label><input type="text" id="ap-you" maxlength="80" value="${esc(u.name || '')}">
   <label class="f">Where you hold events</label><input type="text" id="ap-where" maxlength="120" placeholder="Shop or club name, city and state">
   <label class="f">Website or social page <span class="muted">(optional)</span></label><input type="text" id="ap-web" maxlength="200">
-  <label class="f">Ruleset you use</label><select id="ap-rules">${['Mini Rock Rumble', ...RULESETS.map(r => r.name), 'Our own rules', 'Not sure yet'].map(n => `<option>${esc(n)}</option>`).join('')}</select>
+  <label class="f">Ruleset you use</label><select id="ap-rules">${[...standards().map(r => r.name), 'Our own rules', 'Not sure yet'].map(n => `<option>${esc(n)}</option>`).join('')}</select>
   <label class="f">How often you hold events</label><select id="ap-often"><option>Monthly</option><option>A few times a year</option><option>Once a year</option><option>Weekly or more</option><option>Just one event so far</option></select>
   <label class="f">Tell us about your competition</label><textarea id="ap-about" rows="4" maxlength="2000" placeholder="Scales and classes you run, typical turnout, anything else we should know."></textarea>
   <p class="sub">We’ll email ${esc(u.email)} when your application is reviewed.</p>
@@ -96,9 +100,10 @@ async function sendApplication() {
 // ---------- admin page ----------
 export function adminPage(app, unsubs) {
   const u = G.user(); if (!u?.admin) { location.hash = '#/'; return; }
-  app.innerHTML = `<h1>Admin</h1><div class="tabs"><a class="tab on" href="#/admin">Applications</a><a class="tab" href="#/admin/comps">Competitions</a><a class="tab" href="#/admin/plans">Plans</a><a class="tab" href="#/bugs">Bugs</a></div><div id="adm">${G.sk(3)}</div>`;
+  app.innerHTML = `<h1>Admin</h1><div class="tabs"><a class="tab on" href="#/admin">Applications</a><a class="tab" href="#/admin/comps">Competitions</a><a class="tab" href="#/admin/plans">Plans</a><a class="tab" href="#/admin/rulesets">Rulesets</a><a class="tab" href="#/bugs">Bugs</a></div><div id="adm">${G.sk(3)}</div>`;
   if (location.hash.startsWith('#/admin/comps')) { app.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('on', i === 1)); return compsAdmin(unsubs); }
   if (location.hash.startsWith('#/admin/plans')) { app.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('on', i === 2)); return plansAdmin(unsubs); }
+  if (location.hash.startsWith('#/admin/rulesets')) { app.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('on', i === 3)); return rulesetsAdmin(unsubs); }
   // If the live feed hasn't delivered in 6 s (Safari can leave it stalled), read the list straight from the server once.
   let got = false;
   const show = all => { APPS = all; const el = $('#adm'); if (!el) return;
@@ -460,6 +465,7 @@ async function saveSeason(id, compId) {
 export function compPage(app, unsubs, compId) {
   watchSeasons();
   let scrolled = false;
+  let rsOn = false;
   const draw = () => {
     const want = location.hash.split('/')[3] === 's' ? location.hash.split('/')[4] || '' : '';
     if (want && !scrolled) SEASONTAB.scope = location.hash.split('/')[5] || '';
@@ -469,7 +475,8 @@ export function compPage(app, unsubs, compId) {
       unsubs.push(() => { TEAMSUB[compId]?.(); PLANSUB[compId]?.(); delete TEAMSUB[compId]; delete PLANSUB[compId]; EDIT = null; }); }
     if (!c) { app.innerHTML = COMPS.length ? '<h1>Competition not found</h1><a href="#/">Back to events</a>' : G.sk(3); return; }
     if (staff) { migrateSeasons(c); migrateClasses(c); seedNumbers(c); watchNumbers(c.id); }
-    G.theme(c.theme || ''); readRulesForm();
+    G.theme(c.theme || ''); readRulesForm(); readRulesetForm();
+    if (staff && !rsOn) { rsOn = true; unsubs.push(watchForComp(compId, !!u?.admin, () => compRedraw?.())); }
     const vis = e => {const s = seasonById(contestSeasonId(e)); return staff || (e.published && (!s || s.published)); };
     const evs = (G.contests() || []).filter(e => e.compId === compId && vis(e)).sort((a, b) => (eventStart(a) || '').localeCompare(eventStart(b) || ''));
     const when = SEASONVIEW['k:' + compId] || 'current', groups = seasonGroups(compId, evs, when, staff);
@@ -483,7 +490,7 @@ export function compPage(app, unsubs, compId) {
     ${groups.map(g => seasonHead(g.season) + (seasonBody('k:' + compId, g, card) || '<p class="muted">No events in this season yet.</p>')).join('') || `<div class="empty">No ${when} events.</div>`}
     ${sponsorStrip(compId)}${staff ? `<p><a class="btn" href="#/k/${esc(compId)}/sponsors">Sponsors and Sponsor access</a></p>` : ''}
     <h2 id="standings">Season standings</h2>${standList.length > 1 ? `<label class="f2"><select data-ochg="seasonsel" aria-label="Season for standings">${standList.map(x => `<option value="${esc(x.id)}" ${se?.id === x.id ? 'selected' : ''}>${esc(x.name)} (${seasonStatus(x, today())})</option>`).join('')}</select></label>` : se ? `<p class="sub">${esc(se.name)} \u00b7 ${esc(rangeText(se))}</p>` : ''}<div id="season"></div>
-    ${staff ? generalRulesCard(c) + pushCard(c, 'rules') + classesCard(c) + pushCard(c, 'classes') + numbersCard(c) + seasonsCard(c) + `<h2>Team</h2><div id="team">${teamHTML(c)}</div>` + compSettings(c) : ''}`;
+    ${staff ? generalRulesCard(c) + pushCard(c, 'rules') + classesCard(c) + pushCard(c, 'classes') + rulesetsCard(c) + numbersCard(c) + seasonsCard(c) + `<h2>Team</h2><div id="team">${teamHTML(c)}</div>` + compSettings(c) : ''}`;
     loadSeason(c, se, (G.contests() || []).filter(e => e.compId === compId));
     if (want && !scrolled) { scrolled = true; setTimeout(() => document.getElementById('standings')?.scrollIntoView(), 50); }
   };
@@ -530,18 +537,19 @@ function generalRulesCard(c) {
 }
 // ---- Which upcoming events get the change? (lib/pushdown.js) ----
 // Shown under the card that was just saved. Events with any score are locked: their rules stay as they were raced.
-let PUSH = null;   // {compId, kind, changes, scored: Set, on: {eventId: ticked}, busy}
-async function startPush(compId, kind, changes, quiet) {
-  const evs = upcoming(compId); PUSH = null;
+let PUSH = null;   // {compId, kind, changes, only: which events it is about (none = all), scored: Set, on: {eventId: ticked}, busy}
+async function startPush(compId, kind, changes, quiet, only = () => true) {
+  const evs = upcoming(compId).filter(only); PUSH = null;
   if (!changes.length || !evs.length) { if (quiet) G.toast('No upcoming events to compare.'); compRedraw?.(); return; }
   const scored = new Set();
-  await Promise.all(evs.map(async e => { try { if ((await G.db().list(`contests/${e.id}/scores`)).length) scored.add(e.id); } catch (x) { scored.add(e.id); } }));
+  // Scoring also locks once a judge has a card open: their taps are counted against the event's own buttons.
+  await Promise.all(evs.map(async e => { try { for (const k of kind === 'scoring' ? ['scores', 'cards'] : ['scores']) if ((await G.db().list(`contests/${e.id}/${k}`)).length) { scored.add(e.id); break; } } catch (x) { scored.add(e.id); } }));
   const rows = pushRows(evs, changes, e => scored.has(e.id));
   if (!rows.some(r => r.todo.length)) { if (quiet) G.toast('Every upcoming event matches.'); compRedraw?.(); return; }
-  PUSH = {compId, kind, changes, scored, on: Object.fromEntries(rows.map(r => [r.id, r.on])), busy: false};
+  PUSH = {compId, kind, changes, only, scored, on: Object.fromEntries(rows.map(r => [r.id, r.on])), busy: false};
   compRedraw?.(); setTimeout(() => document.getElementById('pushcard')?.scrollIntoView({block: 'center', behavior: 'smooth'}), 30);
 }
-const pushNow = () => pushRows(upcoming(PUSH.compId), PUSH.changes, e => PUSH.scored.has(e.id));
+const pushNow = () => pushRows(upcoming(PUSH.compId).filter(PUSH.only), PUSH.changes, e => PUSH.scored.has(e.id));
 function pushCard(c, kind) {
   if (PUSH?.compId !== c.id || PUSH.kind !== kind) return '';
   const rows = pushNow(), n = rows.filter(r => r.todo.length && !r.locked && PUSH.on[r.id]).length, names = l => l.map(x => esc(x.label)).join('; ');
@@ -779,7 +787,8 @@ async function newEvent(compId) {
   const c = compById(compId), last = (G.contests() || []).filter(e => e.compId === compId).sort((a, b) => (eventStart(b) || '').localeCompare(eventStart(a) || ''))[0];
   const keep = ['tz', 'location', 'about', 'courses', 'classes', 'generalRules', 'timeLimitSec', 'timePenalty', 'pointOut', 'dnfScore', 'timeoutRule', 'scoreButtons', 'scoringSummary', 'ruleset', 'requireTech', 'deckSize', 'judgesPerRun', 'theme', 'accent', 'bannerUrl', 'playlistUrl', 'regForm'];
   const base = last ? Object.fromEntries(keep.filter(k => last[k] !== undefined).map(k => [k, last[k]])) : {};
-  await G.newContest({...base, ...(c?.generalRules !== undefined ? {generalRules: c.generalRules} : {}), compId, theme: c?.theme ?? base.theme ?? '', name: (c?.name || 'New event') + ' – new event'});
+  const scoring = await defaultScoring(c);   // the competition's default ruleset, if it has one
+  await G.newContest({...base, ...(scoring || {}), ...(c?.generalRules !== undefined ? {generalRules: c.generalRules} : {}), compId, theme: c?.theme ?? base.theme ?? '', name: (c?.name || 'New event') + ' – new event'});
 }
 
 export async function orgClick(e) {

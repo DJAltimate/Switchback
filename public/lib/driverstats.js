@@ -17,9 +17,10 @@ export function classResults({contest = {}, classId, runs = [], scores = []}) {
   const ranked = rankClass(scores.filter(s => s.classId === classId && byRun.has(s.runId || s.id))).map(s => ({s, r: byRun.get(s.runId || s.id)}));
   const who = r => driverOf(r) || r.id, best = {};
   ranked.forEach(({s, r}) => { best[who(r)] = Math.min(best[who(r)] ?? Infinity, s.rank); });
+  const judges = {}; ranked.forEach(({s}) => new Set(s.judges?.length ? s.judges.map(j => j?.uid) : [s.judgeUid]).forEach(u => { if (u) judges[u] = (judges[u] || 0) + 1; }));   // runs judged, for their badges
   return {
     classId, name: k.name || '', scale: k.scale || '', at: Number(contest.prizeFinal?.[classId]) || 0, limitMs: (Number(contest.timeLimitSec) || 180) * 1000,
-    buttons: (contest.scoreButtons || []).map(b => ({id: b.id, label: b.label || '', pts: Number(b.pts) || 0})),
+    buttons: (contest.scoreButtons || []).map(b => ({id: b.id, label: b.label || '', pts: Number(b.pts) || 0})), judges,
     rows: ranked.map(({s, r}) => ({
       runId: r.id, uid: r.uid || '', driver: who(r), name: r.display || s.display || '', carId: r.carId || '', carName: r.carName || '', carNumber: String(r.carNumber || ''),
       total: Number(s.total) || 0, timeMs: s.timeMs ?? null, place: s.rank, counts: Object.fromEntries(Object.entries(s.counts || {}).filter(([, n]) => Number(n) > 0).map(([b, n]) => [b, Number(n)])),

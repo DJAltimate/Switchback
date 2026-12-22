@@ -2,10 +2,11 @@ import {eventStart} from './lib/regwindow.js';
 import {fmtTime} from './lib/scoring.js';
 import {pedigreeFrom, mergePedigree, pedigreeLine, recordOf, recordTotals, ownerMark} from './lib/pedigree.js';
 import {myLines, driversOf, summary, compareTrucks, truckTitles, runReport, finished, MIN_RUNS} from './lib/driverstats.js';
-// My stats (#/me/stats), truck comparison (#/me/trucks), one truck's history (#/me/truck/{carId}) and run reports (#/me/run/{cid}/{classId}/{runId}).
+import {driverBadges, badgeLines, badgeNews, KEEPER} from './lib/badges.js';
+// My stats (#/me/stats), badges (#/me/badges), truck comparison (#/me/trucks), one truck's history (#/me/truck/{carId}) and run reports (#/me/run/{cid}/{classId}/{runId}).
 // Everything comes from contests/{cid}/results (see lib/driverstats.js), so only classes whose results are final count.
 // Private: a signed-in person sees their own runs and their youth drivers' runs, nobody else's.
-let G = {}, AT = '', D = null, V = {driver: '', season: '', cls: '', a: '', b: ''};
+let G = {}, AT = '', NEWS = {}, D = null, V = {driver: '', season: '', cls: '', a: '', b: ''};
 export function initMyStats(deps) {
   G = deps;
   addEventListener('hashchange', () => { if (location.hash !== AT) AT = ''; });
@@ -16,14 +17,16 @@ const ord = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 's
 const pts = n => `${n} point${Math.abs(n) === 1 ? '' : 's'}`, one = n => String(Math.round(n * 10) / 10), clock = ms => ms == null ? '\u2014' : fmtTime(ms).replace(/\.\d$/, '');
 
 // Every event a person registered for, with their entry and its final results.
-export async function enteredEvents(uid) {
+// judged = also the events they only judged. The list's `missed` is true when something didn't load.
+export async function enteredEvents(uid, judged = false) {
+  let missed = false;
   const got = await Promise.all(G.contests().map(async c => {
-    let e = null; try { e = await G.db().get(`contests/${c.id}/entries/${uid}`); } catch (x) {}
-    if (!e) return null;
-    let results = []; try { results = await G.db().list(`contests/${c.id}/results`); } catch (x) {}
+    let e = null; try { e = await G.db().get(`contests/${c.id}/entries/${uid}`); } catch (x) { missed = true; }
+    if (!e && !(judged && Object.values(c.prizeFinal || {}).some(Boolean) && (G.onTeam(c) || await G.db().get(`contests/${c.id}/judges/${uid}`).catch(() => { missed = true; })))) return null;
+    let results = []; try { results = await G.db().list(`contests/${c.id}/results`); } catch (x) { missed = true; }
     return {contest: c, date: String(eventStart(c) || ''), season: G.seasonKey(c) || '', entry: e, results};
   }));
-  return got.filter(Boolean).sort((a, b) => b.date.localeCompare(a.date));
+  return Object.assign(got.filter(Boolean).sort((a, b) => b.date.localeCompare(a.date)), {missed});
 }
 
 const titleEntry = (t, driver) => ({kind: 'title', event: t.scope, cls: t.cls, date: String(t.date).slice(0, 10), co: t.co, driver});
@@ -35,22 +38,38 @@ export async function truckHistory(uid, carId, driver) {
   return [...truckTitles(await titlesFor(uid, events), lines, carId).map(t => titleEntry(t, driver)), ...(rec ? [rec] : [])];
 }
 
+// Everything badges need besides the runs. Which badges the driver has already seen is kept in their own private profile
+// (profiles/{uid}/private/badges = {seen: {driver: {badge: level}}}), so new ones are marked and a lost one is explained.
+async function badgeData(uid, events) {
+  const seenDoc = await G.db().get(`profiles/${uid}/private/badges`).catch(() => undefined), had = seenDoc?.seen || {}, old = [...events].reverse(), today = G.today();
+  const ev = e => ({cid: e.contest.id, event: e.contest.name || '', date: e.date}), shine = [];
+  // Show & Shine wins are on the event itself; for "entered", the first entry is enough (entries carry a photo).
+  old.forEach(e => { if (e.contest.vote?.state === 'done' && Object.values(e.contest.vote.winnerTrucks || {}).some(t => t?.uid === uid)) shine.push({...ev(e), win: true}); });
+  for (const e of old) { if (!e.entry || !e.date || e.date > today || (shine[0] && shine[0].date <= e.date)) continue;
+    const s = await G.db().get(`contests/${e.contest.id}/ssEntries/${uid}`).catch(() => { events.missed = true; }); if (s) { shine.unshift(ev(e)); break; } }
+  const judged = old.map(e => ({...ev(e), n: e.results.reduce((t, d) => t + (Number(d.judges?.[uid]) || 0), 0)})), seasons = {};
+  G.contests().forEach(c => { const id = G.seasonKey(c); if (!id || c.countsSeason === false || c.published === false || !Object.values(c.prizeFinal || {}).some(Boolean)) return;
+    (seasons[id] = seasons[id] || {over: G.seasonOver(id), held: []}).held.push(c.id); });
+  return {had, canSave: seenDoc !== undefined && navigator.onLine !== false, shine, judged, seasons};
+}
+
 export async function statsPage(app, p, unsubs) {
   const user = G.user();
   if (!user) { D = null; app.innerHTML = '<div class="card"><h1>My stats</h1><p>Sign in to see your stats.</p><a class="btn pri" href="#/signin">Sign in</a></div>'; return; }
   const here = location.hash; if (D?.uid !== user.uid) { D = null; V = {driver: '', season: '', cls: '', a: '', b: ''}; }
   V.page = p[1]; V.run = p.slice(2);
-  if (AT !== here) window.scrollTo(0, 0);   // opened from far down another page
+  if (AT !== here) { window.scrollTo(0, 0); NEWS = {}; if (D) D.extra = null; }   // a new visit, perhaps opened from far down another page
   AT = here;
   if (D) draw(); else app.innerHTML = '<div class="card"><h1>My stats</h1><p class="muted">Loading\u2026</p></div>';
   let turn = 0;
   const load = async () => {
     if (!G.contestsReady()) return;
-    const mine = ++turn, events = await enteredEvents(user.uid);
+    const mine = ++turn, events = await enteredEvents(user.uid, V.page === 'badges');
     const car = V.page === 'truck' ? await G.db().get(`profiles/${user.uid}/cars/${V.run[0]}`).catch(() => null) : null;
-    const titles = V.page === 'truck' ? await titlesFor(user.uid, events) : [];
+    const extra = V.page === 'badges' ? await badgeData(user.uid, events) : null;
+    const titles = ['truck', 'badges'].includes(V.page) ? await titlesFor(user.uid, events) : [];
     if (mine !== turn || location.hash !== here || G.user()?.uid !== user.uid) return;
-    D = {uid: user.uid, events, lines: myLines(events, user.uid), car, carId: V.page === 'truck' ? V.run[0] : '', titles}; draw();
+    D = {uid: user.uid, events, lines: myLines(events, user.uid), car, carId: V.page === 'truck' ? V.run[0] : '', titles, extra}; draw();
   };
   let t = null; const soon = () => { clearTimeout(t); t = setTimeout(() => load().catch(() => {}), 150); };
   unsubs.push(G.onContests(soon), G.onComps(soon), () => { clearTimeout(t); turn++; });
@@ -58,11 +77,11 @@ export async function statsPage(app, p, unsubs) {
 }
 
 function draw() {
-  const app = $('#app'); if (!app || !D || !/^#\/me\/(stats|trucks?|run)/.test(location.hash)) return;
-  app.innerHTML = V.page === 'run' ? runHTML() : V.page === 'truck' ? truckHTML() : V.page === 'trucks' ? trucksHTML() : statsHTML();
+  const app = $('#app'); if (!app || !D || !/^#\/me\/(stats|badges|trucks?|run)/.test(location.hash)) return;
+  app.innerHTML = V.page === 'badges' ? badgesHTML() : V.page === 'run' ? runHTML() : V.page === 'truck' ? truckHTML() : V.page === 'trucks' ? trucksHTML() : statsHTML();
 }
 const back = (href, label) => `<p><a href="${href}">\u2190 ${label}</a></p>`;
-const tabs = on => `<div class="tabs"><a class="tab ${on === 'stats' ? 'on' : ''}" href="#/me/stats">Stats</a><a class="tab ${on === 'trucks' ? 'on' : ''}" href="#/me/trucks">Compare trucks</a></div>`;
+const tabs = on => `<div class="tabs"><a class="tab ${on === 'stats' ? 'on' : ''}" href="#/me/stats">Stats</a><a class="tab ${on === 'badges' ? 'on' : ''}" href="#/me/badges">Badges</a><a class="tab ${on === 'trucks' ? 'on' : ''}" href="#/me/trucks">Compare trucks</a></div>`;
 const pick = (key, label, opts, val) => `<label class="ms-pick"><span class="sub">${label}</span><select data-dst="${key}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === val ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
 const empty = '<div class="card"><p><b>No results yet.</b></p><p class="sub">Your stats start with your first scored run. Runs count once the organizer marks that class\u2019s results final.</p></div>';
 
@@ -107,6 +126,28 @@ function statsHTML() {
     <div class="card"><h3>What costs you points</h3><p class="sub">Penalty points over ${s.runs} run${s.runs === 1 ? '' : 's'}</p>${penaltyBars(s)}</div>
     <div class="card"><h3>More numbers</h3>${[['Best finish', s.bestPlace ? ord(s.bestPlace) : '\u2014'], ['Average finish', s.avgPlace ? one(s.avgPlace) : '\u2014'], ['Finished runs', `${s.finished} of ${s.runs}`], ['Clean runs (no penalties)', `${s.clean} of ${s.runs}`], ['Average drive time', clock(s.avgTimeMs)]].map(([l, v]) => `<div class="ms-line"><span>${l}</span><b>${v}</b></div>`).join('')}</div>
     <h2>Runs</h2>${[...lines].reverse().map(l => runCard(l)).join('')}`;
+}
+
+const when = a => a ? [a.event, a.date && new Date(a.date + 'T12:00:00').toLocaleDateString('en-US', {month: 'short', year: 'numeric'})].filter(Boolean).join(', ') : '';
+function badgesHTML() {
+  const head = `${back('#/me', 'My garage')}<h1>Badges</h1>${tabs('badges')}`, X = D.extra; if (!X) return head + '<p class="muted">Loading\u2026</p>';
+  const self = D.uid + '#self', drivers = driversOf(D.lines, 'Me'); if (!drivers.some(d => d.self)) drivers.unshift({id: self, self: true, name: 'Me'});
+  if (!drivers.some(d => d.id === V.driver)) V.driver = self;
+  const me = V.driver === self, key = V.driver.slice(D.uid.length + 1);
+  const list = driverBadges({lines: badgeLines(D.lines.filter(l => l.driver === V.driver), D.events), titles: D.titles.filter(t => t.driver === V.driver), seasons: X.seasons, shine: X.shine, judged: X.judged, self: me});
+  // Compare with what they saw last time, once per visit. A half-loaded page never says a badge is gone.
+  const news = NEWS[key] = NEWS[key] || badgeNews(list, X.had[key]);
+  if (!news.saved && X.canSave && !D.events.missed) { news.saved = true;
+    if (news.fresh.length || news.lost.length) { X.had[key] = news.seen; G.db().set(`profiles/${D.uid}/private/badges`, {seen: X.had}, false).catch(() => {}); } }
+  const lost = D.events.missed ? [] : list.filter(b => news.lost.includes(b.id)), n = list.filter(b => b.got).length;
+  const card = b => { const lv = b.id === 'keeper' && b.level ? ` ${KEEPER[b.level - 1].toLocaleString('en-US')}` : '', more = b.id === 'keeper' && b.level && b.level < KEEPER.length, bar = (!b.got && b.of > 1) || more;
+    return `<div class="bdg ${b.got ? 'got' : ''}"><span class="bdg-m" aria-hidden="true">${b.got ? '\u2605' : '\u{1F512}'}</span><div class="grow"><b>${esc(b.name)}${lv}</b>${b.got && news.fresh.includes(b.id) ? ' <span class="pill">New</span>' : ''}<div class="sub">${esc(b.how)}</div>
+      ${b.got ? `<div class="sub bdg-at">Unlocked: ${esc(when(b.at))}</div>` : b.note ? `<div class="sub">${esc(b.note)}</div>` : ''}${bar ? `<div class="bdg-p"><i style="width:${Math.round(Math.min(1, b.n / b.of) * 100)}%"></i></div><div class="sub">${b.n} of ${b.of.toLocaleString('en-US')}</div>` : ''}</div></div>`; };
+  return `${head}${drivers.length > 1 ? `<div class="row ms-picks">${pick('driver', 'Driver', drivers.map(d => [d.id, d.name]), V.driver)}</div>` : ''}
+    ${lost.length ? `<p class="note"><b>${lost.map(b => esc(b.name)).join(', ')}:</b> ${lost.length > 1 ? 'these changed' : 'this changed'} because a score was corrected or a class was reopened. If the final results still earn it, it comes back by itself.</p>` : ''}
+    ${D.events.missed ? '<p class="note">Some events didn\u2019t load, so a badge may be missing here. Check your connection and open this page again.</p>' : ''}
+    <div class="card row ms-head"><span class="ms-big">${n} of ${list.length}</span><span class="sub grow">badges unlocked. They come from judged results, once a class is final.</span></div>
+    ${[...new Set(list.map(b => b.group))].map(g => `<h2>${g}</h2><div class="bdgs">${list.filter(b => b.group === g).map(card).join('')}</div>`).join('')}`;
 }
 
 // One truck's whole story: this garage's runs with it plus what earlier owners' records brought along.
