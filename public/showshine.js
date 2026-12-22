@@ -51,12 +51,29 @@ export function ssRegInit(cid, mine, force) {
   if (!force && REG.cid === cid && (REG.touched || REG.src === src)) return;
   REG = {cid, src, on: !!mine, carId: mine?.carId || '', carName: mine?.carName || '', scale: mine?.scale || ''};
 }
+// The saved entry can arrive after the form is drawn. Without this the box stays unticked, and the next save removes the entry.
+export function ssRegSync() {
+  const cid = ST().cid, el = document.getElementById('ssreg'); if (ST().tab !== 'register' || !el || REG.cid !== cid) return;
+  const was = REG; ssRegInit(cid, (ST().ssEntries || []).find(x => x.id === G.user()?.uid));
+  if (REG !== was) el.outerHTML = ssRegHTML(ST().cars);
+}
+// The chosen truck's scale comes from My garage. The driver is only asked when the garage has none, or one this event has no group for.
+const regCar = () => (ST().cars || []).find(x => x.id === REG.carId);
+const garageScale = () => shineScale(regCar()?.scale, scalesOf(C()));
+const regScale = () => garageScale() || REG.scale;
+function scaleBit() {
+  const car = regCar(), all = scalesOf(C()), g = garageScale(); if (!car) return '';
+  if (g) return `<p class="sub" style="margin:0">Scale: <b>${esc(car.scale)}</b>, from My garage.${g !== car.scale ? ` It competes in ${esc(shineScaleName(g, all))}.` : ''}</p>`;
+  return `<label class="f2">Scale<select data-ssf="scale"><option value="">Choose\u2026</option>${all.map(s => `<option value="${esc(s)}" ${REG.scale === s ? 'selected' : ''}>${esc(shineScaleName(s, all))}</option>`).join('')}</select></label>
+    <p class="sub" style="margin:4px 0 0">${car.scale ? `My garage says ${esc(car.scale)}, which has no group of its own at this event.` : 'My garage has no scale for this truck.'}</p>`;
+}
+const scalePaint = () => { const el = document.getElementById('ssscale'); if (el) el.innerHTML = scaleBit(); };
 export function ssRegHTML(cars) {
   const c = C(); if (!c.showShine?.on) return '';
   return `<div class="card" id="ssreg"><h3 style="margin-top:0">Show and Shine <span class="sub">(optional)</span></h3><p class="sub">Enter one truck from My garage for Best in Show. After the runs, everyone votes for a favorite in each scale. Each contestant can enter one truck, in one scale.</p>
     <label class="f" style="font-weight:400"><input type="checkbox" data-ssf="on" ${REG.on ? 'checked' : ''}> Enter a truck in the Show and Shine</label>
     <div class="row wrap" ${REG.on ? '' : 'hidden'} id="ssregf">${cars?.length ? `<label class="f2">Truck<select data-ssf="carId"><option value="">Choose from My garage\u2026</option>${cars.map(x => `<option value="${esc(x.id)}" ${REG.carId === x.id ? 'selected' : ''}>${esc(x.name)}${x.scale ? ' (' + esc(x.scale) + ')' : ''}</option>`).join('')}</select></label>
-    <label class="f2">Scale<select data-ssf="scale"><option value="">Choose\u2026</option>${scalesOf(c).map(s => `<option value="${esc(s)}" ${REG.scale === s ? 'selected' : ''}>${esc(shineScaleName(s, scalesOf(c)))}</option>`).join('')}</select></label>
+    <div id="ssscale" style="flex-basis:100%">${scaleBit()}</div>
     <div id="ssphoto" style="flex-basis:100%">${photoBit()}</div>
     <p class="note" id="sspast" style="flex-basis:100%" ${regPast() ? '' : 'hidden'}>${regPast()}</p>` : '<p class="sub" style="flex-basis:100%">Show and Shine trucks come from <a href="#/me">My garage</a>, with a photo. Add your truck there, then come back to enter it.</p>'}</div></div>`;
 }
@@ -88,8 +105,7 @@ function ssField(t) {
   if (k === 'carId' || k === 'carName') { regPastPaint(); photoPaint(); }
   if (k === 'carId') {
     const nm = document.querySelector('[data-ssf=carName]'); if (nm) nm.hidden = t.value !== '_typed';
-    const car = (ST().cars || []).find(x => x.id === t.value);
-    const g = shineScale(car?.scale, scalesOf(C())); if (g) { REG.scale = g; const sc = document.querySelector('[data-ssf=scale]'); if (sc) sc.value = g; }
+    REG.scale = ''; scalePaint();   // never carry one truck's scale over to another
   }
 }
 // Returns an error to show, or '' when fine.
@@ -97,13 +113,13 @@ export function ssCheck() {
   if (!C().showShine?.on || !REG.on) return '';
   const car = (ST().cars || []).find(x => x.id === REG.carId);
   if (!car) return 'Choose your Show and Shine truck from My garage, or untick it.';
-  if (!REG.scale) return 'Choose the Show and Shine scale.';
+  if (!regScale()) return 'Choose the Show and Shine scale.';
   { const why = photoProblem(car, C()); if (why) return 'Show and Shine: ' + why; }
   return '';
 }
 // After the registration saves: write or remove this contestant's one entry.
 // Take the form's choices before saving: saving the entry redraws the form.
-export const ssSnapshot = () => ({...REG});
+export const ssSnapshot = () => ({...REG, scale: regScale()});
 export async function ssSaveFromForm(uid, entry, REG) {
   if (!C().showShine?.on || !REG) return;
   const path = `contests/${ST().cid}/ssEntries/${uid}`, had = (ST().ssEntries || []).some(x => x.id === uid);
