@@ -24,6 +24,7 @@ const page = await ctx.newPage(), errors = []; page.setDefaultTimeout(8000);
 page.on('pageerror', e => errors.push(`${page.url()}: ${e.message}`));
 page.on('dialog', d => d.accept());
 await ctx.route(/^https?:\/\/(?!localhost)/, r => r.abort());
+await page.addInitScript(() => { try { window.heardEdit = JSON.parse(localStorage.getItem('rcc_demo') || '{}')['test/edit']?.n || 0; } catch (e) {} addEventListener('storage', e => { if (e.key === 'rcc_demo') setTimeout(() => { window.heardEdit = JSON.parse(e.newValue || '{}')['test/edit']?.n || 0; }); }); });
 await page.addInitScript(() => { navigator.serviceWorker?.register && (navigator.serviceWorker.register = () => new Promise(() => {})); });
 let fails = 0;
 const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!ok) fails++; };
@@ -35,7 +36,9 @@ await page.goto(base + '#/'); await page.waitForSelector('a[href^="#/c/"]');
 
 
 const other = await ctx.newPage(); await other.goto(base + 'config.js');   // writes to the demo store like another device would
-const edit = patch => other.evaluate(patch => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'); Object.entries(patch).forEach(([k, v]) => { if (v) d[k] = {...d[k], ...v}; else delete d[k]; }); localStorage.setItem('rcc_demo', JSON.stringify(d)); }, patch);
+// Waits until the app's page has heard of the change: on a slow computer the next step could otherwise run on the old data.
+let edits = 0;
+const edit = async patch => { edits++; await other.evaluate(([patch, n]) => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'); Object.entries(patch).forEach(([k, v]) => { if (v) d[k] = {...d[k], ...v}; else delete d[k]; }); d['test/edit'] = {n}; localStorage.setItem('rcc_demo', JSON.stringify(d)); }, [patch, edits]); await page.waitForFunction(n => window.heardEdit >= n, edits); };
 const get = p => page.evaluate(p => JSON.parse(localStorage.getItem('rcc_demo'))[p], p), text = () => page.innerText('#tabbody'), shot = async n => { if (SHOTS) await page.screenshot({path: join(SHOTS, n + '.png')}); };
 const until = async (fn, msg) => { let ok = false; for (let i = 0; i < 30 && !(ok = await fn()); i++) await page.waitForTimeout(100); check(ok, msg); };
 const seat = (uid, name) => ({uid, name});
