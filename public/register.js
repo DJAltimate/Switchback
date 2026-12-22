@@ -13,8 +13,9 @@ import {calEvents, icsText, googleLinks} from './lib/ics.js';
 import {tzOf, eventDays, regState, regLine, fmtWhen, closeShown} from './lib/regwindow.js';
 import {ssRegInit, ssRegHTML, ssCheck, ssSnapshot, ssSaveFromForm} from './showshine.js';
 import {truckOptions, truckNote, onlyTruck, fitLine} from './classfit.js';
+import {initQuick, quickOn, quickStart, quickHTML, quickSubmit, quickNext} from './regquick.js';
 let G = {};
-export function initRegister(g) { G = g; }
+export function initRegister(g) { G = g; initQuick(g, {reg, redraw: () => register(), radio, minorBox, parentBox, classPicker, totalHTML: regTotalHTML, perClass, isMinor}); }
 // ---------- registration ----------
 const reg = {};
 function register() {
@@ -31,14 +32,16 @@ function register() {
     // Older entries kept these two answers as their own fields.
     reg.answers = {...(reg.heard ? {heard: reg.heard} : {}), ...(reg.prev ? {prev: reg.prev} : {}), ...(reg.answers || {})};
     ssRegInit(G.ST.cid, (G.ST.ssEntries || []).find(x => x.id === G.user.uid), true);
+    if (quickOn(c)) quickStart();
   }
   ssRegInit(G.ST.cid, (G.ST.ssEntries || []).find(x => x.id === G.user.uid));
   const F = formOf(c);
   const maxD = 1 + (F.askYoung ? Number(reg.young || 0) : 0);
   const untilTxt = rs.until ? ` until ${G.esc(fmtWhen(closeShown(rs.until, rs.tz), rs.tz))}` : ' while registration is open';
-  body.innerHTML = `${wd ? '<div class="note">You withdrew from this event. If your plans change, register again below.</div>'
+  const head = `${wd ? '<div class="note">You withdrew from this event. If your plans change, register again below.</div>'
     : locked ? '<div class="note"><b>Registration is closed.</b> You can still update your details or withdraw. Classes can\u2019t be changed now; ask an organizer if you need to.</div>'
-    : mine ? `<div class="good">You are registered. You can change your entries${untilTxt}.${G.ST.regMsg?.cid === G.ST.cid ? '' : calButtons({...mine, uid: G.user.uid})}</div>` : ''}
+    : mine ? `<div class="good">You are registered. You can change your entries${untilTxt}.${G.ST.regMsg?.cid === G.ST.cid ? '' : calButtons({...mine, uid: G.user.uid})}</div>` : ''}`;
+  body.innerHTML = quickOn(c) ? quickHTML({head, mine, wd, locked}) : `${head}
   <form id="rf">
   <label class="f">First name</label><input type="text" name="first" value="${G.esc(reg.first)}" required maxlength="40">
   <label class="f">Last name</label><input type="text" name="last" value="${G.esc(reg.last)}" required maxlength="40">
@@ -58,6 +61,7 @@ function register() {
   <p><button class="btn pri big" type="submit">${mine && !wd ? 'Update registration' : 'Submit registration'}</button></p>
   ${mine && !wd ? (mine.present ? '<p class="sub">You\u2019re checked in. To withdraw now, see the check-in table.</p>' : '<p><button type="button" class="btn warn" data-a="withdraw">Withdraw from this event</button></p>') : ''}<div id="rmsg">${G.ST.regMsg && G.ST.regMsg.cid === G.ST.cid ? G.ST.regMsg.html : ''}</div></form>`;
   if (locked) body.querySelectorAll('[data-rself], [data-rkid], select[name=young], input[name=adult], input[name=parent]').forEach(x => { x.disabled = true; });
+  if (quickOn(c)) { liveNumbers(); quickNext(); }
 }
 // Only someone 17 or younger sees the 12-and-under note and must certify they're 13 or older.
 const isMinor = () => String(reg.adult || '').startsWith('No');
@@ -211,6 +215,7 @@ async function claimNumbers(c, list) {
     : G.db.set('numbers/' + s.id, {compId: c.compId, classId: s.classId, num: s.num, uid: G.user.uid, holder: s.holder, name: s.name, at: Date.now(), lastAt: Date.now()}, false));
 }
 async function submitReg(form) {
+  if (quickOn(G.ST.c) && quickSubmit()) return;
   const c = G.ST.c, msg = G.$('#rmsg'), r = reg;
   // The message sits under the form, below the fold on a phone, so bring it into view.
   const bad = t => { msg.innerHTML = `<div class="note">${G.esc(t)}</div>`; msg.scrollIntoView({behavior: 'smooth', block: 'center'}); };

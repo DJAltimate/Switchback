@@ -24,7 +24,7 @@ async function limited(env, key, max, windowMs) {
   const path = 'signinLimits/' + key, d = await getDoc(env, path), now = Date.now();
   const hits = (d?.hits || []).filter(t => now - t < windowMs);
   if (hits.length >= max) return true;
-  await patchDoc(env, path, {hits: [...hits, now].slice(-20)});
+  await patchDoc(env, path, {hits: [...hits, now].slice(-Math.max(max, 20))});
   return false;
 }
 export async function onSigninLink({request, env}) {
@@ -35,7 +35,8 @@ export async function onSigninLink({request, env}) {
   const cont = typeof b.continueUrl === 'string' && b.continueUrl.startsWith(site) ? b.continueUrl : site + '/';
   try {
     if (await limited(env, 'e' + await hash(email.toLowerCase()), 1, 60e3)) return json({error: 'A link was just sent to that address. Give it a minute, and check Spam or Junk.'}, 429);
-    if (await limited(env, 'i' + await hash(request.headers.get('cf-connecting-ip') || 'x'), 8, 3600e3)) return json({error: 'Too many sign-in links from here. Try again in an hour, or use Continue with Google.'}, 429);
+    // Everyone at a venue shares one connection, so this only stops floods.
+    if (await limited(env, 'i' + await hash(request.headers.get('cf-connecting-ip') || 'x'), 60, 3600e3)) return json({error: 'Too many sign-in links from here. Try again in an hour, or use Continue with Google.'}, 429);
     const t = await gToken(env);
     const r = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/accounts:sendOobCode`, {method: 'POST', headers: {authorization: 'Bearer ' + t, 'content-type': 'application/json'},
       body: JSON.stringify({requestType: 'EMAIL_SIGNIN', email, continueUrl: cont, canHandleCodeInApp: true, returnOobLink: true})});

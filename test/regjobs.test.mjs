@@ -50,8 +50,8 @@ put('contests/oct/push/u1', {subs: {a: mkSub('amy-phone'), b: mkSub('amy-ipad')}
 put('contests/oct/push/u2', {subs: {a: mkSub('bo-phone')}});
 const opens = localMs('2026-11-01', '19:00', 'America/Chicago');
 
-// Before opening: nothing happens; the old September switch (event over) is turned off.
-let r = await regTick(env, opens - 60e3);
+// More than a day before opening: nothing happens; the old September switch (event over) is turned off.
+let r = await regTick(env, opens - 864e5 - 60e3);
 assert.ok(!r.announced.some(a => a.id === 'dec')); assert.deepEqual(r.closed, ['sep']); assert.ok(r.announced.find(a => a.id === 'other').done, 'no past drivers: done at once'); assert.equal(db['contests/sep'].regOpen, false);
 // After opening, with a tight budget: emails go out, phone alerts only partly; the next run finishes.
 r = await regTick(env, opens + 60e3, {left: 15});
@@ -67,5 +67,28 @@ assert.deepEqual(mails.find(m => m.summary).to, ['mod@example.com']);
 // Done: later runs do nothing; the other competition's event had no past drivers and is simply marked done.
 const before = mails.length; r = await regTick(env, opens + 21 * 60e3); assert.equal(mails.length, before); assert.ok(r.announced.every(a => a.id !== 'dec'));
 // Moving the opening later announces again.
-assert.ok(announceEmail({...db['contests/dec'], id: 'dec'}, {name: 'Amy Smith'}, 'https://site', 'Mini Rock Rumble').includes('https://site/#/c/dec/register'));
+assert.ok(announceEmail([{...db['contests/dec'], id: 'dec'}], {name: 'Amy Smith'}, 'https://site', 'Mini Rock Rumble', opens + 1).includes('https://site/#/c/dec/register'));
+// Two events opening at the same moment: one email and one alert per person, naming both. Ed is in one already and only hears about the other.
+const both = d => ({...dec, regOpenAt: {date: '2026-12-05', time: '14:00'}, ...d}), feb = both({name: 'February', start: '2027-02-06', end: '2027-02-06'}), mar = both({name: 'March', start: '2027-03-13', end: '2027-03-13'});
+put('contests/mar', {...mar, ...regFields(mar)}); put('contests/feb', {...feb, ...regFields(feb)}); put('contests/feb/entries/u5', {name: 'Ed Early', email: 'ed@x'});
+mails.length = 0; pushes.length = 0; r = await regTick(env, localMs('2026-12-05', '14:05', 'America/Chicago'));
+assert.deepEqual(r.announced.map(a => [a.id, a.done]), [['feb', true], ['mar', true]]); assert.ok(db['contests/feb'].regAnnounced && db['contests/mar'].regAnnounced);
+const told = mails.filter(m => !m.summary); assert.deepEqual(told.map(m => m.to[0]).sort(), ['amy@x', 'bo@x', 'cy@x', 'ed@x']); assert.equal(told[0].subject, 'Registration is open: February and March');
+const htmlOf = who => told.find(m => m.to[0] === who).html; assert.ok(htmlOf('amy@x').includes('/c/feb/register') && htmlOf('amy@x').includes('/c/mar/register')); assert.ok(!htmlOf('ed@x').includes('/c/feb/register') && htmlOf('ed@x').includes('/c/mar/register'));
+assert.equal(pushes.length, 3); assert.equal(mails.filter(m => m.summary).length, 1); mails.length = 0; await regTick(env, localMs('2026-12-05', '14:15', 'America/Chicago')); assert.equal(mails.length, 0);
+// The day before: one email per person saying when it opens, then nothing when it does open.
+const wipe = () => { mails.length = 0; pushes.length = 0; }, T = (d, t) => localMs(d, t, 'America/Chicago'), real = () => mails.filter(m => !m.summary);
+const later = d => ({...dec, regOpenAt: {date: '2027-01-09', time: '14:00'}, ...d}), apr = later({name: 'April', start: '2027-04-03', end: '2027-04-03'}), may = later({name: 'May', start: '2027-05-01', end: '2027-05-01'});
+put('contests/apr', {...apr, ...regFields(apr)}); put('contests/may', {...may, ...regFields(may)}); wipe();
+await regTick(env, T('2027-01-08', '13:55')); assert.equal(mails.length, 0, 'not before the day-before mark');
+await regTick(env, T('2027-01-08', '14:00'), {left: 21}); assert.ok(real().length && !db['contests/apr'].regAnnounced, 'a tight run is not finished'); await regTick(env, T('2027-01-08', '14:10'));
+assert.equal(new Set(real().map(m => m.to[0])).size, real().length); assert.ok(real().every(m => m.subject === 'Registration opens tomorrow at 2 PM CST: April and May'));
+assert.ok(real()[0].html.includes('opens tomorrow at 2 PM CST') && real()[0].html.includes('https://site/#/c/apr"') && !real()[0].html.includes('Register now')); assert.equal(new Set(pushes).size, pushes.length);
+assert.equal(db['contests/apr'].regAnnounced, db['contests/apr'].regFrom); wipe();
+for (const t of ['14:00', '14:10', '18:00']) await regTick(env, T('2027-01-09', t)); assert.equal(mails.length + pushes.length, 0, 'no second announcement at opening');
+// Half sent before the opening, the rest after: still once each, worded for the moment. Unpublished and hand-closed events are left alone.
+const jun = later({name: 'June', start: '2027-06-05', end: '2027-06-05'}); put('contests/jun', {...jun, ...regFields(jun)}); put('contests/jul', {...jun, ...regFields(jun), name: 'July', published: false}); put('contests/aug', {...jun, ...regFields(jun), name: 'August', regMode: 'closed'});
+put('contests/jun/private/announce', {from: db['contests/jun'].regFrom, emailed: ['u1'], pushed: ['u1'], done: false}); wipe();
+await regTick(env, T('2027-01-09', '09:00')); assert.ok(real().length && real().every(m => m.to[0] !== 'amy@x' && m.subject === 'Registration opens today at 2 PM CST: June')); wipe();
+await regTick(env, T('2027-01-09', '14:05')); assert.equal(mails.length, 0);
 console.log('regjobs ok');
