@@ -395,12 +395,23 @@ Stored in `competitions/{id}/sponsors` (public) and `sponsorAccess/{email}__{com
 - **E-gift codes:** for an "E-gift card" prize, staff (prize editor) or the prize's sponsor (My sponsor work → Enter code)
   add the code, any terms, and a use-by date or "No expiry". Codes live in `contests/{id}/prizeCodes/{prize}`, which only
   the organizers, that prize's sponsor and the winner can read. Prize cards show "code ready" or "code needed".
-- **Send winner messages** (Manage → Prizes, on each final class and each special award with a winner): one email per
-  winner with all their prizes in that class or award, codes included, and pick-up or shipping instructions. Winners who
-  turned on phone alerts for the event also get an alert. **Send me a test** sends a sample to you. Sent prizes are
-  recorded on the event (`prizeNotified`), so pressing again only sends new ones (or asks before re-sending everything).
-  Endpoint: `POST /api/prize-notify`, which only staff can use. If the email plan's daily limit is hit, nothing is marked
-  sent and you can send again the next day.
+- **Results and prizes email** (Results tab, or the top of Manage → Prizes): one button emails everyone. Winners get one
+  email with their prizes (codes, trophy text, pick-up or shipping) on top and their results below; everyone else gets
+  their results. A parent gets one email covering all their youth drivers. **Preview and send** shows the real emails, the
+  prizes nobody has yet, gift cards with no code, and winners without an email address. Every class with scores has to be
+  marked final first.
+  - On a contest day the emails wait until 6 PM in the event's time zone, and **Cancel** works until then. Pressed after
+    that, or on another day, they go right away. Resend's free plan allows 100 emails a day and its day starts at midnight
+    UTC: 6 PM Central in winter, 7 PM during daylight saving time, so in summer they wait until 7 PM.
+  - Held emails go out with the 10-minute job, using the winners and prizes as they are then. If a class was reopened, they
+    wait until it's final again (after three days they're stopped). If the daily limit runs out part-way, the rest go
+    out by themselves after it resets, and nobody gets it twice. Needs GOOGLE_SA_KEY.
+  - Endpoint: `POST /api/results-email` with `mode` `send`, `test` or `cancel`, organizers only. Progress is kept in
+    `contests/{id}/private/resultsMail`.
+- **A prize email on its own** (Manage → Prizes, on each final class and each award with a winner): **Tell winners now**
+  sends sooner than the results email; after it has gone out, the button is for late changes and only emails winners who
+  haven't been told. Winners with phone alerts on also get an alert. What was sent, and to whom, is recorded on the event
+  (`prizeNotified`, `prizeNotifiedTo`), so a prize that changes hands counts as not sent. Endpoint: `POST /api/prize-notify`.
 - **Shipping:** set a prize's hand-off to "To ship" or "Owed". The winner adds an address in **My garage → My prizes**
   (`contests/{id}/shipping/{uid}`, visible to them and the event's organizers, and optionally saved to
   `profiles/{uid}/private/address`). Staff see "Ship to: …" under the prize. The sponsor pays shipping, and the app doesn't track the cost.

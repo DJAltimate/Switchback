@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {toFS} from '../src/gfs.js';
 import {onPerkEmail, perkEmail} from '../src/perkemail.js';
-import {awardLabel} from '../src/prizenotify.js';
+import {awardLabel} from '../public/lib/resultsmail.js';
 const db = {}, mails = [], patches = [];
 const doc = (path, d) => ({name: 'projects/p/databases/(default)/documents/' + path, fields: toFS(d).mapValue.fields});
 globalThis.fetch = async (url, o = {}) => {

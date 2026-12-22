@@ -45,10 +45,11 @@ export async function listDocs(env, path) {
   do { const d = await call(env, `${base(env)}/${path}?pageSize=300${page ? '&pageToken=' + page : ''}`); (d?.documents || []).forEach(x => out.push({id: x.name.split('/').pop(), _updateTime: x.updateTime, ...fromFirestore(x)})); page = d?.nextPageToken || ''; } while (page);
   return out;
 }
-// Change some fields; with `updateTime` it only applies if nobody changed the document since it was read.
-export async function patchDoc(env, path, data, {updateTime, remove = []} = {}) {
-  const mask = [...Object.keys(data), ...remove].map(f => 'updateMask.fieldPaths=' + encodeURIComponent(f.split('.').map(p => /^[a-zA-Z_][a-zA-Z_0-9]*$/.test(p) ? p : '`' + p + '`').join('.'))).join('&');
-  const pre = updateTime ? '&currentDocument.updateTime=' + encodeURIComponent(updateTime) : '';
+// Change some fields; with `updateTime` it only applies if nobody changed the document since it was read, with
+// `exists: false` only if it isn't there yet. `mask` lists the exact paths to change (a.b inside a map) instead of whole fields.
+export async function patchDoc(env, path, data, {updateTime, exists, remove = [], mask: paths} = {}) {
+  const mask = [...(paths || Object.keys(data)), ...remove].map(f => 'updateMask.fieldPaths=' + encodeURIComponent(f.split('.').map(p => /^[a-zA-Z_][a-zA-Z_0-9]*$/.test(p) ? p : '`' + p + '`').join('.'))).join('&');
+  const pre = updateTime ? '&currentDocument.updateTime=' + encodeURIComponent(updateTime)  : exists === false ? '&currentDocument.exists=false' : '';
   return call(env, `${base(env)}/${path}?${mask}${pre}`, {method: 'PATCH', body: JSON.stringify({fields: toFS(data).mapValue.fields})});
 }
 // A competition's organizers' emails, from their team records (members/{email}__{compId}, role 'organizer').

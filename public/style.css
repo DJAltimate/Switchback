@@ -379,6 +379,9 @@ label.f2{display:flex;flex-direction:column;gap:4px;font-weight:600;flex:1;min-w
 .spstats b{font-size:22px}.spstats span{font-size:13px;opacity:.75}
 /* prizes phase 3 */
 .pznotify{gap:8px;flex-wrap:wrap;margin:6px 0 4px}
+/* results and prizes email */
+.rmlist{margin:6px 0;padding-left:20px}.rmsubj{margin:8px 0 6px}
+.rmmail{width:100%;height:min(420px,50vh);border:1px solid rgba(127,127,127,.35);border-radius:10px;background:#fff}
 .pzaddr{margin:-2px 0 6px 0}
 .pzcodeb{border:1px dashed rgba(127,127,127,.35);border-radius:10px;padding:4px 12px 10px;margin-top:10px}
 .mpcode{margin-top:6px;padding:8px 10px;border-radius:8px;background:rgba(127,127,127,.1)}

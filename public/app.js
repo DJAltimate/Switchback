@@ -15,6 +15,7 @@ import {formOf, fieldsHTML, readAnswer, missingAnswers, cleanAnswers, answersTex
 import {cardSig, compareCards, canFinalize} from './lib/twojudge.js';
 import {BUILD} from './build.js';
 import {paint, afterPaint} from './lib/paint.js';
+import {initResultsMail} from './resultsmail.js';
 import {initBoard, exportCSV, exportText, resultsExtras, shareResult, podium, boardHTML} from './board.js';
 import {initPush, isIOS, standalone, pushCard, pushState, pushOn, pushTest, pushOff} from './push.js';
 import {initDevCheck, CHK, checkTab, runChecks, saveCheck, checksHTML, practiceTab, practiceClick} from './devcheck.js';
@@ -87,6 +88,7 @@ async function main() {
   db = await init();
   initAudio({db: () => db, ST: () => ST, now: () => now(), counting: () => !!CD?.t});
   initPush({db: () => db, ST: () => ST, user: () => user, toast: (...x) => toast(...x)});
+  initResultsMail({get ST() { return ST; }, get db() { return db; }, STAFF: () => STAFF(), esc, toast: (...x) => toast(...x), now: () => now(), demo: DEMO});
   initBoard({ST: () => ST, user: () => user, toast: (...x) => toast(...x), CAN: p => CAN(p), STAFF: () => STAFF(), dateStr: c => dateStr(c), dn: x => dn(x), isMe: u => isMe(u)});
   // Every live feed notes when it last delivered data, so a bug report can show a stalled feed.
   { const w = db.watch.bind(db); db.watch = (p, cb) => w(p, v => { feedSeen(p); cb(v); }); }
@@ -318,7 +320,7 @@ function draw(tab) {
 // Moderators only see the buttons for the jobs they have. Each control names its action in data-a; this maps
 // actions to jobs (the database rules refuse the rest anyway). Organizers and admins see everything.
 const ACT_JOBS = {here: 'present', fp: 'free', fm: 'free', walkin: 'walkin', dp: 'walkin', dm: 'walkin', truck: 'walkin', kidname: 'walkin', wlin: 'walkin', rate: 'pay',
-  delentry: '', delcontest: '', resmail: '', genpin: '',
+  delentry: '', delcontest: '', genpin: '',
   sjudge: 'judges', addj: 'judges', clearseat: 'judges', relieve: 'judges', swap: 'judges', joff: 'judges', jon: 'judges', jrm: '',
   up: 'order', down: 'order', smove: 'order', st: ['calls', 'order'], rcstart: 'calls',
   editscore: 'editscore', savescore: 'editscore', cancelscore: 'editscore', delscore: 'editscore', dresolve: 'disputes', dlog: 'disputes'};
@@ -756,9 +758,9 @@ function youthIds(nk, names) {
     const id = 'y' + uid8() + uid8(); ST.newKids.push({id, nick: n}); return id;
   });
 }
-const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'regOpenAt', 'regCloseAt', 'start', 'end', 'dates', 'about', 'name', 'prizeFinal', 'prizeSkip', 'prizeNotified', 'vote', 'recap', 'calSeq', 'seasonId', 'season', 'seriesId'];
+const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'regOpenAt', 'regCloseAt', 'start', 'end', 'dates', 'about', 'name', 'prizeFinal', 'prizeSkip', 'prizeNotified', 'prizeNotifiedTo', 'resultsMail', 'vote', 'recap', 'calSeq', 'seasonId', 'season', 'seriesId'];
 // Fields other screens change live (prizes, voting). Saving Setup keeps their current values instead of the copy it opened with.
-const LIVE_KEYS = ['prizeFinal', 'recap', 'prizeSkip', 'prizeNotified', 'vote', 'showShine', 'raffle', 'regAnnounced', 'prizeOrder', 'prizeSeq', 'nudges'];
+const LIVE_KEYS = ['prizeFinal', 'recap', 'prizeSkip', 'prizeNotified', 'prizeNotifiedTo', 'resultsMail', 'vote', 'showShine', 'raffle', 'regAnnounced', 'prizeOrder', 'prizeSeq', 'nudges'];
 const dayDiff = (a, b) => Math.round((Date.UTC(...b.split('-').map((x, i) => i === 1 ? x - 1 : +x)) - Date.UTC(...a.split('-').map((x, i) => i === 1 ? x - 1 : +x))) / 864e5);
 const addDays = (d, n) => { const [y, m, dd] = d.split('-').map(Number); return new Date(Date.UTC(y, m - 1, dd + n)).toISOString().slice(0, 10); };
 function dupDialog() {
@@ -1542,13 +1544,6 @@ document.addEventListener('click', async e => {
     await db.set(`contests/${ST.cid}/entries/${e.id}`, {counts: {...(e.counts || {}), [k]: (e.counts?.[k] || 0) + w.n}, wait: {...e.wait, [k]: null}}); toast(`${e.name} moved into ${(ST.c.classes.find(x => x.id === k) || {}).name}.`);
     if (!DEMO) fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, moved: [{entryId: e.id, classId: k}]})}).catch(() => {}); }
   else if (a === 'tvpod') { ST.tvPodium = !ST.tvPodium; const r = $('#tabbody .tvroot'); if (r) r.remove(); ST.drawn = null; draw('tv'); }
-  else if (a === 'resmail') { const test = t.dataset.test === '1', out = $('#resmsg');
-    if (!test && !confirm('Email every driver who ran their results now?')) return;
-    if (DEMO) { if (out) out.textContent = 'Demo mode can\u2019t send email.'; return; }
-    if (out) out.textContent = 'Sending\u2026';
-    try { const r = await fetch('/api/results-email', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, idToken: await db.idToken(), test})}), j = await r.json();
-      if (out) out.textContent = r.ok ? (test ? `Sample sent to ${user.email}.` : `Sent to ${j.sent} of ${j.of} drivers.`) : 'Not sent: ' + (j.error || r.status);
-      if (r.ok && !test) db.set(`contests/${ST.cid}/live/state`, {resultsMailedAt: Date.now()}).catch(() => {}); } catch (e) { if (out) out.textContent = 'Not sent: ' + e.message; } }
   else if (a === 'shareres') shareResult(t.dataset.r);
   else if (location.hash.includes('/practice') && practiceClick(a, t)) return;
   else if (a === 'chkrun') runChecks();
