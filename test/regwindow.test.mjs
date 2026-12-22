@@ -78,3 +78,16 @@ t('competition hours: daily times with grace, whole days when blank, at most 4 w
   assert.equal(inLiveHours({}, 0), true); assert.equal(inLiveHours({liveWins: null}, 0), true);
 });
 console.log(`regwindow: ${n} passed`);
+// Returning drivers' early window: open for them only, from regEarlyAt until the general opening.
+{
+  const {regState: rs, regFields: rf, regLine: rl} = await import('../public/lib/regwindow.js');
+  const e = {start: '2030-02-06', tz: 'America/Chicago', regMode: 'auto', published: true, regOpenAt: {date: '2030-01-09', time: '14:00'}, regEarlyAt: {date: '2030-01-07', time: '14:00'}};
+  const c = {...e, ...rf(e)}, at = s => new Date(s).getTime();
+  assert.ok(c.regEarlyFrom > 0 && c.regEarlyFrom < c.regFrom);
+  assert.equal(rs(c, at('2030-01-08T00:00:00Z')).why, 'before'); assert.equal(rs(c, at('2030-01-08T00:00:00Z'), {returning: true}).why, 'early');
+  assert.equal(rs(c, at('2030-01-07T19:59:00Z'), {returning: true}).why, 'before', 'not before the early time');
+  assert.match(rl(rs(c, at('2030-01-08T00:00:00Z'))), /returning drivers/);
+  assert.equal(rf({...e, regEarlyAt: {date: '2030-01-10'}}).regEarlyFrom, 0, 'after the opening: not used');
+  assert.equal(rf({...e, regMode: 'open'}).regEarlyFrom, 0, 'automatic mode only');
+  console.log('regwindow: early window passed');
+}
