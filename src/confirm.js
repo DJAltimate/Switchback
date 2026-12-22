@@ -28,18 +28,21 @@ function whoIn(e, kid) {
   (e.kidCounts?.[kid] || []).forEach((x, j) => { if (Number(x)) parts.push(Number(x) > 1 ? `${kidName(e, j)} \u00d7${x}` : kidName(e, j)); });
   return parts.join(', ') || `${n} entr${n > 1 ? 'ies' : 'y'}`;
 }
+// The classes this registration is on the waitlist for.
+const waiting = (contest, entry) => (contest.classes || []).filter(k => Number(entry.wait?.[k.id]?.n) > 0);
 export function buildEmail(contest, entry, site = '', cid = '') {
   const ck = site && cid ? `${site}/#/c/${cid}/ck/${entry.uid || ''}` : '';
-  const picked = (contest.classes || []).filter(k => entry.counts?.[k.id]);
+  const picked = (contest.classes || []).filter(k => entry.counts?.[k.id]), waits = waiting(contest, entry);
   const others = (contest.dates || []).filter(d => d.date).map(d => `${esc(d.label)} ${esc(d.date)}`);
   const dates = (contest.start ? [esc(fmtDays(contest)), ...others] : others).join('<br>');
   return `<div style="font-family:system-ui,sans-serif;max-width:600px">
-  <h2>You're registered for ${esc(contest.name)}</h2>
+  <h2>${picked.length || !waits.length ? `You're registered for ${esc(contest.name)}` : `You're on the waitlist for ${esc(contest.name)}`}</h2>
   <p>Hi ${esc(String(entry.name).split(' ')[0])}, thanks for signing up.</p>
   <p><b>When:</b><br>${dates || 'To be announced'}</p><p><b>Where:</b> ${esc(contest.location)}</p>
   ${ck ? `<div style="text-align:center;margin:16px 0"><img src="${site}/api/qr.png?d=${encodeURIComponent(ck)}" width="200" height="200" alt="Your check-in code"><div style="color:#666;font-size:13px">Show this code at the check-in table. It's also on the event page when you're signed in.</div></div>` : ''}
-  <h3>Your classes</h3><ul>${picked.map(k => `<li><b>${esc(k.name)}</b> (${esc(whoIn(entry, k.id))})</li>`).join('')}</ul>
-  <p>Entry fees are collected at check-in: ${picked.map(k => `${esc(k.name)} $${k.feeAdult} (18+) / $${k.feeYoung} (17 and under)`).join('; ')}.</p>
+  ${picked.length || !waits.length ? `<h3>Your classes</h3><ul>${picked.map(k => `<li><b>${esc(k.name)}</b> (${esc(whoIn(entry, k.id))})</li>`).join('')}</ul>` : ''}
+  ${waits.length ? `<p><b>Waitlist:</b> ${waits.map(k => esc(k.name)).join(', ')} ${waits.length > 1 ? 'are' : 'is'} full. You're in line, and we'll move you in and email you if a spot opens.</p>` : ''}
+  <p>Entry fees are collected at check-in: ${[...picked, ...waits.filter(k => !picked.includes(k))].map(k => `${esc(k.name)} $${k.feeAdult} (18+) / $${k.feeYoung} (17 and under)`).join('; ')}.</p>
   ${entry.setup ? '<p><b>Setup volunteer:</b> thank you for offering to help with setup. We will contact you with details.</p>' : ''}
   ${entry.judge && entry.judge !== 'no' ? '<p><b>Judge volunteer:</b> thank you for offering to judge. Training is provided on contest day.</p>' : ''}
   ${contest.generalRules ? `<h3>General rules</h3><div style="white-space:pre-wrap">${esc(contest.generalRules)}</div>` : ''}
@@ -52,7 +55,7 @@ export function buildEmail(contest, entry, site = '', cid = '') {
 export function othersHTML(others, site = '') {
   if (!others?.length) return '';
   return `<h3>Your other dates</h3><ul>${others.map(o => { const picked = (o.contest.classes || []).filter(k => o.entry.counts?.[k.id]);
-    return `<li><b>${esc(o.contest.name)}</b>${o.contest.start ? ` (${esc(fmtDays(o.contest))})` : ''}: ${o.requested ? 'requested. Registration for this date isn\u2019t open yet. You\u2019ll be entered automatically when it opens, and we\u2019ll email you.' : `registered${picked.length ? ` in ${picked.map(k => esc(k.name)).join(', ')}` : ''}.`}${o.contest.location ? `<br>Where: ${esc(o.contest.location)}` : ''}${site ? `<br><a href="${site}/#/c/${o.cid}/info">Event page</a>` : ''}</li>`; }).join('')}</ul>
+    return `<li><b>${esc(o.contest.name)}</b>${o.contest.start ? ` (${esc(fmtDays(o.contest))})` : ''}: ${o.requested ? 'requested. Registration for this date isn\u2019t open yet. You\u2019ll be entered automatically when it opens, and we\u2019ll email you.' : `registered${picked.length ? ` in ${picked.map(k => esc(k.name)).join(', ')}` : ''}${waiting(o.contest, o.entry).length ? `, on the waitlist for ${waiting(o.contest, o.entry).map(k => esc(k.name)).join(', ')}` : ''}.`}${o.contest.location ? `<br>Where: ${esc(o.contest.location)}` : ''}${site ? `<br><a href="${site}/#/c/${o.cid}/info">Event page</a>` : ''}</li>`; }).join('')}</ul>
   <p>Each date\u2019s entry fees are collected at that date\u2019s check-in. To skip a date, open My registrations on the competition page.</p>`;
 }
 export function calAttachMany(list, site, env) {
@@ -93,7 +96,7 @@ export async function onRequestPost({request, env}) {
       : calAttach(contest, one, contestId, site, env, 'REQUEST');
     const html = buildEmail(contest, entry, site, contestId).replace(/<\/div>$/, othersHTML(others, site) + '</div>');
     const r = await fetch('https://api.resend.com/emails', {method: 'POST', headers: {authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json'},
-      body: JSON.stringify({from: env.MAIL_FROM, to: [u.email], subject: others.length ? `You're registered: ${contest.name} and ${others.length} more date${others.length === 1 ? '' : 's'}` : `You're registered: ${contest.name}`, html, ...cal})});
+      body: JSON.stringify({from: env.MAIL_FROM, to: [u.email], subject: others.length ? `You're registered: ${contest.name} and ${others.length} more date${others.length === 1 ? '' : 's'}` : `${Object.keys(entry.counts || {}).length || !waiting(contest, entry).length ? 'You\'re registered' : 'You\'re on the waitlist'}: ${contest.name}`, html, ...cal})});
     return r.ok ? json({ok: true}) : json({error: 'email failed'}, 502);
   } catch (e) { return json({error: 'server error'}, 500); }
 }

@@ -72,9 +72,10 @@ const ck = (eid, sid, f, l, on, dis) => `<label class="ck"><input type="checkbox
 const entryById = id => G.ST.entries.find(e => e.id === id);
 const slotById = (e, sid) => G.slotsFor(e).find(s => s.id === sid);
 async function setPresent(e) {
-  const on = !e.present; presentTick(); await G.db.set(`contests/${G.ST.cid}/entries/${e.id}`, {present: on});
+  const on = !e.present, ee = {...e, present: on}; presentTick();
+  // All at once, not after the server's answer to the first: paid and tech can be ticked while these are still saving.
+  const saves = [G.db.set(`contests/${G.ST.cid}/entries/${e.id}`, {present: on}), ...G.slotsFor(ee).map(s => G.patchRun(ee, s, {present: on}))];
   if (on && !e.perkMailed && !DEMO) G.db.idToken().then(t => fetch('/api/perk-email', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: G.ST.cid, uid: e.id, idToken: t})})).catch(() => {});
-  const ee = {...e, present: on};
-  for (const s of G.slotsFor(ee)) { const base = s.run.uid ? s.run : G.baseRun(ee, s); await G.db.set(`contests/${G.ST.cid}/runs/${s.id}`, {...(s.run.uid ? {} : base), present: on, ...G.joinLine(s, base, {...base, present: on})}); }
+  await Promise.all(saves);
 }
 export {checkin, publishClassUse, ckList, entryById, slotById, setPresent};

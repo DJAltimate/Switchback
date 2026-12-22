@@ -120,11 +120,11 @@ export function ssCheck() {
 // After the registration saves: write or remove this contestant's one entry.
 // Take the form's choices before saving: saving the entry redraws the form.
 export const ssSnapshot = () => ({...REG, scale: regScale()});
-export async function ssSaveFromForm(uid, entry, REG) {
-  if (!C().showShine?.on || !REG) return;
-  const path = `contests/${ST().cid}/ssEntries/${uid}`, had = (ST().ssEntries || []).some(x => x.id === uid);
+export async function ssSaveFromForm(uid, entry, REG, st = ST()) {   // st = the event the form was for
+  if (!st.c?.showShine?.on || !REG) return;
+  const path = `contests/${st.cid}/ssEntries/${uid}`, had = (st.ssEntries || []).some(x => x.id === uid);
   if (!REG.on) { if (had) await G.db().del(path); return; }
-  const car = (ST().cars || []).find(x => x.id === REG.carId);
+  const car = (st.cars || []).find(x => x.id === REG.carId);
   await G.db().set(path, {uid, display: entry.name || '', carNumber: String(car?.number || entry.carNumber || ''), carId: car?.id || '', carName: (car ? car.name : String(REG.carName || '').trim()).slice(0, 40), scale: REG.scale, photo: car?.photo || '', at: Date.now()}, false);
 }
 

@@ -1,6 +1,7 @@
 // Server jobs that need the service account (GOOGLE_SA_KEY) and, for backups, the R2 bucket binding BACKUPS.
 //   POST /api/reg-sync {cid}          after any registration change: move waitlisted people into open spots, email them,
-//                                     and refresh the public spots-left numbers.
+//                                     and refresh the public spots-left numbers. With {uid, idToken}, from the driver
+//                                     who just registered: their new spots over a class limit go to the waitlist first.
 //   GET  /api/backups (admin)         list backups;  GET /api/backups/<name> (admin) download one;  POST /api/backups (admin) back up now
 //   cron (every 10 min)              results and prizes emails that are due (resultsmail.js), then registration timing (regjobs.js),
 //                                     then multi-date registration (multijobs.js)
@@ -26,9 +27,32 @@ async function mail(env, to, subject, html) {
 }
 
 // ---- waitlists ----
-export async function syncContest(env, cid, site, moved = []) {
+// Spots just taken over a class's limit go to the waitlist (two people can take the last one at the same moment). Only
+// that driver's own new spots (entry.gain, saved with the registration), so nobody who was in already, or was moved in by
+// hand, ever loses theirs. Whoever saved last waits: spots taken after this driver's are left for their own call to settle.
+// Returns the entries as they are afterwards.
+const SETTLING = 60e3, when = e => Date.parse(e._updateTime) || 0;
+async function settleSpots(env, cid, classes, entries, uid) {
+  for (let go = 0; go < 4; go++) {
+    const e = entries.find(x => x.id === uid); if (!e || e.withdrawn || e.present) break;
+    const u = classUsage(entries, classes), counts = {...(e.counts || {})}, wait = {...(e.wait || {})}; let over = false;
+    const after = entries.filter(x => x.id !== uid && x.gain && !x.present && (when(x) - when(e) || x.id.localeCompare(uid)) > 0 && when(x) - when(e) < SETTLING);
+    for (const k of classes) {
+      const lim = Number(k.limit) || 0, mine = o => Math.min(Number(o.gain?.[k.id]) || 0, Number(o.counts?.[k.id]) || 0);
+      const n = lim ? Math.min(u[k.id].used - lim - after.reduce((a, x) => a + mine(x), 0), mine(e)) : 0; if (n <= 0) continue;
+      over = true; if (counts[k.id] > n) counts[k.id] -= n; else delete counts[k.id];
+      wait[k.id] = {n: (Number(wait[k.id]?.n) || 0) + n, ts: wait[k.id]?.ts || when(e) || Date.now()};
+    }
+    if (!over) break;
+    let saved = true; try { await patchDoc(env, `contests/${cid}/entries/${uid}`, {counts, wait, gain: {}}, {updateTime: e._updateTime}); } catch (x) { saved = false; }   // changed meanwhile: look again
+    entries = await listDocs(env, `contests/${cid}/entries`); if (saved) break;
+  }
+  return entries;
+}
+export async function syncContest(env, cid, site, moved = [], uid = '') {
   const c = await getDoc(env, `contests/${cid}`); if (!c) return {error: 'no such contest'};
-  const classes = c.classes || [], entries = await listDocs(env, `contests/${cid}/entries`), done = [];
+  const classes = c.classes || [], done = []; let entries = await listDocs(env, `contests/${cid}/entries`);
+  if (uid) entries = await settleSpots(env, cid, classes, entries, uid);
   for (const p of promotions(entries, classes)) {
     const e = entries.find(x => x.id === p.entryId); if (!e?.wait?.[p.classId]) continue;
     const counts = {...(e.counts || {}), [p.classId]: (e.counts?.[p.classId] || 0) + p.n}, wait = {...e.wait}; delete wait[p.classId];
@@ -40,6 +64,7 @@ export async function syncContest(env, cid, site, moved = []) {
   const use = classUsage(entries, classes); Object.values(use).forEach(u => { u.line = u.line.map(w => ({id: w.id, n: w.n, ts: w.ts})); });
   await patchDoc(env, `contests/${cid}/live/classes`, {use, at: Date.now()});
   for (const d of done) {
+    if (d.e.id === uid) continue;   // still registering: their confirmation email comes next and says it
     const k = classes.find(x => x.id === d.classId) || {};
     await mail(env, await emailOf(env, cid, d.e), `You're in: ${k.name} at ${c.name}`, `<div style="font-family:system-ui,sans-serif;max-width:600px"><h2>A spot opened up. You're in!</h2>
       <p>Hi ${esc(String(d.e.name || '').split(' ')[0])}, you were on the waitlist for <b>${esc(k.name)}</b> at <b>${esc(c.name)}</b>, and a spot opened. You're now entered${d.n > 1 ? ` with ${d.n} drivers` : ''}.</p>
@@ -51,16 +76,29 @@ export async function syncContest(env, cid, site, moved = []) {
   if (c.tidyAt) await moveDetails(env, cid, 'entries', entries).catch(() => {});   // changed meanwhile: next sync
   // Someone already checked in who gets a spot needs their new entry ticked at the desk, like any other change.
   for (const d of done.filter(d => d.e.present).slice(0, 3)) await regChanged(env, gfs, cid, d.e.id, site).catch(() => {});
-  return {moved: done.length};
+  const me = uid && entries.find(x => x.id === uid);
+  return {moved: done.length, ...(me ? {mine: {counts: me.counts || {}, wait: me.wait || {}}} : {})};
 }
 export async function onRegSync({request, env}) {
   if (!hasSA(env)) return json({ok: false, reason: 'service account not set up (GOOGLE_SA_KEY)'});
   let b = {}; try { b = await request.json(); } catch (e) {}
   if (!/^[\w-]{1,80}$/.test(b.cid || '')) return json({error: 'bad request'}, 400);
-  const moved = (Array.isArray(b.moved) ? b.moved : []).slice(0, 5).filter(m => /^[\w-]{1,128}$/.test(m?.entryId || '') && /^[\w-]{1,40}$/.test(m?.classId || ''));
+  // People an organizer moved in from a waitlist, to be emailed: only for someone who can open those registrations.
+  const moved = [];
+  for (const m of (b.idToken && Array.isArray(b.moved) ? b.moved : []).slice(0, 5)) {
+    if (!/^[\w-]{1,128}$/.test(m?.entryId || '') || !/^[\w-]{1,40}$/.test(m?.classId || '')) continue;
+    const r = await fetch(`https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/contests/${b.cid}/entries/${m.entryId}`, {headers: {authorization: 'Bearer ' + b.idToken}});
+    if (r.ok) moved.push(m);
+  }
   // A judge just unlocked: work out whether they are also one of the drivers under another account.
   if (b.judge) { try { const c = await getDoc(env, `contests/${b.cid}`); if (c?.tidyAt) await sweep(env, c); return json({ok: true}); } catch (e) { return json({error: e.message}, 500); } }
-  try { return json(await syncContest(env, b.cid, new URL(request.url).origin, moved)); } catch (e) { return json({error: e.message}, 500); }
+  // The driver who just registered. Only they can open their registration with this sign-in and this id, so reading it is the check.
+  let uid = '';
+  if (b.uid && b.idToken && /^[\w-]{1,128}$/.test(b.uid) && uidOf(b.idToken) === b.uid) {
+    const r = await fetch(`https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/contests/${b.cid}/entries/${b.uid}`, {headers: {authorization: 'Bearer ' + b.idToken}});
+    if (r.ok) uid = b.uid;
+  }
+  try { return json(await syncContest(env, b.cid, new URL(request.url).origin, moved, uid)); } catch (e) { return json({error: e.message}, 500); }
 }
 
 // ---- backups ----
@@ -82,8 +120,10 @@ export async function backupNow(env, why = 'nightly') {
   for (const o of list.objects) if (o.uploaded.getTime() < cutoff) await env.BACKUPS.delete(o.key);
   return {name, count: docs.length, bytes: gz.byteLength, partial: budget.partial};
 }
+// The account a sign-in token says it is for. Not checked here: use it only with a request Google checks the token on.
+function uidOf(idToken) { try { return JSON.parse(atob(String(idToken).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).user_id || ''; } catch (e) { return ''; } }
 async function isAdmin(env, idToken) {
-  let uid = ''; try { uid = JSON.parse(atob(idToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).user_id || ''; } catch (e) {}
+  const uid = uidOf(idToken);
   if (!/^[\w-]{1,128}$/.test(uid)) return false;
   const r = await fetch(`https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/admins/${uid}`, {headers: {authorization: 'Bearer ' + idToken}});
   return r.ok;   // only an admin can read their own admins/ document as existing
