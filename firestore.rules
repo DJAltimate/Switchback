@@ -135,7 +135,8 @@ service cloud.firestore {
         && d.get('points', []) is list && d.get('points', []).size() <= 50
         && d.get('series', []) is list && d.get('series', []).size() <= 20 && d.get('ties', {}) is map
         && d.get('classesOff', []) is list && d.get('classesOff', []).size() <= 60
-        && d.get('prizeHold', {}) is map && d.get('prizeHold', {}).size() <= 400;
+        && d.get('prizeHold', {}) is map && d.get('prizeHold', {}).size() <= 400
+        && d.get('honors', {}) is map && d.get('honors', {}).size() <= 10;
     }
     match /seasons/{sid} {
       allow read: if true;
