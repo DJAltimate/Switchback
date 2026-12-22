@@ -19,6 +19,7 @@ import {syncReg} from './regsync.js';
 import {initDates, moreDatesCheck, moreDatesSave} from './multidate.js';
 import {regFor} from './early.js';
 import {saveWithEmail} from './contacts.js';
+import {formFrom, deskCar, deskKey} from './lib/deskedits.js';
 let G = {};
 export function initRegister(g) { G = g; initQuick(g, {reg, redraw: () => register(), radio, minorBox, parentBox, classPicker, totalHTML: regTotalHTML, perClass, isMinor}); initDates(g, {prepareEntry, claimNumbers, saveTruckNumbers, takeSpots}); }
 // ---------- registration ----------
@@ -32,8 +33,8 @@ function register() {
   if (G.ST.profile === undefined) { G.ST.profile = null; Promise.all([loadProfile(G.user.uid), loadCars(G.user.uid)]).then(([p, cars]) => { G.ST.profile = p || {}; G.ST.cars = cars;
     if (!G.ST.mine && p?.first && reg.cid === G.ST.cid && !reg.typed) { reg.first = p.first; reg.last = p.last || reg.last; } if (G.ST.tab === 'register') register(); }); }
   if (!reg.init || reg.cid !== G.ST.cid) {
-    Object.assign(reg, {init: true, cid: G.ST.cid, cars: {}, first: G.ST.profile?.first || (G.user.name || '').split(' ')[0] || '', last: G.ST.profile?.last || (G.user.name || '').split(' ').slice(1).join(' '), heard: '', prev: '', setup: '', judge: '', adult: '', young: 0, counts: {}, self: {}, kidCounts: {}, carsFor: {}, parent: false, kidNames: [], kidFirst: [], kidConsent: false, ack: false, age13: false, freeAsk: false, answers: {}}, mine ? mine.form || {} : {}, mine?.kidFirst ? {kidFirst: mine.kidFirst} : {});
-    if (mine && !mine.form?.self) migrateReg(mine);
+    Object.assign(reg, {init: true, cid: G.ST.cid, cars: {}, first: G.ST.profile?.first || (G.user.name || '').split(' ')[0] || '', last: G.ST.profile?.last || (G.user.name || '').split(' ').slice(1).join(' '), heard: '', prev: '', setup: '', judge: '', adult: '', young: 0, counts: {}, self: {}, kidCounts: {}, carsFor: {}, parent: false, kidNames: [], kidFirst: [], kidConsent: false, ack: false, age13: false, freeAsk: false, answers: {}}, mine ? formFrom(mine) : {}, mine?.kidFirst ? {kidFirst: mine.kidFirst} : {});
+    reg.base = deskKey(mine); if (mine && !mine.form?.self) migrateReg(mine);
     // Older entries kept these two answers as their own fields.
     reg.answers = {...(reg.heard ? {heard: reg.heard} : {}), ...(reg.prev ? {prev: reg.prev} : {}), ...(reg.answers || {})};
     ssRegInit(G.ST.cid, (G.ST.ssEntries || []).find(x => x.id === G.user.uid), true);
@@ -241,6 +242,8 @@ async function submitOnce(st) {
   // (The form can be redrawn while saving, so the message is found again each time.)
   const say = html => { const el = G.ST === st && G.$('#rmsg'); if (el) { el.innerHTML = html; el.scrollIntoView({behavior: 'smooth', block: 'center'}); } };
   const bad = t => { st.regMsg = null; say(`<div class="note">${G.esc(t)}</div>`); };
+  // The check-in desk changed this registration while the form was open: show their version instead of saving over it.
+  if (st.mine && deskKey(st.mine) !== r.base) { reg.init = false; st.regMsg = null; register(); return say('<div class="note"><b>The check-in desk just changed your registration.</b> The form now shows their changes. Make yours again if you still need them, then save.</div>'); }
   const p = await prepareEntry(c, r, {mine: G.ST.mine, usage: othersUsage()}); if (p.err) return bad(p.err);
   const {entry, nums, classNums, split, ssSnap} = p;
   const more = quickOn(c) ? await moreDatesCheck(r, entry) : null; if (typeof more === 'string') return bad(more);
@@ -251,7 +254,7 @@ async function submitOnce(st) {
   try {
     await saveWithEmail(G.db, cid, G.user.uid, G.user.email, `contests/${cid}/entries/${G.user.uid}`, entry, true, 'patient');
     const now = await takeSpots(cid); if (now) { Object.assign(split, {fit: now.counts, wait: now.wait}); Object.assign(entry, now); }
-    clearTimeout(slow);
+    clearTimeout(slow); reg.base = deskKey(entry);
     await ssSaveFromForm(G.user.uid, entry, ssSnap, st).catch(e => G.toast('Show and Shine entry not saved: ' + e.message));
     claimNumbers(c, nums).catch(() => {});
     saveTruckNumbers(classNums);
@@ -297,9 +300,10 @@ async function prepareEntry(c, r, {mine = null, usage = {}, other = false, kidId
     const num = k ? slotNumber(k, key, x, c, r) : carNum(x, G.ST.profile?.carNumber), cc = k && ccFor(k, c);
     // A number typed for this class is remembered on the truck for next time.
     if (cc && String(r.numFor?.[kid]?.[key] ?? '').trim() !== '') { const n = normNumber(num); if (n && n !== normNumber(carNum(x))) (classNums[x.id] ||= {})[cc.id] = n; }
+    const desk = !other && !String(r.numFor?.[kid]?.[key] ?? '').trim() && deskCar(mine, kid, key, x.id); if (desk) return {...desk, name: x.name};
     return {id: x.id, name: x.name, number: normNumber(num) ?? num, build: x.build || '', scale: x.scale || ''}; };
   Object.keys(counts).forEach(k => { const keys = [...Array.from({length: Number(self[k]) || 0}, (_, t) => `s${t}`), ...(kidCounts[k] || []).flatMap((n, j) => Array.from({length: Number(n) || 0}, (_, t) => `k${j}_${t}`))];
-    keys.forEach(key => { const id = r.carsFor?.[k]?.[key] || (key === 's0' ? r.cars?.[k] : ''), x = id && carOf(id, k, key); if (x) carsFor[k] = {...(carsFor[k] || {}), [key]: x}; }); });
+    keys.forEach(key => { const id = r.carsFor?.[k]?.[key] || (key === 's0' ? r.cars?.[k] : ''), x = id ? carOf(id, k, key) : !other && deskCar(mine, k, key, ''); if (x) carsFor[k] = {...(carsFor[k] || {}), [key]: x}; }); });
   if (!r.ack) return bad('Please confirm you read the rules.');
   // Car numbers: 1 to 999, and one driver per number in each competition class (first claim wins).
   const nums = await numberCheck(c, counts, self, kidCounts, carsFor, kidIds, kidNames, `${r.first.trim()} ${r.last.trim()}`); if (typeof nums === 'string') return bad(nums);
