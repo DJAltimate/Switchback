@@ -6,6 +6,7 @@
 //    A prize linked to an item takes one from stock when it's picked up or shipped, and puts it back if that's undone.
 //  contests/{cid}/prizeCosts/{prize} = {cost}: what a prize cost the organizer (staff only).
 import {syncCommon} from './commonprizes.js';
+import {dropSponsorPhoto} from './lib/prizephoto.js';
 import {ask} from './lib/ask.js';
 import {eventDays} from './lib/regwindow.js';
 import {KINDS, kindName} from './lib/prizes.js';
@@ -54,7 +55,7 @@ async function saveTemplate() {
   await db.set('prizeplans/' + id, {name, compId: comp(), shareAll: !!same?.shareAll, count: prizes.length + commons.length, by: G.user()?.uid || '', ts: Date.now()}, false);
   let i = 0;
   for (const p of prizes) {
-    const {id: _i, winner: _w, handoff: _h, handoffAt: _ha, tracking: _t, stockTaken: _s, common: _c, linked: _l, ...item} = p;
+    const {id: _i, winner: _w, handoff: _h, handoffAt: _ha, tracking: _t, stockTaken: _s, common: _c, linked: _l, ...item} = dropSponsorPhoto(p);
     if (item.award?.type === 'place') item.award = {type: 'place', className: (H.C().classes || []).find(k => k.id === p.award.classId)?.name || '', place: p.award.place};
     if (item.make?.needed) item.make = {needed: true, status: 'todo', daysBefore: item.make.by && start ? daysBefore(item.make.by, start) : 1};
     item.cost = H.ST().costs?.[p.id] || 0;

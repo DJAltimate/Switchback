@@ -5,6 +5,8 @@
 // Pages: #/k/{id}/sponsors (staff manage sponsors) and #/sponsor (My sponsor work).
 import {shrinkPhoto} from './profile.js';
 import {ask} from './lib/ask.js';
+import {initSponsorPhotos, sponsorPhotoRow, photoDialog} from './prizephoto.js';
+import {prizeThumb} from './lib/prizephoto.js';
 import {eventStart, eventDays, fmtDays} from './lib/regwindow.js';
 let G = {};
 const $ = s => document.querySelector(s);
@@ -31,6 +33,7 @@ export const makeName = s => (MAKE.find(x => x[0] === s) || MAKE[0])[1];
 
 export function initSponsors(deps) {
   G = deps;
+  initSponsorPhotos({esc: s => G.esc(s), toast: m => G.toast(m), db: () => G.db(), user: () => G.user(), find: findItem, redraw: () => WK?.draw()});
   document.addEventListener('change', e => { const t = e.target.closest('[data-spc]'); if (!t) return;
     if (t.dataset.spc === 'sel') t.checked ? SEL.add(t.dataset.k) : SEL.delete(t.dataset.k);
     if (t.dataset.spc === 'selgrp') t.dataset.keys.split(',').forEach(k => t.checked ? SEL.add(k) : SEL.delete(k));
@@ -135,7 +138,7 @@ export function sponsorWork(app, unsubs) {
     const links = mySponsorLinks();
     if (!G.user()) { app.innerHTML = '<h1>My sponsor work</h1><div class="card"><p>Sign in with the email the organizer added.</p><a class="btn pri" href="#/signin">Sign in</a></div>'; return; }
     if (!links.length) { app.innerHTML = `<h1>My sponsor work</h1><div class="card"><p>${esc(G.user().email)} doesn't have Sponsor access yet. Ask the organizer to add this email to your sponsor profile.</p></div>`; return; }
-    app.innerHTML = '<h1>My sponsor work</h1><p class="sub">The prizes you’re providing. Start each one, mark it complete, then mark it delivered once the organizer has it or it’s shipped. Tick several to change them all at once.</p>' + links.map(l => linkHTML(l)).join('');
+    app.innerHTML = '<h1>My sponsor work</h1><p class="sub">The prizes you’re providing. Start each one, mark it complete, then mark it delivered once the organizer has it or it’s shipped. Tick several to change them all at once. You can also add a <b>product/prize photo</b>, the picture everyone sees for that prize.</p>' + links.map(l => linkHTML(l)).join('');
     // Read again when this competition's list of events changes too (the event list can arrive after this page opens).
     links.forEach(l => { const key = l.compId + '|' + l.sid; if (!WK.data[key] || WK.sig[key] !== evSig(l)) load(l); });
   };
@@ -170,11 +173,14 @@ async function load(l) {
       return n;
     })();
     await Promise.all([
+      (async () => { const pics = `contests/${e.id}/prizePhotos`; let l2 = []; try { l2 = await read(() => db.listWhere(pics, 'sid', l.sid), () => db.listWhere(pics, 'sid', l.sid, true)); } catch (x) {}
+        ps.forEach(p => { p._pic = l2.find(d => d.id === p.id) || null; }); })(),
       ...ps.filter(p => p.kind === 'egift').map(async p => { try { p._code = await get(`contests/${e.id}/prizeCodes/${p.id}`); } catch (x) { p._code = null; } }),
       ...ps.filter(p => p.make?.needed).map(async p => { try { p._del = await get(`contests/${e.id}/prizeDelivery/${p.id}`); } catch (x) { p._del = null; } })]);
     return {e, ps, drivers: await drivers};
   };
-  const out = (await Promise.all(evs.map(one))).filter(Boolean);
+  const [me, ...res] = await Promise.all([get(`competitions/${l.compId}/sponsors/${l.sid}`, false).catch(() => null), ...evs.map(one)]), out = res.filter(Boolean);
+  if (me?.logo) out.forEach(r => r.ps.forEach(p => { p._logo = me.logo; }));
   if (!WK) return;
   WK.loading.delete(key);
   if (missed) WK.stalled = (WK.stalled || new Set()).add(key); else WK.stalled?.delete(key);
@@ -195,11 +201,11 @@ function itemHTML(r, p, today) {
     made: `<button class="btn sm pri" data-sp="deliver" data-k="${esc(id)}">Mark delivered\u2026</button>`, delivered: ''}[s];
   const back = m.received ? null : {progress: 'todo', made: 'progress', delivered: 'made'}[s];
   return `<div class="spitem st-${s}"><label class="spsel"><input type="checkbox" data-spc="sel" data-k="${esc(id)}" ${SEL.has(id) ? 'checked' : ''} aria-label="Select ${esc(p.title)}"></label>
-    ${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}
+    ${prizeThumb(p, p._logo, esc)}
     <div class="grow"><b>${esc(p.title)}</b> <span class="pill st-${s}">${esc(makeName(s))}</span>${m.received ? ' <span class="pill st-delivered">Organizer received it \u2713</span>' : ''}
       <div class="sub">${esc(where(r.e, p))}${groupBy() !== 'event' ? ' \u00b7 ' + esc(r.e.name) : ''} \u00b7 ${esc(KIND[p.kind] || 'Prize')}${Number(p.value) ? ' \u00b7 ' + money(p.value) : ''}${m.by && s !== 'delivered' ? ` \u00b7 due ${esc(m.by)}${['todo', 'progress'].includes(s) && due != null ? (due < 0 ? ' <b class="bad">(overdue)</b>' : due <= 7 ? ` (${due} day${due === 1 ? '' : 's'} left)` : '') : ''}` : ''}</div>
       ${p.kind === 'egift' ? `<div class="sub">E-gift code: ${p._code?.code ? '<span class="pill">entered</span>' : '<span class="pill bad">needed</span>'} <button class="btn sm" data-sp="code" data-c="${esc(r.e.id)}" data-id="${esc(p.id)}">${p._code?.code ? 'Change' : 'Enter code'}</button></div>` : ''}
-      ${s === 'delivered' ? deliveryHTML(p._del, m.how) : p._del?.note ? `<div class="sub">Note: ${esc(p._del.note)}</div>` : ''}${p.about ? `<div class="sub">${esc(p.about)}</div>` : ''}</div>
+      ${s === 'delivered' ? deliveryHTML(p._del, m.how) : p._del?.note ? `<div class="sub">Note: ${esc(p._del.note)}</div>` : ''}${p.about ? `<div class="sub">${esc(p.about)}</div>` : ''}${sponsorPhotoRow(id, p, r.e)}</div>
     <div class="spacts">${next}<button class="btn sm" data-sp="note" data-k="${esc(id)}">Note</button>${back ? `<button class="btn sm" data-sp="set" data-v="${back}" data-k="${esc(id)}" title="Move back to ${esc(makeName(back))}">Undo</button>` : ''}</div></div>`;
 }
 function checklist(rows, today) {
@@ -221,7 +227,7 @@ function checklist(rows, today) {
       const head = `<h3 class="spsec st-${s}">${esc(SEC[s][0])} <span class="sub">${list.length}</span></h3>${SEC[s][1] ? `<p class="sub">${esc(SEC[s][1])}</p>` : ''}`;
       return s === 'delivered' ? `<details class="spsecd"><summary>${head}</summary>${body}</details>` : head + body; }).join('')}`;
 }
-const bulkHTML = () => `<b>${SEL.size} selected</b> ${['progress', 'made'].map(v => `<button class="btn sm" data-sp="bulk" data-v="${v}">${esc(makeName(v))}</button>`).join('')}<button class="btn sm pri" data-sp="bulkdeliver">Delivered\u2026</button><button class="btn sm" data-sp="bulk" data-v="todo">Not started</button><button class="btn sm" data-sp="selclear">Clear</button>`;
+const bulkHTML = () => `<b>${SEL.size} selected</b> ${['progress', 'made'].map(v => `<button class="btn sm" data-sp="bulk" data-v="${v}">${esc(makeName(v))}</button>`).join('')}<button class="btn sm pri" data-sp="bulkdeliver">Delivered\u2026</button><button class="btn sm" data-sp="bulk" data-v="todo">Not started</button><button class="btn sm" data-sp="bulkphoto">Product/prize photo\u2026</button><button class="btn sm" data-sp="selclear">Clear</button>`;
 function linkHTML(l) {
   const key = l.compId + '|' + l.sid, rows = WK.data[key];
   const today = new Date().toISOString().slice(0, 10);
@@ -232,11 +238,11 @@ function linkHTML(l) {
   const all = rows.flatMap(r => r.ps), value = all.reduce((t, p) => t + (Number(p.value) || 0), 0), reach = rows.reduce((t, r) => t + r.drivers, 0);
   const other = up.flatMap(r => r.ps.filter(p => !p.make?.needed).map(p => ({r, p})));
   const pastCard = r => `<div class="card"><h3 style="margin:0">${esc(r.e.name)}</h3><div class="sub">${esc(fmtDays(r.e) || '')}${r.drivers ? ` · ${r.drivers} driver${r.drivers === 1 ? '' : 's'}` : ''}</div>
-    ${r.ps.map(p => `<div class="pzchip">${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}<div class="grow"><b>${esc(p.title)}</b> <span class="sub">${esc(where(r.e, p))}${Number(p.value) ? ' · ' + money(p.value) : ''}</span>${p.winner?.display ? `<div class="sub">Won by ${esc(G.dn(p.winner))}</div>` : ''}</div></div>`).join('')}</div>`;
+    ${r.ps.map(p => `<div class="pzchip">${prizeThumb(p, p._logo, esc)}<div class="grow"><b>${esc(p.title)}</b> <span class="sub">${esc(where(r.e, p))}${Number(p.value) ? ' · ' + money(p.value) : ''}</span>${p.winner?.display ? `<div class="sub">Won by ${esc(G.dn(p.winner))}</div>` : ''}</div></div>`).join('')}</div>`;
   return slow + `<h2>${esc(l.sponsorName)} · ${esc(l.compName)}</h2>
     <div class="grid3 spstats"><div><b>${all.length}</b><span>prize${all.length === 1 ? '' : 's'} provided</span></div><div><b>${money(value)}</b><span>total value</span></div><div><b>${reach}</b><span>class entries reached</span></div></div>
     ${up.length ? `<div class="card"><h3 style="margin-top:0">Your checklist</h3>${checklist(up, today) || '<p class="muted">Nothing to make for upcoming events.</p>'}</div>` : '<p class="muted">No upcoming prizes.</p>'}
-    ${other.length ? `<details class="card"><summary><b>Other prizes you're providing</b> <span class="sub">${other.length}, nothing to make</span></summary>${other.map(x => `<div class="pzchip"><div class="grow"><b>${esc(x.p.title)}</b> <span class="sub">${esc(x.r.e.name)} \u00b7 ${esc(where(x.r.e, x.p))}</span>${x.p.kind === 'egift' ? ` <button class="btn sm" data-sp="code" data-c="${esc(x.r.e.id)}" data-id="${esc(x.p.id)}">${x.p._code?.code ? 'Change code' : 'Enter code'}</button>` : ''}</div></div>`).join('')}</details>` : ''}
+    ${other.length ? `<details class="card"><summary><b>Other prizes you're providing</b> <span class="sub">${other.length}, nothing to make</span></summary>${other.map(x => `<div class="pzchip">${prizeThumb(x.p, x.p._logo, esc)}<div class="grow"><b>${esc(x.p.title)}</b> <span class="sub">${esc(x.r.e.name)} \u00b7 ${esc(where(x.r.e, x.p))}</span>${x.p.kind === 'egift' ? ` <button class="btn sm" data-sp="code" data-c="${esc(x.r.e.id)}" data-id="${esc(x.p.id)}">${x.p._code?.code ? 'Change code' : 'Enter code'}</button>` : ''}${sponsorPhotoRow(x.r.e.id + '|' + x.p.id, x.p, x.r.e)}</div></div>`).join('')}</details>` : ''}
     ${past.length ? '<h3>Past events</h3>' + past.map(pastCard).join('') : ''}`;
 }
 // Find a loaded prize by "cid|pid".
@@ -269,7 +275,7 @@ function deliverDialog(keys) {
     <div id="dv_ship" hidden><div class="row wrap"><label class="f2">Courier<select id="dv_courier">${COURIERS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label><label class="f2">Tracking number<input id="dv_track" autocomplete="off" spellcheck="false" maxlength="60"></label></div></div>
     <div id="dv_whob" hidden><label class="f" id="dv_wl">Left with, or where</label><input id="dv_who" maxlength="120"></div>
     <label class="f">Note to the organizer <span class="muted">(optional)</span></label><textarea id="dv_note" rows="2" maxlength="500"></textarea>
-    <label class="f">Photo <span class="muted">(optional: the drop-off or the shipping label)</span></label><div class="row"><img id="dv_img" class="pzthumb big" alt="" hidden><label class="btn sm">Take or choose photo<input type="file" accept="image/*" capture="environment" id="dv_file" hidden></label></div>
+    <label class="f">Delivery photo <span class="muted">(optional: the drop-off or the shipping label. Private: only you and the organizers see it. It isn’t the product/prize photo)</span></label><div class="row"><img id="dv_img" class="pzthumb big" alt="" hidden><label class="btn sm">Take or choose photo<input type="file" accept="image/*" capture="environment" id="dv_file" hidden></label></div>
     <div id="dv_err" class="sub bad"></div><div class="row" style="margin-top:12px"><button class="btn pri" data-sp="dvsave">Mark delivered</button><button class="btn" data-sp="dvx">Cancel</button></div></div>`;
   document.body.appendChild(ov);
   const sync = () => { const h = ov.querySelector('input[name=dv_how]:checked')?.value; $('#dv_ship').hidden = h !== 'shipped'; $('#dv_whob').hidden = !h || h === 'shipped'; $('#dv_wl').textContent = h === 'hq' ? 'Left with, or where' : 'Handed to'; };
@@ -328,6 +334,7 @@ async function click(t) {
   if (a === 'deliver') return deliverDialog([t.dataset.k]);
   if (a === 'note') return noteDialog(t.dataset.k);
   if (a === 'bulk') { const ks = [...SEL]; SEL.clear(); return setStatus(ks, t.dataset.v); }
+  if (a === 'bulkphoto') return photoDialog([...SEL]);
   if (a === 'bulkdeliver') return deliverDialog([...SEL]);
   if (a === 'selclear') { SEL.clear(); WK?.draw(); return; }
   if (a === 'dvx') { $('#dvm')?.remove(); return; }
