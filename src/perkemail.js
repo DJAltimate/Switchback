@@ -2,6 +2,8 @@
 // (prizes phase 5). Organizers only: the entry and the codes are read with the caller's own sign-in, which Firestore
 // allows only for staff. The entry is marked perkMailed so a driver gets the email once.
 import {fromFirestore} from './confirm.js';
+import {hasSA} from './gfs.js';
+import {emailOf} from './contacts.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
 const base = env => `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/`;
@@ -24,7 +26,9 @@ export async function onPerkEmail({request, env}) {
   const er = await fetch(`${base(env)}contests/${cid}/entries/${uid}`, {headers: auth});
   if (!er.ok) return json({error: er.status === 403 ? 'organizers only' : 'entry ' + er.status}, er.status === 403 ? 403 : 404);
   const entry = fromFirestore(await er.json());
-  if (!entry.present || entry.perkMailed || !entry.email) return json({sent: 0});
+  if (!entry.present || entry.perkMailed) return json({sent: 0});
+  // Check-in moderators may send this without being able to see the address, so the server looks it up.
+  const to = entry.email || (hasSA(env) ? await emailOf(env, cid, {id: uid}).catch(() => '') : ''); if (!to) return json({sent: 0});
   const pr = await fetch(`${base(env)}contests/${cid}/perks?pageSize=50`, {headers: auth});
   if (!pr.ok) return json({error: 'perks ' + pr.status}, 500);
   const perks = ((await pr.json()).documents || []).map(x => fromFirestore(x)).filter(p => p.code);
@@ -32,7 +36,7 @@ export async function onPerkEmail({request, env}) {
   if (!env.RESEND_API_KEY || !env.MAIL_FROM) return json({sent: 0, error: 'Email is not set up.'});
   const c = {id: cid, ...fromFirestore(await (await fetch(base(env) + 'contests/' + cid)).json())}, site = new URL(request.url).origin;
   const r = await fetch('https://api.resend.com/emails', {method: 'POST', headers: {authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json'},
-    body: JSON.stringify({from: env.MAIL_FROM, to: [entry.email], subject: `Your discount code${perks.length > 1 ? 's' : ''} from ${c.name}`, html: perkEmail(c, entry, perks, site)})});
+    body: JSON.stringify({from: env.MAIL_FROM, to: [to], subject: `Your discount code${perks.length > 1 ? 's' : ''} from ${c.name}`, html: perkEmail(c, entry, perks, site)})});
   if (!r.ok) return json({sent: 0, error: 'Email service said ' + r.status}, 502);
   await fetch(`${base(env)}contests/${cid}/entries/${uid}?updateMask.fieldPaths=perkMailed`, {method: 'PATCH', headers: {...auth, 'content-type': 'application/json'},
     body: JSON.stringify({fields: {perkMailed: {integerValue: String(Date.now())}}})}).catch(() => {});

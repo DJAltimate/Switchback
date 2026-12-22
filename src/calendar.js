@@ -4,6 +4,7 @@
 //   gets the updated invite (same UIDs, higher SEQUENCE). Sent one email at a time (Resend's batch send has no
 //   attachments) in pages of 35 to stay inside the Worker's request budget; the page asks again with `next`.
 import {fromFirestore, calAttach} from './confirm.js';
+import {withEmails} from '../public/lib/contacts.js';
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
 const base = env => `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/`;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -22,23 +23,23 @@ export async function onCalendar({request, env}) {
   const cr = await fetch(base(env) + 'contests/' + cid); if (!cr.ok) return json({error: 'event not found'}, 404);
   const c = {id: cid, ...fromFirestore(await cr.json())};
   if (mode === 'cancel') {
-    let uid = ''; try { uid = JSON.parse(atob(idToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).user_id || ''; } catch (e) {}
+    let uid = '', email = ''; try { const t = JSON.parse(atob(idToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); uid = t.user_id || ''; email = t.email || ''; } catch (e) {}
     if (!/^[\w-]{1,128}$/.test(uid)) return json({error: 'not signed in'}, 401);
     const er = await fetch(`${base(env)}contests/${cid}/entries/${uid}`, {headers: auth});   // Firestore checks the token
     if (!er.ok) return json({error: 'entry not found'}, er.status === 403 ? 403 : 404);
-    const e = {uid, ...fromFirestore(await er.json())};
+    const e = {uid, email, ...fromFirestore(await er.json())};
     if (!e.withdrawn || !e.email) return json({sent: 0});
     const st = await send(env, e.email, `Cancelled: ${c.name}`, `<div style="font-family:system-ui,sans-serif"><p>You withdrew from <b>${esc(c.name)}</b>, so it's been taken off your calendar.</p><p>Changed your mind? <a href="${site}/#/c/${cid}/register">Register again</a> while registration is open.</p></div>`, calAttach(c, e, cid, site, env, 'CANCEL'));
     return json({sent: st >= 200 && st < 300 ? 1 : 0});
   }
-  // update: organizers only (entries are readable only by staff)
-  const out = []; let page = '';
-  do {
-    const r = await fetch(`${base(env)}contests/${cid}/entries?pageSize=300${page ? '&pageToken=' + page : ''}`, {headers: auth});
-    if (!r.ok) return json({error: r.status === 403 ? 'organizers only' : 'read ' + r.status}, r.status === 403 ? 403 : 500);
-    const d = await r.json(); (d.documents || []).forEach(x => out.push({uid: x.name.split('/').pop(), ...fromFirestore(x)})); page = d.nextPageToken || '';
-  } while (page);
-  const list = out.filter(e => !e.withdrawn && e.email).sort((a, b) => a.uid.localeCompare(b.uid)), slice = list.slice(from, from + PAGE);
+  // update: organizers only (drivers' emails are readable only by them and moderators allowed to see emails)
+  const read = async col => { const out = []; let page = ''; do {
+    const r = await fetch(`${base(env)}contests/${cid}/${col}?pageSize=300${page ? '&pageToken=' + page : ''}`, {headers: auth});
+    if (!r.ok) throw Object.assign(new Error('read ' + r.status), {status: r.status});
+    const d = await r.json(); (d.documents || []).forEach(x => out.push({id: x.name.split('/').pop(), ...fromFirestore(x)})); page = d.nextPageToken || '';
+  } while (page); return out; };
+  let all; try { all = await Promise.all([read('entries'), read('contacts')]); } catch (x) { return json({error: x.status === 403 ? 'organizers only' : x.message}, x.status === 403 ? 403 : 500); }
+  const list = withEmails(...all).map(e => ({...e, uid: e.id})).filter(e => !e.withdrawn && e.email).sort((a, b) => a.uid.localeCompare(b.uid)), slice = list.slice(from, from + PAGE);
   let sent = 0, error = '';
   for (const e of slice) {
     const st = await send(env, e.email, `Updated: ${c.name}`, `<div style="font-family:system-ui,sans-serif"><p>The date, time or place for <b>${esc(c.name)}</b> changed. The attached invite updates it on your calendar.</p><p><a href="${site}/#/c/${cid}/info">See the event</a></p></div>`, calAttach(c, e, cid, site, env, 'REQUEST'));

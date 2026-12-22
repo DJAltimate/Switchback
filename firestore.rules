@@ -80,7 +80,7 @@ service cloud.firestore {
     }
     function validEntry(d) {
       return d.name is string && d.name.size() > 1 && d.name.size() <= 80
-        && d.email == request.auth.token.email
+        && d.get('email', request.auth.token.email) == request.auth.token.email   // older copies of the app; the server moves it to contacts
         && d.counts is map && d.young is int && d.young >= 0 && d.young <= 6
         && d.adult is bool && d.ack == true
         && d.judge in ['confident', 'learn', 'no']
@@ -178,6 +178,10 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
     // Site settings, such as the plan tier presets: admins write, anyone signed in reads.
+    // Nothing is stored here: the server asks for it to tell whether these rules are published yet (src/contacts.js).
+    match /rulesVersion/{v} {
+      allow get: if v == 'contacts';
+    }
     match /config/{doc} {
       allow read: if signedIn();
       allow write: if isAdmin();
@@ -446,14 +450,28 @@ service cloud.firestore {
                       && request.resource.data.get('self', null) == resource.data.get('self', null) && request.resource.data.get('kidCounts', null) == resource.data.get('kidCounts', null)
                       && resource.data.get('withdrawn', false) == false && request.resource.data.get('withdrawn', false) == false)))
           || (signedIn() && request.auth.uid == uid && resource.data.present == false
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['counts', 'wait', 'withdrawn', 'ts'])
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['counts', 'wait', 'withdrawn', 'ts', 'email'])
+              && request.resource.data.get('email', request.auth.token.email) == request.auth.token.email
               && request.resource.data.counts.size() == 0 && request.resource.data.withdrawn == true);
+        allow delete: if isStaff(cid);
+      }
+      // Drivers' and judges' emails, apart from their registrations: the person, the organizers, and moderators with
+      // "Driver contact details" can read them.
+      match /contacts/{uid} {
+        allow read: if (signedIn() && request.auth.uid == uid) || can(cid, 'contacts');
+        allow create, update: if request.resource.data.keys().hasOnly(['email', 'at']) && request.resource.data.email is string && request.resource.data.email.size() <= 200
+          && ((signedIn() && request.auth.uid == uid && request.auth.token.email_verified == true && request.resource.data.email == request.auth.token.email) || isStaff(cid));
+        allow delete: if isStaff(cid);
+      }
+      // Which accounts belong to the same person ({same: {account: main account}}, no emails), worked out by the server.
+      match /links/{doc} {
+        allow read: if onTeam(cid);
         allow delete: if isStaff(cid);
       }
       // Requests for a date that isn't open yet (multi-date registration): the driver saves the entry they want, with
       // the same checks as an entry; the server makes the entry when registration opens. The driver can drop it any time.
       match /requests/{uid} {
-        allow read: if onTeam(cid) || (signedIn() && request.auth.uid == uid);
+        allow read: if can(cid, 'contacts') || (signedIn() && request.auth.uid == uid);
         allow create, update: if signedIn() && request.auth.uid == uid && request.auth.token.email_verified == true && reqOk(cid)
           && request.resource.data.keys().hasOnly(['uid', 'email', 'name', 'ts', 'fromCid', 'entry'])
           && request.resource.data.uid == uid && request.resource.data.email == request.auth.token.email

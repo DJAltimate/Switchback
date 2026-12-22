@@ -7,6 +7,7 @@
 //  3. Whole-series sign-ups (seriesSubs): a date added to the series later gets an entry (or a request, if it isn't open).
 // Each driver gets one email per run for everything done for them, never one per date.
 import {listDocs, patchDoc, commit, queryEq, getDoc} from './gfs.js';
+import {listEntries} from './contacts.js';
 import {regState, eventStart, fmtDays, fmtWhen} from '../public/lib/regwindow.js';
 import {classUsage, splitRequest} from '../public/lib/waitlist.js';
 import {mapChoices, formKey} from '../public/lib/multidate.js';
@@ -15,7 +16,8 @@ import {formOf} from '../public/forms.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const AHEAD = 864e5;           // the returning list is made up to a day before the early window
 const PAST = 12;               // earlier events read for check-in records
-const STAFF = ['payments', 'donations', 'perkMailed', 'present', 'free', 'withdrawn', 'id', '_updateTime'];
+const STAFF = ['payments', 'donations', 'perkMailed', 'present', 'free', 'withdrawn', 'id', '_updateTime', 'email'];   // the email goes to contacts/, not in the entry
+const contactOp = (cid, uid, email, now) => email ? [{set: `contests/${cid}/contacts/${uid}`, data: {email, at: now}}] : [];
 
 // ---- pure parts (tested in Node) ----
 // The entry a request becomes: the event's classes now, the driver's garage now (a truck that's gone is left blank),
@@ -71,9 +73,9 @@ export async function multiTick(env, now = Date.now(), budget = {left: 40}, cs =
     const ef = Number(c.regEarlyFrom) || 0;
     if (!ef || !c.compId || now >= c.regFrom || now < ef - AHEAD || c.returningAt === ef) continue;
     const past = cs.filter(x => x.compId === c.compId && x.id !== c.id && eventStart(x) && eventStart(x) < eventStart(c)).sort((a, b) => eventStart(b).localeCompare(eventStart(a))).slice(0, PAST);
-    if (!use(past.length + 3)) break;
+    if (!use(2 * past.length + 3)) break;
     const have = new Set((await queryEq(env, 'returning', 'compId', c.compId)).map(d => String(d.email).toLowerCase())), add = {};
-    for (const x of past) for (const e of await listDocs(env, `contests/${x.id}/entries`)) { const m = String(e.email || '').toLowerCase(); if (e.present && m && !have.has(m)) add[m] = e.name || ''; }
+    for (const x of past) for (const e of await listEntries(env, x.id)) { const m = String(e.email || '').toLowerCase(); if (e.present && m && !have.has(m)) add[m] = e.name || ''; }
     await commit(env, Object.entries(add).slice(0, 450).map(([email, name]) => ({set: `returning/${c.compId}~${email}`, data: {compId: c.compId, email, name, source: 'checkin', at: now}})));
     await patchDoc(env, `contests/${c.id}`, {returningAt: ef}); c.returningAt = ef; out.returning += Object.keys(add).length;
   }
@@ -95,7 +97,7 @@ export async function multiTick(env, now = Date.now(), budget = {left: 40}, cs =
       const cars = await listDocs(env, `profiles/${r.id}/cars`).catch(() => []);
       const {entry, notes, waited} = entryFromRequest(c, r, entries.filter(e => e.id !== r.id && !e.withdrawn), cars, now, old);
       if (!Object.keys(entry.counts).length && !entry.wait) { ops.push({del: `contests/${c.id}/requests/${r.id}`}); tell(r.id, r.email, r.name, c.compId, {cid: c.id, title: `${c.name}: we couldn\u2019t enter you`, html: `Registration for <b>${esc(c.name)}</b> is open, but it doesn\u2019t run the classes you asked for any more. Please register on the event page.`}); done++; continue; }
-      ops.push({set: `contests/${c.id}/entries/${r.id}`, data: entry}, {del: `contests/${c.id}/requests/${r.id}`});
+      ops.push({set: `contests/${c.id}/entries/${r.id}`, data: entry}, ...contactOp(c.id, r.id, r.email, now), {del: `contests/${c.id}/requests/${r.id}`});
       if (old) Object.assign(old, entry, {withdrawn: false}); else entries.push({id: r.id, ...entry});
       tell(r.id, r.email, r.name, c.compId, {cid: c.id, title: `You\u2019re in: ${c.name}`, html: `Registration for <b>${esc(c.name)}</b>${c.start ? ` (${esc(fmtDays(c))})` : ''} just opened${!general ? ' for returning drivers' : ''}, and you\u2019re entered as you asked.${waited.length ? ` ${esc(waited.join(', '))} ${waited.length > 1 ? 'were' : 'was'} full, so you\u2019re on the waitlist there and will be moved in automatically if a spot opens.` : ''}${notes.length ? ' ' + notes.join(' ') : ''} You can check or change your entry until registration closes.`});
       done++; out.converted++;
@@ -129,7 +131,7 @@ export async function multiTick(env, now = Date.now(), budget = {left: 40}, cs =
           const others = (await listDocs(env, `contests/${x.id}/entries`)).filter(e => e.id !== sub.uid && !e.withdrawn);
           const {entry, waited} = entryFromRequest(x, {id: sub.uid, ts: now, entry: made.entry}, others, null, now, has);
           entry.carsFor = made.entry.carsFor; entry.cars = made.entry.cars;   // just copied from their entry, still current
-          await commit(env, [{set: `contests/${x.id}/entries/${sub.uid}`, data: entry}]);
+          await commit(env, [{set: `contests/${x.id}/entries/${sub.uid}`, data: entry}, ...contactOp(x.id, sub.uid, sub.email, now)]);
           tell(sub.uid, sub.email, sub.name, sub.compId, {cid: x.id, title, html: `<b>${esc(x.name)}</b>${x.start ? ` (${esc(fmtDays(x))})` : ''} was added to the series you signed up for, so we entered you with the same classes.${waited.length ? ` ${esc(waited.join(', '))} ${waited.length > 1 ? 'are' : 'is'} full, so you\u2019re on the waitlist there.` : ''} Can\u2019t make it? Skip it, and the spot goes to someone else.`});
         } else {
           await commit(env, [{set: `contests/${x.id}/requests/${sub.uid}`, data: {uid: sub.uid, email: sub.email, name: made.entry.name || sub.name || '', ts: now, fromCid: from.id, entry: made.entry}}]);

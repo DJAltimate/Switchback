@@ -83,6 +83,6 @@ export async function queryEq(env, collection, field, value, limit = 500) {
 export async function commit(env, ops) {
   if (!ops.length) return null;
   const name = p => `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${p}`;
-  const writes = ops.map(o => o.del ? {delete: name(o.del)} : {update: {name: name(o.set), fields: toFS(o.data).mapValue.fields}});
+  const writes = ops.map(o => o.del ? {delete: name(o.del)} : o.patch ? {update: {name: name(o.patch), fields: toFS(o.data || {}).mapValue.fields}, updateMask: {fieldPaths: [...Object.keys(o.data || {}), ...(o.remove || [])]}, ...(o.updateTime ? {currentDocument: {updateTime: o.updateTime}} : {})} : {update: {name: name(o.set), fields: toFS(o.data).mapValue.fields}});
   return call(env, `${base(env)}:commit`, {method: 'POST', body: JSON.stringify({writes})});
 }

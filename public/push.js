@@ -37,7 +37,7 @@ async function pushOn() {
     const key = DEMO ? '' : (await (await fetch('/api/push/key')).json()).key;
     if (!key) return G.toast('Phone alerts aren’t set up for this site yet. Ask the organizer.');
     const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64u(key)}), j = sub.toJSON();
-    await G.db().set(`contests/${G.ST().cid}/push/${G.user().uid}`, {subs: {[await hashOf(j.endpoint)]: {endpoint: j.endpoint, keys: j.keys, ts: Date.now()}}, ...(G.user().email ? {email: G.user().email} : {})}, true);
+    await G.db().set(`contests/${G.ST().cid}/push/${G.user().uid}`, {subs: {[await hashOf(j.endpoint)]: {endpoint: j.endpoint, keys: j.keys, ts: Date.now()}}, ...(G.ST().staffOn && G.user().email ? {email: G.user().email} : {})}, true);
     G.ST().pushOn = true; G.toast('Phone alerts are on. You’ll get one when your run moves or you’re up.');
   } catch (e) { G.toast('Couldn’t turn on alerts: ' + (e.message || e)); }
   const el = $('#pushcard'); if (el) el.outerHTML = pushCard();

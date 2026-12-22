@@ -7,6 +7,7 @@
 // event gets regAnnounced = regFrom, so nothing more is sent at the opening itself (moving the opening time announces
 // again). An event published or scheduled less than a day ahead is announced on the next run, worded for that moment.
 import {getDoc, listDocs, patchDoc, organizerEmails} from './gfs.js';
+import {listEntries} from './contacts.js';
 import {sendOne} from './push.js';
 import {regState, eventStart, fmtDays, fmtWhen, closeShown, nextDay} from '../public/lib/regwindow.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -44,7 +45,7 @@ export async function regTick(env, now = Date.now(), budget = {left: 42}) {
     && Number(c.regAnnounced || 0) !== Number(c.regFrom) && (now >= c.regFrom ? regState(c, now).open : regState(c, now).why === 'before'));
   // Events of one competition that open at the same moment are announced together, first event first.
   const groups = new Map(); due.sort((a, b) => (eventStart(a) || '').localeCompare(eventStart(b) || '')).forEach(c => { const k = c.compId + '~' + c.regFrom; groups.set(k, [...(groups.get(k) || []), c]); });
-  for (const g of groups.values()) { if (budget.left < 10 + g.length) break; const r = await announce(env, g, cs, site, now, use, budget); g.forEach(c => out.announced.push({id: c.id, ...r})); }
+  for (const g of groups.values()) { if (budget.left < 15 + g.length) break; const r = await announce(env, g, cs, site, now, use, budget); g.forEach(c => out.announced.push({id: c.id, ...r})); }
   return out;
 }
 
@@ -60,7 +61,7 @@ async function announce(env, group, cs, site, now, use, budget) {
   const optOut = new Set(profiles.filter(p => p.notifyReg === false).map(p => p.id)), in1 = current.map(l => new Set(l.filter(e => !e.withdrawn).map(e => e.id)));
   const people = {}, subs = {};
   for (const x of past) {
-    use(2); const [es, ps] = await Promise.all([listDocs(env, `contests/${x.id}/entries`), listDocs(env, `contests/${x.id}/push`).catch(() => [])]);
+    use(3); const [es, ps] = await Promise.all([listEntries(env, x.id), listDocs(env, `contests/${x.id}/push`).catch(() => [])]);
     es.forEach(e => { if (e.email && !people[e.id]) people[e.id] = {email: e.email, name: e.name}; });
     ps.forEach(p => Object.values(p.subs || {}).forEach(s => { if (s?.endpoint && s.keys?.p256dh && s.keys?.auth && /^https:\/\//.test(s.endpoint)) { const l = subs[p.id] = subs[p.id] || []; if (!l.some(y => y.endpoint === s.endpoint)) l.push(s); } }));
   }

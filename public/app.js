@@ -16,6 +16,7 @@ import {cardSig, compareCards, canFinalize} from './lib/twojudge.js';
 import {BUILD} from './build.js';
 import {paint, afterPaint} from './lib/paint.js';
 import {initResultsMail} from './resultsmail.js';
+import {initContacts, saveWithEmail} from './contacts.js';
 import {initBoard, exportCSV, exportText, resultsExtras, shareResult, podium, boardHTML} from './board.js';
 import {initPush, isIOS, standalone, pushCard, pushState, pushOn, pushTest, pushOff} from './push.js';
 import {initDevCheck, CHK, checkTab, runChecks, saveCheck, checksHTML, practiceTab, practiceClick} from './devcheck.js';
@@ -92,6 +93,7 @@ async function main() {
   db = await init();
   initAudio({db: () => db, ST: () => ST, now: () => now(), counting: () => !!CD?.t});
   initPush({db: () => db, ST: () => ST, user: () => user, toast: (...x) => toast(...x)});
+  initContacts({db: () => db, toast: (...x) => toast(...x)});
   initResultsMail({get ST() { return ST; }, get db() { return db; }, STAFF: () => STAFF(), esc, toast: (...x) => toast(...x), now: () => now(), demo: DEMO});
   initBoard({ST: () => ST, user: () => user, toast: (...x) => toast(...x), CAN: p => CAN(p), STAFF: () => STAFF(), dateStr: c => dateStr(c), dn: x => dn(x), isMe: u => isMe(u)});
   // Every live feed notes when it last delivered data, so a bug report can show a stalled feed.
@@ -250,6 +252,9 @@ function staffSubs() {
   }
   unsubs.push(db.watch(`contests/${cid}/judges`, j => { ST.unlocked = j; if (ST.tab === 'run') draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/judgeBars/all`, b => { ST.judgeBars = b; swapBanner(); draw(ST.tab); }));
+  // Emails only for those allowed to see them; the others get which accounts are the same person.
+  if (full || CAN('contacts')) unsubs.push(db.watch(`contests/${cid}/contacts`, l => { ST.contacts = l; draw(ST.tab); }));
+  else unsubs.push(db.watch(`contests/${cid}/links/same`, d => { ST.links = d?.same || {}; draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/judgeRivals`, l => { ST.judgeRivals = l; if (ST.tab === 'run') draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/checks`, x => { ST.checks = x; if (['run', 'dash'].includes(ST.tab) && !ST.dragging) draw(ST.tab); }));
   if (full || CAN('prizes') || CAN('editscore')) unsubs.push(() => { clearTimeout(settleT); settleT = null; }, db.watch(`contests/${cid}/results`, x => { ST.results = x; settleSoon(); }));
@@ -391,8 +396,8 @@ const DEVICE = Math.random().toString(36).slice(2, 10);
 // on a different account (Google vs email code), so people are matched by account or email and named by their registration.
 let ID_C = null;
 function ID() {
-  const e = ST.entries || [], j = ST.unlocked || [], s = ST.seats || [];
-  if (!ID_C || ID_C.e !== e || ID_C.j !== j || ID_C.s !== s || ID_C.u !== user) ID_C = {e, j, s, u: user, id: makeIdentity({entries: e, judges: j, seats: s, me: user})};
+  const e = ST.entries || [], j = ST.unlocked || [], s = ST.seats || [], m = ST.contacts || null, l = ST.links || null;
+  if (!ID_C || ID_C.m !== m || ID_C.l !== l || ID_C.e !== e || ID_C.j !== j || ID_C.s !== s || ID_C.u !== user) ID_C = {e, j, s, m, l, u: user, id: makeIdentity({entries: e, judges: j, seats: s, me: user, contacts: m || [], same: l || {}})};
   return ID_C.id;
 }
 const personName = uid => ID().nameOf(uid);
@@ -763,9 +768,9 @@ function youthIds(nk, names) {
     const id = 'y' + uid8() + uid8(); ST.newKids.push({id, nick: n}); return id;
   });
 }
-const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'regOpenAt', 'regCloseAt', 'regEarlyAt', 'regEarlyFrom', 'returningAt', 'requestsDone', 'start', 'end', 'dates', 'about', 'name', 'prizeFinal', 'prizeSkip', 'prizeNotified', 'prizeNotifiedTo', 'resultsMail', 'vote', 'recap', 'calSeq', 'seasonId', 'season', 'seriesId'];
+const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'emailsAt', 'regOpenAt', 'regCloseAt', 'regEarlyAt', 'regEarlyFrom', 'returningAt', 'requestsDone', 'start', 'end', 'dates', 'about', 'name', 'prizeFinal', 'prizeSkip', 'prizeNotified', 'prizeNotifiedTo', 'resultsMail', 'vote', 'recap', 'calSeq', 'seasonId', 'season', 'seriesId'];
 // Fields other screens change live (prizes, voting). Saving Setup keeps their current values instead of the copy it opened with.
-const LIVE_KEYS = ['prizeFinal', 'recap', 'prizeSkip', 'prizeNotified', 'prizeNotifiedTo', 'resultsMail', 'vote', 'showShine', 'raffle', 'regAnnounced', 'prizeOrder', 'prizeSeq', 'nudges'];
+const LIVE_KEYS = ['prizeFinal', 'recap', 'prizeSkip', 'prizeNotified', 'prizeNotifiedTo', 'resultsMail', 'vote', 'showShine', 'raffle', 'regAnnounced', 'emailsAt', 'prizeOrder', 'prizeSeq', 'nudges'];
 const dayDiff = (a, b) => Math.round((Date.UTC(...b.split('-').map((x, i) => i === 1 ? x - 1 : +x)) - Date.UTC(...a.split('-').map((x, i) => i === 1 ? x - 1 : +x))) / 864e5);
 const addDays = (d, n) => { const [y, m, dd] = d.split('-').map(Number); return new Date(Date.UTC(y, m - 1, dd + n)).toISOString().slice(0, 10); };
 function dupDialog() {
@@ -1249,7 +1254,7 @@ function toast(msg, undo, ms = 7000) {
 }
 const snapSeat = co => { const {id, ...r} = seatDoc(co); return {lead: r.lead || null, second: r.second || null}; };
 const strip = d => { const {id, ...rest} = d || {}; return rest; };
-const snapDocs = paths => paths.map(p => { const id = p.split('/').pop(), col = p.split('/').slice(-2, -1)[0], d = (col === 'runs' ? ST.runs : col === 'scores' ? ST.scores : ST.entries).find(x => x.id === id); return [p, d ? strip(d) : null]; });
+const snapDocs = paths => paths.map(p => { const id = p.split('/').pop(), col = p.split('/').slice(-2, -1)[0], d = (col === 'runs' ? ST.runs : col === 'scores' ? ST.scores : col === 'contacts' ? ST.contacts || [] : ST.entries).find(x => x.id === id); return [p, d ? strip(d) : null]; });
 const restoreDocs = snap => Promise.all(snap.map(([p, d]) => d ? db.set(p, d, false) : db.del(p)));
 
 // ---------- keep the screen on (judge and TV) ----------
@@ -1381,7 +1386,8 @@ async function pinSubmit() {
     let wait; try { wait = await db.pinTry(`contests/${ST.cid}/pinTries/${user.uid}`, pin); } catch (e) { m.hidden = false; m.textContent = /permission/i.test(e.code || e.message || '') ? 'Too many PIN tries. Wait 15 minutes and try again, or ask an organizer.' : 'Could not check the PIN. Check the connection and try again.'; return; }
     if (wait) { m.hidden = false; m.textContent = `Too many PIN tries. Wait about ${wait} minute${wait === 1 ? '' : 's'} and try again, or ask an organizer.`; return; }
     if (db.demo) { const p = await db.get(`contests/${ST.cid}/private/judging`); if (!p || p.pin !== pin) throw new Error('bad pin'); }
-    await db.set(`contests/${ST.cid}/judges/${user.uid}`, {pin, name: jName(), email: user.email || '', ts: Date.now()}, false);
+    const cid = ST.cid; await saveWithEmail(db, cid, user.uid, user.email, `contests/${cid}/judges/${user.uid}`, {pin, name: jName(), ts: Date.now()});
+    if (!DEMO) fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid, judge: true})}).catch(() => {});   // links this account to their registration
   } catch (e) { m.hidden = false; m.textContent = 'That PIN was not accepted.'; }
 }
 
@@ -1487,7 +1493,7 @@ document.addEventListener('click', async e => {
     if (typed === null) return;
     const cid = ST.cid, comp = ST.c.compId, paths = [];
     toast('Deleting…', null, 30000);
-    for (const col of ['entries', 'runs', 'scores', 'cards', 'seats', 'breaks', 'sigs', 'judges', 'live', 'private', 'disputes', 'prizes', 'commonPrizes', 'prizeCodes', 'prizeCosts', 'shipping', 'ssEntries', 'ballots', 'perks', 'results', 'judgeRivals', 'judgeBars']) {
+    for (const col of ['entries', 'runs', 'scores', 'cards', 'seats', 'breaks', 'sigs', 'judges', 'live', 'private', 'disputes', 'prizes', 'commonPrizes', 'prizeCodes', 'prizeCosts', 'shipping', 'ssEntries', 'ballots', 'perks', 'results', 'judgeRivals', 'judgeBars', 'contacts', 'links']) {
       const docs = col === 'entries' ? ST.entries : col === 'runs' ? ST.runs : col === 'scores' ? ST.scores : col === 'cards' ? ST.cards : col === 'seats' ? ST.seats : col === 'breaks' ? ST.breaks : await db.list(`contests/${cid}/${col}`).catch(() => []);
       (docs || []).forEach(d => paths.push(`contests/${cid}/${col}/${d.id}`));
     }
@@ -1499,7 +1505,8 @@ document.addEventListener('click', async e => {
     for (let i = 0; i < paths.length; i += 25) await Promise.all(paths.slice(i, i + 25).map(p => db.del(p).catch(() => {})));
     location.hash = comp ? '#/k/' + comp : '#/'; toast(`Deleted "${name}".`);
   }
-  else if (a === 'delentry') { const snap = snapDocs([`contests/${ST.cid}/entries/${id}`, ...slotsFor(en).map(s => `contests/${ST.cid}/runs/${s.id}`)]); for (const s of slotsFor(en)) await db.del(`contests/${ST.cid}/runs/${s.id}`); await db.del(`contests/${ST.cid}/entries/${id}`); toast(`Deleted ${en.name}\u2019s registration.`, () => restoreDocs(snap), 10000); }
+  else if (a === 'delentry') { const mail = (ST.contacts || []).some(x => x.id === id) && !(ST.unlocked || []).some(j => j.id === id) ? [`contests/${ST.cid}/contacts/${id}`] : [];   // a judge's stays
+    const snap = snapDocs([`contests/${ST.cid}/entries/${id}`, ...mail, ...slotsFor(en).map(s => `contests/${ST.cid}/runs/${s.id}`)]); for (const s of slotsFor(en)) await db.del(`contests/${ST.cid}/runs/${s.id}`); await db.del(`contests/${ST.cid}/entries/${id}`); for (const p of mail) await db.del(p); toast(`Deleted ${en.name}\u2019s registration.`, () => restoreDocs(snap), 10000); }
   else if (a === 'walkin') walkIn();
   else if (a === 'st' && t.dataset.v === 'called') callRun(t);
   else if (a === 'st') { const rid = t.dataset.r, v = t.dataset.v, was = runsNow().find(x => x.id === rid), snap = snapDocs([`contests/${ST.cid}/runs/${rid}`]); await setState(rid, v); if (v === 'called') pushCalled(rid);
@@ -1608,7 +1615,7 @@ document.addEventListener('click', async e => {
     const m = ST.mine; if (!m || m.present) return;
     if (!confirm(`Withdraw from ${ST.c.name}? Your spots go to the next people on any waitlist.${regState(ST.c, now()).open ? ' You can register again while registration is open.' : ' Registration is closed, so you can\u2019t re-enter online.'}`)) return;
     const {id: _i, ...rest} = m;
-    try { await db.set(`contests/${ST.cid}/entries/${user.uid}`, {...rest, counts: {}, wait: {}, withdrawn: true, ts: Date.now()}, false); }
+    try { await saveWithEmail(db, ST.cid, user.uid, user.email, `contests/${ST.cid}/entries/${user.uid}`, {...rest, counts: {}, wait: {}, withdrawn: true, ts: Date.now()}); }
     catch (x) { return toast('Could not withdraw: ' + x.message); }
     if (!DEMO) fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid})}).catch(() => {});
     if (!DEMO) db.idToken().then(t => fetch('/api/calendar', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, idToken: t, mode: 'cancel'})})).catch(() => {});

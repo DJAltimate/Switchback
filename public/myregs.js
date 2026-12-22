@@ -4,6 +4,7 @@
 import {regState, eventStart, eventDays, fmtDays} from './lib/regwindow.js';
 import {subId} from './lib/multidate.js';
 import {DEMO} from './lib/store.js';
+import {saveWithEmail} from './contacts.js';
 let G = {};
 const CACHE = {};   // compId -> {at, uid, rows, subs}
 const esc = s => G.esc(s);
@@ -58,7 +59,7 @@ async function skip(c, quiet) {
   if (row.kind === 'request') await db.del(`contests/${c.id}/requests/${uid}`);
   else if (row.kind === 'entry' && !row.e.present) {
     const {id: _i, ...rest} = row.e;
-    await db.set(`contests/${c.id}/entries/${uid}`, {...rest, counts: {}, wait: {}, withdrawn: true, ts: Date.now()}, false);
+    await saveWithEmail(db, c.id, uid, G.user().email, `contests/${c.id}/entries/${uid}`, {...rest, counts: {}, wait: {}, withdrawn: true, ts: Date.now()});
     if (!DEMO) fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: c.id})}).catch(() => {});
   }
   if (!quiet) G.toast(`Skipped ${c.name}.`);
