@@ -7,6 +7,7 @@ import {splitFields, whoFrom, sameClasses, lastWithClasses} from './lib/lastentr
 import {quickTruckHTML, saveQuickTruck, carNum} from './profile.js';
 import {eventStart, fmtDays, regState} from './lib/regwindow.js';
 import {ssRegHTML} from './showshine.js';
+import {datesHTML} from './multidate.js';
 let G = {}, H = {};
 let Q = {};   // {cid, step: 'who' | 'trucks' | 'classes', hist: null while loading, adding, note, typed}
 let COPY = null;   // {cid, from: {contest, entry}}: "use the same answers" for another event
@@ -76,7 +77,7 @@ export function quickHTML({head, mine, wd, locked}) {
   return `${head}<form id="rf" class="rq" novalidate>${who}
     <h2>Your trucks</h2><div class="rqtrucks">${cars.map(x => `<span class="pill">${carNum(x, dflt) ? '#' + esc(carNum(x, dflt)) + ' ' : ''}${esc(x.name)}</span>`).join(' ') || '<span class="sub">None yet. You can choose at check-in.</span>'}</div>
     ${locked ? '' : Q.adding ? `<div class="card">${quickTruckHTML()}<div class="row" style="margin-top:12px"><button type="button" class="btn pri" data-rq="truck">Save truck</button><button type="button" class="btn" data-rq="noadd">Cancel</button></div></div>` : '<p><button type="button" class="btn sm" data-rq="add">+ Add a truck</button></p>'}
-    <h2>Classes</h2>${Q.note ? `<div class="good">${Q.note}</div>` : last ? `<p><button type="button" class="btn" data-rq="same">Same as last time (${esc(last.contest.name)})</button></p>` : ''}
+    ${datesHTML()}<h2>Classes</h2>${Q.note ? `<div class="good">${Q.note}</div>` : last ? `<p><button type="button" class="btn" data-rq="same">Same as last time (${esc(last.contest.name)})</button></p>` : ''}
     ${F.classIntro ? `<p class="sub">${esc(F.classIntro)}</p>` : ''}<div id="regcls">${H.classPicker(F)}</div><div class="regtot" id="regtot">${H.totalHTML()}</div>
     ${ssRegHTML(cars)}${each.length || F.setup || F.judge || (F.freeAsk && F.freeAskLabel) ? '<h2>For this event</h2>' : ''}
     ${F.judge ? `<label class="f">${esc(F.judgeLabel)}</label>${H.radio('judge', [['confident', 'Yes, I feel confident judging'], ['learn', 'I haven\u2019t judged before but I\u2019m willing to learn'], ['no', 'No']])}` : ''}

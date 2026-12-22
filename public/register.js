@@ -14,8 +14,9 @@ import {tzOf, eventDays, regState, regLine, fmtWhen, closeShown} from './lib/reg
 import {ssRegInit, ssRegHTML, ssCheck, ssSnapshot, ssSaveFromForm} from './showshine.js';
 import {truckOptions, truckNote, onlyTruck, fitLine} from './classfit.js';
 import {initQuick, quickOn, quickStart, quickHTML, quickSubmit, quickNext} from './regquick.js';
+import {initDates, moreDatesCheck, moreDatesSave} from './multidate.js';
 let G = {};
-export function initRegister(g) { G = g; initQuick(g, {reg, redraw: () => register(), radio, minorBox, parentBox, classPicker, totalHTML: regTotalHTML, perClass, isMinor}); }
+export function initRegister(g) { G = g; initQuick(g, {reg, redraw: () => register(), radio, minorBox, parentBox, classPicker, totalHTML: regTotalHTML, perClass, isMinor}); initDates(g, {prepareEntry, claimNumbers, saveTruckNumbers}); }
 // ---------- registration ----------
 const reg = {};
 function register() {
@@ -117,14 +118,14 @@ function carPickers(k, mine, kc) {
     return `<div class="regrow carrow"><span class="sub">${G.esc(r.who)}: car</span><select data-rcar="${k.id}" data-key="${r.key}"><option value="">Not picked yet</option>${truckOptions(G.ST.cars, k, v, lab)}</select>${numIn}</div>${truckNote(car, k)}${numIn ? `<div class="numnote" data-nn="${k.id}|${r.key}"></div>` : ''}${shared.length ? `<div class="sharednote">Shared with ${G.esc(shared.join(', '))}</div>` : ''}`; }).join('')}</div>`;
 }
 // The competition class an event class races for numbers in (none for event-only classes or one-off events).
-function ccFor(k) {
-  const comp = compById(G.ST.c?.compId || ''); if (!comp?.classes?.length) return null;
-  return eventOnly(k, comp.classes, seasonById(contestSeasonId(G.ST.c))) ? null : compClassOf(k, comp.classes);
+function ccFor(k, c = G.ST.c) {
+  const comp = compById(c?.compId || ''); if (!comp?.classes?.length) return null;
+  return eventOnly(k, comp.classes, seasonById(contestSeasonId(c))) ? null : compClassOf(k, comp.classes);
 }
 // The number a truck races with in a class: what was typed on this form, else the truck's number for that class, else
 // its own number (or the driver's default).
-function slotNumber(k, key, car) {
-  const typed = reg.numFor?.[k.id]?.[key], cc = ccFor(k);
+function slotNumber(k, key, car, c = G.ST.c, r = reg) {
+  const typed = r.numFor?.[k.id]?.[key], cc = ccFor(k, c);
   return String((typed != null && String(typed).trim() !== '' ? typed : '') || (cc && car?.classNumbers?.[cc.id]) || carNum(car, G.ST.profile?.carNumber) || '').trim();
 }
 // Live number check under each truck row: free, already yours, or someone else's.
@@ -219,6 +220,36 @@ async function submitReg(form) {
   const c = G.ST.c, msg = G.$('#rmsg'), r = reg;
   // The message sits under the form, below the fold on a phone, so bring it into view.
   const bad = t => { msg.innerHTML = `<div class="note">${G.esc(t)}</div>`; msg.scrollIntoView({behavior: 'smooth', block: 'center'}); };
+  const p = await prepareEntry(c, r, {mine: G.ST.mine, usage: othersUsage()}); if (p.err) return bad(p.err);
+  const {entry, nums, classNums, split, ssSnap} = p;
+  const more = quickOn(c) ? await moreDatesCheck(r, entry) : null; if (typeof more === 'string') return bad(more);
+  msg.innerHTML = '<p class="muted">Saving…</p>';
+  try {
+    await G.db.set(`contests/${G.ST.cid}/entries/${G.user.uid}`, entry, false);
+    await ssSaveFromForm(G.user.uid, entry, ssSnap).catch(e => G.toast('Show and Shine entry not saved: ' + e.message));
+    claimNumbers(c, nums).catch(() => {});
+    saveTruckNumbers(classNums);
+    if (G.ST.newKids?.length) { const kids = [...(G.ST.profile?.kids || []), ...G.ST.newKids].slice(-12); G.ST.newKids = []; saveProfile(G.user.uid, {kids}).catch(() => {}); G.ST.profile = {...(G.ST.profile || {}), kids}; }
+    if (!G.ST.profile?.first || G.ST.profile.first !== r.first.trim() || G.ST.profile.last !== r.last.trim()) { saveProfile(G.user.uid, {first: r.first.trim(), last: r.last.trim()}).catch(() => {}); G.ST.profile = {...(G.ST.profile || {}), first: r.first.trim(), last: r.last.trim()}; }
+    // Other dates ticked on the new form: each gets its own entry (or a request, for a date that isn't open yet).
+    const others = more ? await moreDatesSave(more) : null;
+    let emailed = false;
+    if (!DEMO) { try { const res = await fetch('/api/confirm', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({contestId: G.ST.cid, ...(others ? {more: others.cids} : {}), idToken: await G.db.idToken()})}); emailed = res.ok; } catch (e) {} }
+    if (!DEMO) [G.ST.cid, ...(others?.entered || [])].forEach(cid => fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid})}).catch(() => {}));
+    const waitK = Object.keys(split.wait).map(k => (c.classes.find(x => x.id === k) || {}).name).filter(Boolean);
+    msg.innerHTML = (G.ST.regMsg = {cid: G.ST.cid, html: `<div class="good"><h3>${Object.keys(split.fit).length ? 'You\u2019re in!' : 'You\u2019re on the waitlist'}</h3>${waitK.length ? `<p><b>Waitlist:</b> ${G.esc(waitK.join(', '))} ${waitK.length > 1 ? 'are' : 'is'} full. You\u2019re in line and will be moved in automatically, with an email, if a spot opens.</p>` : ''}${others ? others.html : ''}${emailed ? 'A confirmation email with your class rules is on its way.' : DEMO ? '(Demo: an email would be sent here.)' : 'We could not send the confirmation email, but your entry is saved.'}${emailed ? ' It includes a calendar invite.' : ''}${calButtons({...entry, uid: G.user.uid})}</div>`}).html;
+    { const el = G.$('#rmsg'); if (el) { el.innerHTML = G.ST.regMsg.html; el.scrollIntoView({behavior: 'smooth', block: 'center'}); } }   // the form may have been redrawn while saving
+  } catch (e) { bad('Could not save: ' + e.message); }
+}
+// The truck numbers typed for a class are remembered on the truck for next time.
+function saveTruckNumbers(classNums) {
+  Object.entries(classNums || {}).forEach(([id, m]) => { G.db.set(`profiles/${G.user.uid}/cars/${id}`, {classNumbers: m}).catch(() => {}); const x = (G.ST.cars || []).find(q => q.id === id); if (x) x.classNumbers = {...(x.classNumbers || {}), ...m}; });
+}
+// The entry this form makes for event c: {entry, nums, classNums, split, ssSnap}, or {err}. r = the form's answers (with
+// class choices keyed by c's class ids); mine = the driver's entry there now; usage = everyone else's places in its classes.
+// Used for this event, and for each other date ticked on the new form (opts.other: no Show & Shine, no rules tick check).
+async function prepareEntry(c, r, {mine = null, usage = {}, other = false, kidIds: sameKids = null} = {}) {
+  const bad = err => ({err});
   if (!r.first || !r.last) return bad('Please enter your name.');
   const F = formOf(c), miss = missingAnswers(F, r.answers);
   if (!r.adult || (F.setup && !r.setup) || (F.judge && !r.judge)) return bad('Please answer every question.');
@@ -233,10 +264,10 @@ async function submitReg(form) {
   const kidNames = r.kidConsent ? Array.from({length: nk}, (_, j) => nick(r.kidNames?.[j])) : [];
   // Each named youth driver keeps one id across events (saved with the parent's profile, matched by nickname), so
   // season standings follow the same kid every time. Unnamed youth drivers go by their place in the list.
-  const kidIds = G.youthIds(nk, kidNames);
+  const kidIds = sameKids || G.youthIds(nk, kidNames);   // other dates reuse this event's ids, new youth drivers too
   // The truck for each entry, with its name and number as they are now (results keep them even if the garage changes).
   const carsFor = {}, classNums = {}, carOf = (id, kid, key) => { const x = (G.ST.cars || []).find(c => c.id === id), k = (c.classes || []).find(q => q.id === kid); if (!x) return null;
-    const num = k ? slotNumber(k, key, x) : carNum(x, G.ST.profile?.carNumber), cc = k && ccFor(k);
+    const num = k ? slotNumber(k, key, x, c, r) : carNum(x, G.ST.profile?.carNumber), cc = k && ccFor(k, c);
     // A number typed for this class is remembered on the truck for next time.
     if (cc && String(r.numFor?.[kid]?.[key] ?? '').trim() !== '') { const n = normNumber(num); if (n && n !== normNumber(carNum(x))) (classNums[x.id] ||= {})[cc.id] = n; }
     return {id: x.id, name: x.name, number: normNumber(num) ?? num, build: x.build || '', scale: x.scale || ''}; };
@@ -245,35 +276,21 @@ async function submitReg(form) {
   if (!r.ack) return bad('Please confirm you read the rules.');
   // Car numbers: 1 to 999, and one driver per number in each competition class (first claim wins).
   const nums = await numberCheck(c, counts, self, kidCounts, carsFor, kidIds, kidNames, `${r.first.trim()} ${r.last.trim()}`); if (typeof nums === 'string') return bad(nums);
-  { const ssErr = ssCheck(); if (ssErr) return bad(ssErr); }
-  const ssSnap = ssSnapshot();
+  if (!other) { const ssErr = ssCheck(); if (ssErr) return bad(ssErr); }
+  const ssSnap = other ? null : ssSnapshot();
   const answers = cleanAnswers(F, r.answers);
   // After registration closes, an entry keeps its classes, drivers and fee group exactly; only details change.
-  const locked = !regState(c, G.now()).open && G.ST.mine && !G.ST.mine.withdrawn;
-  const split = locked ? {fit: G.ST.mine.counts || {}, wait: G.ST.mine.wait} : splitRequest(counts, c.classes || [], othersUsage(), G.ST.mine?.withdrawn ? {} : G.ST.mine?.wait || {}, Date.now(), G.ST.mine?.withdrawn ? {} : G.ST.mine?.counts || {});
+  const locked = !regState(c, G.now()).open && mine && !mine.withdrawn;
+  const split = locked ? {fit: mine.counts || {}, wait: mine.wait} : splitRequest(counts, c.classes || [], usage, mine?.withdrawn ? {} : mine?.wait || {}, Date.now(), mine?.withdrawn ? {} : mine?.counts || {});
   const entry = {uid: G.user.uid, name: `${r.first.trim()} ${r.last.trim()}`, email: G.user.email, heard: String(answers.heard || ''), prev: answers.prev === 'Yes',
-    setup: F.setup ? String(r.setup).startsWith('Yes') : false, judge: F.judge ? r.judge : 'no', adult: locked ? !!G.ST.mine.adult : r.adult.startsWith('Yes'), young: locked ? Number(G.ST.mine.young || 0) : nk, self: locked ? (G.ST.mine.self || self) : self, kidCounts: locked ? (G.ST.mine.kidCounts || kidCounts) : kidCounts, kidConsent: !!(nk && r.kidConsent), kidNames, kidIds, carsFor, counts: split.fit, wait: split.wait, ack: true,
+    setup: F.setup ? String(r.setup).startsWith('Yes') : false, judge: F.judge ? r.judge : 'no', adult: locked ? !!mine.adult : r.adult.startsWith('Yes'), young: locked ? Number(mine.young || 0) : nk, self: locked ? (mine.self || self) : self, kidCounts: locked ? (mine.kidCounts || kidCounts) : kidCounts, kidConsent: !!(nk && r.kidConsent), kidNames, kidIds, carsFor, counts: split.fit, wait: split.wait, ack: true,
     freeAsk: !!(F.freeAsk && r.freeAsk), answers,
     carNumber: String(G.ST.profile?.carNumber || ''), cars: Object.fromEntries(Object.keys(carsFor).filter(k => carsFor[k].s0).map(k => [k, carsFor[k].s0])),
-    ts: Date.now(), present: G.ST.mine ? !!G.ST.mine.present : false, free: G.ST.mine ? G.ST.mine.free || 0 : 0, ...(G.ST.mine?.perkMailed ? {perkMailed: G.ST.mine.perkMailed} : {}),
-    ...(G.ST.mine?.payments ? {payments: G.ST.mine.payments} : {}), ...(G.ST.mine?.donations ? {donations: G.ST.mine.donations} : {}),   // organizers' records stay as they are
+    ts: Date.now(), present: mine ? !!mine.present : false, free: mine ? mine.free || 0 : 0, ...(mine?.perkMailed ? {perkMailed: mine.perkMailed} : {}),
+    ...(mine?.payments ? {payments: mine.payments} : {}), ...(mine?.donations ? {donations: mine.donations} : {}),   // organizers' records stay as they are
     form: {cars: r.cars || {}, carsFor: r.carsFor || {}, first: r.first, last: r.last, setup: r.setup, judge: r.judge, adult: r.adult, young: nk, parent: !!nk, self, kidCounts, kidNames, kidConsent: !!(nk && r.kidConsent), counts, ack: true, age13: true, freeAsk: !!r.freeAsk, answers}};
   if (entry.wait === undefined) delete entry.wait;
-  msg.innerHTML = '<p class="muted">Saving…</p>';
-  try {
-    await G.db.set(`contests/${G.ST.cid}/entries/${G.user.uid}`, entry, false);
-    await ssSaveFromForm(G.user.uid, entry, ssSnap).catch(e => G.toast('Show and Shine entry not saved: ' + e.message));
-    claimNumbers(c, nums).catch(() => {});
-    Object.entries(classNums).forEach(([id, m]) => { G.db.set(`profiles/${G.user.uid}/cars/${id}`, {classNumbers: m}).catch(() => {}); const x = (G.ST.cars || []).find(q => q.id === id); if (x) x.classNumbers = {...(x.classNumbers || {}), ...m}; });
-    if (G.ST.newKids?.length) { const kids = [...(G.ST.profile?.kids || []), ...G.ST.newKids].slice(-12); G.ST.newKids = []; saveProfile(G.user.uid, {kids}).catch(() => {}); G.ST.profile = {...(G.ST.profile || {}), kids}; }
-    if (!G.ST.profile?.first || G.ST.profile.first !== r.first.trim() || G.ST.profile.last !== r.last.trim()) { saveProfile(G.user.uid, {first: r.first.trim(), last: r.last.trim()}).catch(() => {}); G.ST.profile = {...(G.ST.profile || {}), first: r.first.trim(), last: r.last.trim()}; }
-    let emailed = false;
-    if (!DEMO) { try { const res = await fetch('/api/confirm', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({contestId: G.ST.cid, idToken: await G.db.idToken()})}); emailed = res.ok; } catch (e) {} }
-    if (!DEMO) fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: G.ST.cid})}).catch(() => {});
-    const waitK = Object.keys(split.wait).map(k => (c.classes.find(x => x.id === k) || {}).name).filter(Boolean);
-    msg.innerHTML = (G.ST.regMsg = {cid: G.ST.cid, html: `<div class="good"><h3>${Object.keys(split.fit).length ? 'You\u2019re in!' : 'You\u2019re on the waitlist'}</h3>${waitK.length ? `<p><b>Waitlist:</b> ${G.esc(waitK.join(', '))} ${waitK.length > 1 ? 'are' : 'is'} full. You\u2019re in line and will be moved in automatically, with an email, if a spot opens.</p>` : ''}${emailed ? 'A confirmation email with your class rules is on its way.' : DEMO ? '(Demo: an email would be sent here.)' : 'We could not send the confirmation email, but your entry is saved.'}${emailed ? ' It includes a calendar invite.' : ''}${calButtons({...entry, uid: G.user.uid})}</div>`}).html;
-    { const el = G.$('#rmsg'); if (el) { el.innerHTML = G.ST.regMsg.html; el.scrollIntoView({behavior: 'smooth', block: 'center'}); } }   // the form may have been redrawn while saving
-  } catch (e) { bad('Could not save: ' + e.message); }
+  return {entry, nums, classNums, split, ssSnap};
 }
 
 // Add-to-calendar buttons for a registration: Google Calendar (one link per day) and an .ics file for Apple and Outlook.

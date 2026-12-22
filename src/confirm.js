@@ -2,7 +2,7 @@
 // Emails the signed-in person a confirmation with the rules for the classes they entered.
 // Variables and secrets (Cloudflare Worker > Settings > Variables and Secrets): FIREBASE_API_KEY, FIREBASE_PROJECT_ID, RESEND_API_KEY, MAIL_FROM
 import {fmtDays} from '../public/lib/regwindow.js';
-import {icsText, calEvents, b64} from '../public/lib/ics.js';
+import {icsText, icsMany, calEvents, b64} from '../public/lib/ics.js';
 import {kidName} from '../public/lib/youth.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function fromFS(v) {
@@ -46,6 +46,19 @@ export function buildEmail(contest, entry, site = '', cid = '') {
   ${picked.map(k => `<h3>${esc(k.name)} rules</h3><div style="white-space:pre-wrap">${esc(k.rules || 'No extra rules posted.')}</div>`).join('')}
   <p style="color:#666;font-size:12px">Please do not reply with any information about children. We collect that in person.</p></div>`;
 }
+// Registering for several dates at once sends one email: the first date in full, then a short part for each other
+// date (entered now, or requested for when it opens), with one calendar file for them all. others = [{contest, entry,
+// cid, requested}].
+export function othersHTML(others, site = '') {
+  if (!others?.length) return '';
+  return `<h3>Your other dates</h3><ul>${others.map(o => { const picked = (o.contest.classes || []).filter(k => o.entry.counts?.[k.id]);
+    return `<li><b>${esc(o.contest.name)}</b>${o.contest.start ? ` (${esc(fmtDays(o.contest))})` : ''}: ${o.requested ? 'requested. Registration for this date isn\u2019t open yet. You\u2019ll be entered automatically when it opens, and we\u2019ll email you.' : `registered${picked.length ? ` in ${picked.map(k => esc(k.name)).join(', ')}` : ''}.`}${o.contest.location ? `<br>Where: ${esc(o.contest.location)}` : ''}${site ? `<br><a href="${site}/#/c/${o.cid}/info">Event page</a>` : ''}</li>`; }).join('')}</ul>
+  <p>Each date\u2019s entry fees are collected at that date\u2019s check-in. To skip a date, open My registrations on the competition page.</p>`;
+}
+export function calAttachMany(list, site, env) {
+  const use = list.filter(x => calEvents(x.c, x.entry, x.cid).length); if (!use.length) return {};
+  return {attachments: [{filename: 'invite.ics', content: b64(icsMany(use, {site, method: 'REQUEST', organizer: env.MAIL_FROM})), content_type: 'text/calendar; method=REQUEST; charset=UTF-8'}]};
+}
 // The calendar invite that goes with an email (Gmail, Outlook and Apple Mail offer "Add to calendar").
 export function calAttach(contest, entry, cid, site, env, method = 'REQUEST') {
   if (!calEvents(contest, entry, cid).length) return {};
@@ -55,7 +68,8 @@ export function calAttach(contest, entry, cid, site, env, method = 'REQUEST') {
 export async function onRequestPost({request, env}) {
   const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
   try {
-    const {contestId, idToken} = await request.json();
+    const {contestId, idToken, more} = await request.json();
+    const moreIds = (Array.isArray(more) ? more : []).filter(x => typeof x === 'string' && /^[\w-]+$/.test(x) && x !== contestId).slice(0, 12);
     if (!contestId || !idToken || !/^[\w-]+$/.test(contestId)) return json({error: 'bad request'}, 400);
     const lk = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${env.FIREBASE_API_KEY}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({idToken})});
     if (!lk.ok) return json({error: 'not signed in'}, 401);
@@ -66,9 +80,20 @@ export async function onRequestPost({request, env}) {
     if (!cr.ok || !er.ok) return json({error: 'entry not found'}, 404);
     const contest = doc(await cr.json()), entry = doc(await er.json());
     if (String(entry.email).toLowerCase() !== String(u.email).toLowerCase()) return json({error: 'email mismatch'}, 403);
+    const site = new URL(request.url).origin, root = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/contests/`, auth = {headers: {authorization: 'Bearer ' + idToken}};
+    // Other dates registered or requested in the same go: read as the signed-in person, so only their own.
+    const others = (await Promise.all(moreIds.map(async cid => {
+      const c = await fetch(root + cid); if (!c.ok) return null; const oc = doc(await c.json());
+      const e = await fetch(`${root}${cid}/entries/${u.localId}`, auth); if (e.ok) { const oe = doc(await e.json()); return oe.withdrawn ? null : {contest: oc, entry: oe, cid}; }
+      const q = await fetch(`${root}${cid}/requests/${u.localId}`, auth); if (q.ok) { const oq = doc(await q.json()); return oq.entry ? {contest: oc, entry: oq.entry, cid, requested: true} : null; }
+      return null;
+    }))).filter(Boolean);
+    const one = {...entry, uid: u.localId}, cal = others.length
+      ? calAttachMany([{c: contest, entry: one, cid: contestId}, ...others.map(o => ({c: o.contest, entry: {...o.entry, uid: u.localId}, cid: o.cid, desc: o.requested ? `You asked to be entered in ${o.contest.name || 'this event'} when registration opens.` : ''}))], site, env)
+      : calAttach(contest, one, contestId, site, env, 'REQUEST');
+    const html = buildEmail(contest, entry, site, contestId).replace(/<\/div>$/, othersHTML(others, site) + '</div>');
     const r = await fetch('https://api.resend.com/emails', {method: 'POST', headers: {authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json'},
-      body: JSON.stringify({from: env.MAIL_FROM, to: [u.email], subject: `You're registered: ${contest.name}`, html: buildEmail(contest, entry, new URL(request.url).origin, contestId),
-        ...calAttach(contest, {...entry, uid: u.localId}, contestId, new URL(request.url).origin, env, 'REQUEST')})});
+      body: JSON.stringify({from: env.MAIL_FROM, to: [u.email], subject: others.length ? `You're registered: ${contest.name} and ${others.length} more date${others.length === 1 ? '' : 's'}` : `You're registered: ${contest.name}`, html, ...cal})});
     return r.ok ? json({ok: true}) : json({error: 'email failed'}, 502);
   } catch (e) { return json({error: 'server error'}, 500); }
 }

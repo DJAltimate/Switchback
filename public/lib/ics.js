@@ -27,7 +27,7 @@ const escT = s => String(s ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').re
 const fold = line => { const out = []; let s = line; while (s.length > 74) { out.push(s.slice(0, 74)); s = ' ' + s.slice(74); } out.push(s); return out.join('\r\n'); };
 const addr = from => (/<([^>]+)>/.exec(from || '') || [, from || ''])[1].trim();
 
-export function icsText(c, entry, {cid, site = '', method = 'REQUEST', seq = 0, organizer = '', now = Date.now()} = {}) {
+export function icsText(c, entry, {cid, site = '', method = 'REQUEST', seq = 0, organizer = '', now = Date.now(), desc = ''} = {}) {
   const evs = calEvents(c, entry, cid), url = site ? `${site}/#/c/${cid}/info` : '';
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Switchback//Events//EN', 'CALSCALE:GREGORIAN', 'METHOD:' + method];
   for (const e of evs) {
@@ -36,7 +36,7 @@ export function icsText(c, entry, {cid, site = '', method = 'REQUEST', seq = 0, 
     else lines.push('DTSTART:' + stamp(e.startMs), 'DTEND:' + stamp(e.endMs));
     lines.push('SUMMARY:' + escT(e.title));
     if (c.location) lines.push('LOCATION:' + escT(c.location));
-    lines.push('DESCRIPTION:' + escT(`You're registered for ${c.name || 'this event'}.${url ? ' Schedule, rules and your check-in code: ' + url : ''}`));
+    lines.push('DESCRIPTION:' + escT(`${desc || `You're registered for ${c.name || 'this event'}.`}${url ? ' Schedule, rules and your check-in code: ' + url : ''}`));
     if (url) lines.push('URL:' + url);
     if (organizer) lines.push('ORGANIZER;CN=' + escT(c.name || 'Switchback') + ':mailto:' + addr(organizer));
     if (entry.email) lines.push('ATTENDEE;CN=' + escT(entry.name || '') + ';ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FALSE:mailto:' + entry.email);
@@ -44,6 +44,14 @@ export function icsText(c, entry, {cid, site = '', method = 'REQUEST', seq = 0, 
   }
   lines.push('END:VCALENDAR');
   return lines.map(fold).join('\r\n') + '\r\n';
+}
+// One calendar file for several events (registering for several dates sends one email with one file).
+// list = [{c, entry, cid, desc}]; opts as for icsText.
+export function icsMany(list, opts = {}) {
+  const parts = list.map(x => icsText(x.c, x.entry, {...opts, cid: x.cid, seq: x.c.calSeq || 0, desc: x.desc || ''}));
+  const cut = t => { const a = t.indexOf('BEGIN:VEVENT'), b = t.lastIndexOf('END:VCALENDAR'); return a < 0 ? '' : t.slice(a, b); };
+  const first = parts[0] || icsText({}, {}, opts), h = first.indexOf('BEGIN:VEVENT');
+  return first.slice(0, h < 0 ? first.lastIndexOf('END:VCALENDAR') : h) + parts.map(cut).join('') + 'END:VCALENDAR\r\n';
 }
 // One Google Calendar link per day (Google's link takes a single event).
 export function googleLinks(c, entry, cid, site = '') {
