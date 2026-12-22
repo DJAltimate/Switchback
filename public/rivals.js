@@ -38,7 +38,7 @@ function draw() {
   const rival = p => { const s = score(p), m = [...p.meets].reverse(); return `<div class="card"><div class="row ms-head"><span class="ms-big">${s.big}</span><span class="grow">${s.line}</span></div>
     ${m.slice(0, 3).map(meetRow).join('')}${m.length > 3 ? `<details><summary>All ${m.length} meetings</summary>${m.slice(3).map(meetRow).join('')}</details>` : ''}<div class="row">${btn('end', p.uid, 'Stop')}</div></div>`; };
   const adult = L.asks.length || (L.open.length && L.count < MAX_RIVALS) ? `<label class="dc-o"><input type="checkbox" id="rv_adult" ${S.adult ? 'checked' : ''}><span>I\u2019m 18 or older.</span></label>` : '';
-  app.innerHTML = `${head}<p class="sub">Pick a driver you\u2019ve raced and follow who\u2019s ahead. It starts when they accept, and either of you can stop it. You both see only your places in classes you both ran, which are already in the published results.</p>
+  app.innerHTML = `${head}<p class="sub">Pick a driver you\u2019ve raced and follow who\u2019s ahead. It starts when they accept, and either of you can stop it. You both see only your places in classes you both ran, which are already in the published results. Rivals can\u2019t judge each other, so when one of you judges an event, its organizers can see that you\u2019re rivals.</p>
     ${S.missed ? '<p class="note">Some events didn\u2019t load, so a meeting may be missing here.</p>' : ''}${adult}
     ${L.asks.map(p => `<div class="card"><p><b>${esc(p.name)}</b> wants to be your rival. <span class="sub">You\u2019ve ${times(p)}.</span></p><div class="row">${btn('yes', p.uid, 'Accept', 'pri')}${btn('no', p.uid, 'No thanks')}</div></div>`).join('')}
     ${L.on.map(rival).join('')}

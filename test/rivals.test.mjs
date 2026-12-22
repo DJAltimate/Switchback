@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {faced, record, rivalLists, rivalId, otherOf} from '../public/lib/rivals.js';
+import {faced, record, rivalLists, rivalId, otherOf, activeRivals, rivalPair, barredRuns} from '../public/lib/rivals.js';
 const R = (uid, place, o = {}) => ({uid, driver: uid + '#self', name: uid.toUpperCase(), place, total: place * 5, ...o});
 const E = (n, rows, cls = 'Mod') => ({contest: {id: 'e' + n, name: 'E' + n}, date: '2026-0' + n + '-01', results: [{classId: 'k', name: cls, rows}]});
 const events = [E(3, [R('me', 1), R('al', 2)]), E(1, [R('al', 1), R('me', 2), R('me', 4), R('bo', 3), R('al', 5), R('cy', 6, {driver: 'cy#kid:k1', name: 'Kid (Cy)'})]), E(2, [R('me', 2), R('al', 2)]), E(4, [R('al', 1), R('bo', 2)]), E(5, [R('me', 3, {driver: 'me#kid:k'}), R('bo', 1)])];
@@ -12,4 +12,10 @@ const doc = (from, to, status) => ({id: rivalId(from, to), from, to, status});
 let L = rivalLists([doc('al', 'me', 'asked'), doc('zed', 'me', 'asked')], 'me', p); assert.deepEqual([L.asks.map(x => x.uid), L.open.map(x => x.uid), L.count], [['al'], ['bo'], 0], 'a stranger never shows');
 L = rivalLists([doc('me', 'al', 'declined'), doc('bo', 'me', 'declined')], 'me', p); assert.deepEqual([L.open.map(x => x.uid), L.on.length, L.sent.length], [['bo'], 0, 0], 'no asking again after a no, but the one who said no may ask');
 L = rivalLists([doc('me', 'al', 'on'), doc('me', 'bo', 'asked')], 'me', p); assert.deepEqual([L.on.length, L.sent.length, L.open.length, L.count], [1, 1, 0, 2]); assert.equal(otherOf(doc('al', 'me', 'on'), 'me'), 'al');
+// Judging: only accepted rivals count, either way round, and never a youth driver's run.
+assert.deepEqual(activeRivals([doc('me', 'bo', 'on'), doc('al', 'me', 'on'), doc('cy', 'me', 'asked'), doc('me', 'di', 'declined')], 'me'), ['al', 'bo']);
+const same = (a, b) => a === b || (a === 'al2' && b === 'al') || (a === 'al' && b === 'al2'), lists = [{id: 'me', uids: ['al']}];
+assert.ok(rivalPair(lists, same, 'me', 'al') && rivalPair(lists, same, 'al', 'me') && rivalPair(lists, same, 'me', 'al2')); assert.ok(!rivalPair(lists, same, 'me', 'bo') && !rivalPair(undefined, same, 'me', 'al'));
+const run = (id, uid, state, o = {}) => ({id, uid, state, courseId: 'c1', ...o});
+assert.deepEqual(barredRuns([run('r2', 'al', 'waiting'), run('r1', 'al', 'called'), run('r3', 'al', 'done'), run('r4', 'al', 'waiting', {kid: 0}), run('r5', 'al', 'waiting', {courseId: 'c2'}), run('r6', 'bo', 'waiting')], 'c1', ['al']), ['r1', 'r2']);
 console.log('rivals tests passed');

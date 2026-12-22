@@ -38,3 +38,14 @@ export function rivalLists(docs, uid, people) {
   L.open = people.filter(p => !taken.has(p.uid)); L.count = docs.filter(r => r.status === 'on' || (r.status === 'asked' && r.from === uid)).length;
   return L;
 }
+
+// Judging: a judge never scores their own rival (public/judgerivals.js). Only accepted rivals count, and only runs the
+// rival drives: youth drivers have no rivals, so a youth driver on a rival's registration can still be judged.
+export const activeRivals = (docs, uid) => [...new Set((docs || []).filter(r => r.status === 'on').map(r => otherOf(r, uid)))].sort();
+// lists: [{id: judge uid, uids: [their rivals]}], as each judge's own app shares them with the event's organizers.
+export function rivalPair(lists, same, a, b) {
+  const has = (x, y) => (lists || []).some(l => same(l.id, x) && (l.uids || []).some(u => same(u, y)));
+  return has(a, b) || has(b, a);
+}
+// The unfinished runs on a course that somebody with these rivals can't judge.
+export const barredRuns = (runs, courseId, uids) => (runs || []).filter(r => r.courseId === courseId && r.kid == null && (uids || []).includes(r.uid) && ['waiting', 'called', 'running'].includes(r.state)).map(r => r.id).sort();

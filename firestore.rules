@@ -501,6 +501,14 @@ service cloud.firestore {
         // A judge can mark themselves off or back on duty (the schedule then skips or uses them).
         allow update: if signedIn() && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['off']) && request.resource.data.off is bool;
       }
+      // Rivals can't judge each other: a judge's own app says here who they can't score, for this event's team to plan around.
+      match /judgeRivals/{uid} {
+        allow read: if onTeam(cid) || (signedIn() && request.auth.uid == uid);
+        allow create, update: if signedIn() && request.auth.uid == uid && (isJudge(cid) || onTeam(cid))
+          && request.resource.data.keys().hasOnly(['uids', 'at']) && request.resource.data.uids is list && request.resource.data.uids.size() <= 50
+          && request.resource.data.at is number;
+        allow delete: if can(cid, 'judges') || (signedIn() && request.auth.uid == uid);
+      }
       // Score change history: anyone who scores can add an entry; nobody can change or delete one.
       match /audit/{id} {
         allow read: if can(cid, 'editscore');

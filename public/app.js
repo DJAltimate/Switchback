@@ -39,6 +39,7 @@ import {qrSVG} from './lib/qr.js';
 import {initMyStats, statsPage} from './mystats.js';
 import {initDriverCard, publicCard} from './drivercard.js';
 import {initRivals} from './rivals.js';
+import {initJudgeRivals, watchJudgeRivals, syncJudgeRivals, isRival, isMyRival, rivalAtLine, rivalSeat, rivalMsg} from './judgerivals.js';
 import {resultChanges, stable} from './lib/driverstats.js';
 import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile, shrinkPhoto, carNum, buildSaved} from './profile.js';
 import {SLOTS, slotOf, mapsToNotes, parseWav, fromB64} from './lib/sounds.js';
@@ -64,6 +65,7 @@ initRunControl({get $() { return $; }, get esc() { return esc; }, get db() { ret
 initCheckin({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get ST() { return ST; }, get TEAM() { return TEAM; }, get slotsFor() { return slotsFor; }, get baseRun() { return baseRun; }, get lateSlots() { return lateSlots; }, get joinLine() { return joinLine; }, get truckPick() { return truckPick; }, get kidNamesHTML() { return kidNamesHTML; }, get collectedOf() { return collectedOf; }});
 initRegister({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get shortDay() { return shortDay; }, get regTimer() { return regTimer; }, get youthIds() { return youthIds; }, get now() { return now; }, get toast() { return toast; }});
 initPublish({get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get TEAM() { return TEAM; }, get draw() { return draw; }, get DEVICE() { return DEVICE; }, get personName() { return personName; }, get isMe() { return isMe; }, get shortName() { return shortName; }, get fmtClock() { return fmtClock; }, get schedRows() { return schedRows; }, get swapBanner() { return swapBanner; }, get now() { return now; }, get toast() { return toast; }});
+initJudgeRivals({get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get draw() { return draw; }, get runsNow() { return runsNow; }, get samePerson() { return samePerson; }, get swapBanner() { return swapBanner; }});
 initSchedTable({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get STAFF() { return STAFF; }, get CAN() { return CAN; }, get draw() { return draw; }, get logAct() { return logAct; }, get lateSlots() { return lateSlots; }, get dn() { return dn; }, get runsNow() { return runsNow; }, get judgeEdit() { return judgeEdit; }, get personName() { return personName; }, get samePerson() { return samePerson; }, get isMe() { return isMe; }, get shortName() { return shortName; }, get judgeLabel() { return judgeLabel; }, get fmtClock() { return fmtClock; }, get onDutyJudges() { return onDutyJudges; }, get seatsNow() { return seatsNow; }, get freeRunIds() { return freeRunIds; }, get checkStatus() { return checkStatus; }, get PLAN() { return PLAN; }, get schedRows() { return schedRows; }, get dutyMap() { return dutyMap; }, get seatCourse() { return seatCourse; }, get dutyCourse() { return dutyCourse; }, get courseName() { return courseName; }, get courseBusy() { return courseBusy; }, get now() { return now; }, get TWO() { return TWO; }, get seatDoc() { return seatDoc; }, get toast() { return toast; }});
 initQrCheckin({get $() { return $; }, get esc() { return esc; }, get user() { return user; }, get ST() { return ST; }, get CAN() { return CAN; }, get slotsFor() { return slotsFor; }, get entryById() { return entryById; }, get setPresent() { return setPresent; }, get noShowTimer() { return noShowTimer; }, get myRuns() { return myRuns; }, get toast() { return toast; }});
 initScoreEdit({get $() { return $; }, get esc() { return esc; }, get ST() { return ST; }, get queueNow() { return queueNow; }, get toLabel() { return toLabel; }});
@@ -230,6 +232,7 @@ function staffSubs() {
     unsubs.push(watchStandards(fresh), watchOwn(ST.c?.compId || '', fresh));
   }
   unsubs.push(db.watch(`contests/${cid}/judges`, j => { ST.unlocked = j; if (ST.tab === 'run') draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/judgeRivals`, l => { ST.judgeRivals = l; if (ST.tab === 'run') draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/checks`, x => { ST.checks = x; if (['run', 'dash'].includes(ST.tab) && !ST.dragging) draw(ST.tab); }));
   if (full || CAN('prizes') || CAN('editscore')) unsubs.push(() => { clearTimeout(settleT); settleT = null; }, db.watch(`contests/${cid}/results`, x => { ST.results = x; settleSoon(); }));
   if (full || CAN('editscore')) unsubs.push(db.watch(`contests/${cid}/audit`, x => { ST.audit = x.sort((p, q) => q.at - p.at); if (ST.tab === 'scores' && !ST.editingLock) draw(ST.tab); }));
@@ -245,7 +248,8 @@ function staffSubs() {
 // Two-judge data (seats and each judge's scorecard) is only readable by judges and admins, so it is watched once the person is one.
 function judgeWatch(cid) {
   if (ST.jw) return; ST.jw = true;
-  unsubs.push(db.watch(`contests/${cid}/seats`, s => { ST.seats = s; breakBanner(); swapBanner(); draw(ST.tab); }));
+  watchJudgeRivals(cid, unsubs);
+  unsubs.push(db.watch(`contests/${cid}/seats`, s => { ST.seats = s; syncJudgeRivals(); breakBanner(); swapBanner(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/breaks`, b => { ST.breaks = b; breakAlerts(b); breakBanner(); applyCovers(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/cards`, c => { const old = new Map((ST.cards || []).map(k => [k.id, k])); ST.cards = c.map(k => { const o = old.get(k.id); return o && (o.ts || 0) > (k.ts || 0) && o.uid !== user?.uid ? o : k; });   // never step back to an older copy than a server fetch gave us
  if (ST.c && J.runId) { if (ST.tab === 'judge' && !J.finishing) paintPartner(); } draw(ST.tab); }));
@@ -254,12 +258,12 @@ function contestPage(cid, tab) {
   clearSubs(); ST = {cid, tab, runs: [], entries: [], scores: [], live: null, c: null, loaded: {}};
   unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } settleSoon(); liveSync(cid, c); followPack(c.compId || '', c.soundSet || ''); if ((c.compId || '') !== ST.spComp) { ST.spUn?.(); ST.spComp = c.compId || ''; ST.spUn = watchSponsors(ST.spComp); } staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/ssEntries`, x => { ST.ssEntries = x; ssRefresh(); }));
-  unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; settleSoon(); resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; settleSoon(); syncJudgeRivals(); resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/classes`, u => { ST.classUse = u?.use || null; if (ST.tab === 'register') document.querySelectorAll('.spots[data-k]').forEach(el => { const k = (ST.c.classes || []).find(x => x.id === el.dataset.k); if (k) el.innerHTML = spotsPill(k); }); }));
   unsubs.push(db.watch(`contests/${cid}/live/schedule`, s => { const prev = ST.sched; ST.sched = s; schedArrived(prev, s); }));
   unsubs.push(db.watch(`contests/${cid}/scores`, r => { ST.scores = r; ST.loaded.scores = true; settleSoon(); resultSounds(ST.tab); draw(ST.tab); }));
-  if (user) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { if (ST.judgeDoc && !j && !STAFF()) { J = {}; toast('An organizer removed you from judging. Enter the judge PIN to judge again.', null, 12000); } ST.judgeDoc = j; if (j) judgeWatch(cid); swapBanner(); draw(ST.tab); }));
+  if (user) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { if (ST.judgeDoc && !j && !STAFF()) { J = {}; toast('An organizer removed you from judging. Enter the judge PIN to judge again.', null, 12000); } ST.judgeDoc = j; if (j) { judgeWatch(cid); syncJudgeRivals(); } swapBanner(); draw(ST.tab); }));
   if (user) unsubs.push(db.watch(`contests/${cid}/entries/${user.uid}`, e => { ST.mine = e; draw(ST.tab); }));
 }
 let drawLock = false;
@@ -417,11 +421,11 @@ function schedPlan(withJudges = true) {
   const c = ST.c; if (!c) return null;
   const free = withJudges ? freeRunIds() : new Set(), runs = runsNow().filter(r => r.state !== 'waiting' || !checkStatus(r, free).length), duty = withJudges ? onDutyJudges() : [], seats = withJudges ? seatsNow() : {}, loads = withJudges ? judgeLoads() : {};
   const key = JSON.stringify([withJudges, Math.floor(now() / 60e3), runs.map(r => [r.id, r.state, r.seq, !!r.present, !!r.tech, !!r.paid, r.calledAt || 0, r.courseId, r.judges || null, !!r.judgesPinned, !!r.pinOrder, r.uid]),
-    duty, seats, loads, TWO(), c.minGap, c.judgeBlock, (c.courses || []).map(x => x.id), withJudges ? duty.map(personName).concat(runs.map(r => personName(r.uid))) : 0]);
+    duty, seats, loads, withJudges ? ST.judgeRivals || 0 : 0, TWO(), c.minGap, c.judgeBlock, (c.courses || []).map(x => x.id), withJudges ? duty.map(personName).concat(runs.map(r => personName(r.uid))) : 0]);
   if (key === PLANKEY && PLAN) return PLAN;
   PLANKEY = key;
   PLAN = planSchedule({now: now(), courses: c.courses || [], runs, slots: TWO() ? 2 : 1, minGap: Number(c.minGap ?? 2), cycle: cycleTimes(runs, c.courses || [], Number(c.timeLimitSec) || 480),
-    nameOf: personName, personOf: uid => ID().personKey(uid), onDuty: duty, seats, loads, balance: Number(c.judgeBlock ?? 4)});
+    nameOf: personName, personOf: uid => ID().personKey(uid), onDuty: duty, seats, loads, balance: Number(c.judgeBlock ?? 4), barred: isRival});
   return PLAN;
 }
 // The rows everyone works from: organizers use their own fresh plan; others use the published copy, or work out the order alone.
@@ -452,13 +456,15 @@ function swapBanner() {
       const k = s ? 'second' : 'lead', label = TWO() ? (s ? 'second seat' : 'lead seat') : 'judge seat';
       if (u === user.uid && sd[k]?.uid !== user.uid) items.push({key: r.id + k, take: true, c: co.id, k, html: `You’re scheduled to judge <b>${esc(r.display)}</b> on ${esc(co.name)} (${label}). <button class="btn pri sm" data-a="swtake" data-cid="${ST.cid}" data-c="${co.id}" data-k="${k}">Take the ${label}</button>`});
       else if (u && u !== user.uid && sd[k]?.uid === user.uid) items.push({key: r.id + k + 'o', html: `<b>${esc(judgeLabel(u))}</b> is scheduled to judge <b>${esc(r.display)}</b> in your ${label}. Hand it over when they get there.`});
-      else if (!u && sd[k]?.uid === user.uid && !myBreak()) items.push({key: r.id + k + 'n', html: `You can’t judge <b>${esc(r.display)}</b> (your own run, family, or you’re driving then) and no other judge is free for your ${label}. Ask an organizer to find one before this run starts.`});
+      else if (!u && sd[k]?.uid === user.uid && !myBreak()) items.push({key: r.id + k + 'n', html: `You can’t judge <b>${esc(r.display)}</b> (your own run, family, a rival, or you’re driving then) and no other judge is free for your ${label}. Ask an organizer to find one before this run starts.`});
     });
   });
   // An empty seat: every standby judge (on duty, not seated, no break) is asked, whatever the schedule says.
   if (ST.judgeDoc && !ST.judgeDoc.off && !dutyCourse(user.uid) && !myBreak()) {
     openSeats({courses: ST.c.courses || [], seats: seatsNow(), slots: TWO() ? 2 : 1, runs: ST.runs || []}).forEach(({courseId, seat}) => {
       if (items.some(i => i.take && i.c === courseId && i.k === seat)) return;   // already asked by name above
+      const nx = (rows || []).find(r => r.courseId === courseId && r.state === 'waiting' && r.present);
+      if (rivalAtLine(courseId) || isMyRival(nx && ST.runs.find(r => r.id === nx.id))) return;   // the seat's next run is my rival's
       const co = ST.c.courses.find(x => x.id === courseId), label = TWO() ? seat + ' seat' : 'judge seat';
       items.push({key: 'open' + courseId + seat, take: true, c: courseId, k: seat, html: `The <b>${label}</b> on ${esc(co.name)} is empty. <button class="btn pri sm" data-a="swtake" data-cid="${ST.cid}" data-c="${courseId}" data-k="${seat}" data-open="1">Take the ${label}</button>`});
     });
@@ -916,7 +922,7 @@ function breakAlerts(list) {
 // The covering judge's phone does the swap, once the course is between runs.
 async function applyCovers() {
   for (const b of (ST.breaks || []).filter(x => x.status === 'covered' && x.coverUid === user?.uid)) {
-    if (courseBusy(b.courseId) || ST.swapping === b.id) continue;
+    if (courseBusy(b.courseId) || rivalAtLine(b.courseId) || ST.swapping === b.id) continue;
     ST.swapping = b.id;
     const s = seatDoc(b.courseId); if (s[b.seat]?.uid && s[b.seat].uid !== b.uid && s[b.seat].uid !== user.uid) { await db.set(`contests/${ST.cid}/breaks/${b.id}`, {status: 'cancelled'}); continue; }
     await takeSeat(b.courseId, b.seat, true);
@@ -1000,9 +1006,10 @@ function cardSave(run, extra = {}, _now = false) {
 }
 async function takeSeat(co, seat, force = false) {
   const s = seatDoc(co); if (!force && s[seat]?.uid && s[seat].uid !== user.uid) return toast('That seat was just taken.');
+  const rv = rivalAtLine(co); if (rv) { toast(`You and ${rv.display} are rivals, so you can\u2019t judge this run. Take the seat after it.`); return false; }
   jPick = null;
   for (const d of ST.seats || []) for (const k of ['lead', 'second']) if (d[k]?.uid === user.uid && !(d.id === co && k === seat)) await db.set(`contests/${ST.cid}/seats/${d.id}`, {[k]: null});
-  await db.set(`contests/${ST.cid}/seats/${co}`, {[seat]: {uid: user.uid, name: jName()}});
+  await db.set(`contests/${ST.cid}/seats/${co}`, {[seat]: {uid: user.uid, name: jName(), cant: []}});
 }
 function seatBar(co) {
   const s = seatDoc(co), m = mySeat(co), nm = x => x?.uid ? esc(x.name) + (x.uid === user.uid ? ' (you)' : '') : '<span class="muted">open</span>';
@@ -1133,11 +1140,12 @@ function judge() {
     if (!seatsFull(J.courseId) && (!run || run.state === 'called')) { paint(body, head + `<div class="course"><p class="note">Waiting for a second judge to take a seat on this course. Runs can\u2019t start until both seats are filled.</p></div>`); return; }
   }
   if (!run) {
-    const nx = o.onDeck[0];
-    paint(body, head + `<div class="course"><div class="muted">No one is at the line.</div>${nx ? `<p>Next up: <b>${esc(nx.display)}</b> <span class="sub">${esc(cls(nx.classId))}</span></p><button class="btn pri big" data-a="st" data-j="1" data-r="${nx.id}" data-v="called">Call ${esc(nx.display)}</button>` : '<p class="muted">Nobody is ready. Check-in and tech must be done first.</p>'}</div>`); return;
+    const nx = o.onDeck[0], bar = nx && rivalSeat(nx, seatDoc(J.courseId), two);
+    paint(body, head + `<div class="course"><div class="muted">No one is at the line.</div>${bar ? `<p class="note">${esc(rivalMsg(bar, nx))}</p>` : ''}${nx ? `<p>Next up: <b>${esc(nx.display)}</b> <span class="sub">${esc(cls(nx.classId))}</span></p><button class="btn pri big" data-a="st" data-j="1" data-r="${nx.id}" data-v="called">Call ${esc(nx.display)}</button>` : '<p class="muted">Nobody is ready. Check-in and tech must be done first.</p>'}</div>`); return;
   }
   if (run.state === 'called') {
-    paint(body, head + `<div class="course"><div class="sub">At the line</div><div class="now">${esc(run.display)}</div><div class="sub">${esc(cls(run.classId))}</div>${canRunClock(run.courseId) ? `<p><button class="btn ok big" data-a="jstart" data-r="${run.id}">Start run and timer</button> <button class="btn warn" data-a="st" data-j="1" data-r="${run.id}" data-v="back">No-show</button></p>` : `<p class="note">Waiting on ${esc(leadFirst(run.courseId))} to start the run. Your screen will count down with theirs.</p>`}</div>`); return;
+    const bar = rivalSeat(run, seatDoc(run.courseId), two);
+    paint(body, head + `<div class="course"><div class="sub">At the line</div><div class="now">${esc(run.display)}</div><div class="sub">${esc(cls(run.classId))}</div>${bar ? `<p class="note">${esc(rivalMsg(bar, run))}</p>` : ''}${canRunClock(run.courseId) ? `<p>${bar ? '' : `<button class="btn ok big" data-a="jstart" data-r="${run.id}">Start run and timer</button> `}<button class="btn warn" data-a="st" data-j="1" data-r="${run.id}" data-v="back">No-show</button></p>` : bar ? '' : `<p class="note">Waiting on ${esc(leadFirst(run.courseId))} to start the run. Your screen will count down with theirs.</p>`}</div>`); return;
   }
   if (run.state === 'running' && run.startedAt > now()) { J = {courseId: J.courseId}; return countdownView(run, head); }
   if (CD.t) { clearInterval(CD.t); CD = {}; }
@@ -1264,17 +1272,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function startCountdown(rid) {
   if (J.counting) return; audio(); J.counting = true;
   const two = TWO(), staff = STAFF(), rr = ST.runs.find(r => r.id === rid) || {}, co = rr.courseId || (ST.c.classes.find(k => k.id === rr.classId) || {}).courseId || 'none';
-  let res;
+  let res, bar = null;
   try {
     // Checked on the server at the moment of the tap: the run must still be waiting at the line, and in two-judge mode only the lead can start it.
     res = await db.guarded([`contests/${ST.cid}/runs/${rid}`, `contests/${ST.cid}/seats/${co}`], ([run, seats]) => {
       if (!run) return 'gone';
       if (run.state !== 'called') return 'already';
       if (two && seats?.lead?.uid !== user.uid && !(staff && !seats?.lead?.uid)) return 'notlead';
+      bar = rivalSeat({...run, id: rid}, seats, two); if (bar) return 'rival';
       return {state: 'running', startedAt: now() + 3000, stoppedMs: null, pausedAt: null, pausedMs: 0, pauseLog: [], startedBy: user.uid};
     });
   } catch (e) { res = 'error'; } finally { J.counting = false; }
-  if (res !== true) toast({already: 'This run was already started.', notlead: `Only ${leadFirst(co)}, the lead judge, can start this run.`, gone: 'That run is no longer at the line.', error: 'Could not start the run. Check the connection and try again.'}[res] || 'Could not start the run.');
+  if (res !== true) toast({rival: bar && rivalMsg(bar, rr), already: 'This run was already started.', notlead: `Only ${leadFirst(co)}, the lead judge, can start this run.`, gone: 'That run is no longer at the line.', error: 'Could not start the run. Check the connection and try again.'}[res] || 'Could not start the run.');
   ST.drawn = null; if (ST.tab === 'judge') judge(); else draw(ST.tab);
 }
 let CD = {};
@@ -1455,7 +1464,7 @@ document.addEventListener('click', async e => {
     if (typed === null) return;
     const cid = ST.cid, comp = ST.c.compId, paths = [];
     toast('Deleting…', null, 30000);
-    for (const col of ['entries', 'runs', 'scores', 'cards', 'seats', 'breaks', 'sigs', 'judges', 'live', 'private', 'disputes', 'prizes', 'commonPrizes', 'prizeCodes', 'prizeCosts', 'shipping', 'ssEntries', 'ballots', 'perks', 'results']) {
+    for (const col of ['entries', 'runs', 'scores', 'cards', 'seats', 'breaks', 'sigs', 'judges', 'live', 'private', 'disputes', 'prizes', 'commonPrizes', 'prizeCodes', 'prizeCosts', 'shipping', 'ssEntries', 'ballots', 'perks', 'results', 'judgeRivals']) {
       const docs = col === 'entries' ? ST.entries : col === 'runs' ? ST.runs : col === 'scores' ? ST.scores : col === 'cards' ? ST.cards : col === 'seats' ? ST.seats : col === 'breaks' ? ST.breaks : await db.list(`contests/${cid}/${col}`).catch(() => []);
       (docs || []).forEach(d => paths.push(`contests/${cid}/${col}/${d.id}`));
     }
@@ -1495,7 +1504,7 @@ document.addEventListener('click', async e => {
   else if (a === 'seat') takeSeat(J.courseId, t.dataset.s);
   else if (a === 'brkreq') { const m = mySeat(J.courseId); if (m && confirm('Ask a standby judge to take over your seat for a while?')) { await db.add(`contests/${ST.cid}/breaks`, {courseId: J.courseId, seat: m, uid: user.uid, name: jName(), status: 'open', ts: Date.now()}); toast('Break requested. Standby judges have been alerted.'); if (ST.tab === 'judge') judge(); } }
   else if (a === 'brkcancel') db.set(`contests/${ST.cid}/breaks/${t.dataset.id}`, {status: 'cancelled'});
-  else if (a === 'brkcover') { const b = (ST.breaks || []).find(x => x.id === t.dataset.id); if (b?.status === 'open') { await db.set(`contests/${ST.cid}/breaks/${b.id}`, {status: 'covered', coverUid: user.uid, coverName: jName(), coveredAt: Date.now()}); applyCovers(); } else toast('Someone else is already covering that.'); }
+  else if (a === 'brkcover') { const b = (ST.breaks || []).find(x => x.id === t.dataset.id); const rv = b && rivalAtLine(b.courseId); if (rv) return toast(`You and ${rv.display} are rivals, so another judge has to cover this run.`); if (b?.status === 'open') { await db.set(`contests/${ST.cid}/breaks/${b.id}`, {status: 'covered', coverUid: user.uid, coverName: jName(), coveredAt: Date.now()}); applyCovers(); } else toast('Someone else is already covering that.'); }
   else if (a === 'unseat') { const m = mySeat(J.courseId); if (m) db.set(`contests/${ST.cid}/seats/${J.courseId}`, {[m]: null}); }
   else if (a === 'clearseat') { const snap = snapSeat(t.dataset.c); await db.set(`contests/${ST.cid}/seats/${t.dataset.c}`, {lead: null, second: null}); toast('Judge seats cleared.', () => db.set(`contests/${ST.cid}/seats/${t.dataset.c}`, snap)); }
   else if (a === 'cp' || a === 'cm') { const b = t.dataset.b, n = Math.max(0, (J.counts[b] || 0) + (a === 'cp' ? 1 : -1)); if (n !== (J.counts[b] || 0)) logTap(b, a === 'cp' ? 1 : -1, false); J.counts[b] = n; clink((ST.c.scoreButtons || []).findIndex(x => x.id === b), a === 'cm'); const r = curRun(); if (r) liveSave(r); judge(); }
@@ -1544,7 +1553,7 @@ document.addEventListener('click', async e => {
   else if (a === 'jrm') { if (STAFF()) await removeJudge(t.dataset.u); }
   else if (a === 'joff' || a === 'jon') await db.set(`contests/${ST.cid}/judges/${t.dataset.u}`, {off: a === 'joff'});
   else if (a === 'duty') { await db.set(`contests/${ST.cid}/judges/${user.uid}`, {off: t.dataset.v === 'off'}); toast(t.dataset.v === 'off' ? 'You\u2019re off duty. The schedule won\u2019t give you runs until you\u2019re back.' : 'You\u2019re back on duty.'); }
-  else if (a === 'swtake') { if (t.dataset.cid !== ST.cid) { location.hash = `#/c/${t.dataset.cid}/judge`; return; } if (t.dataset.open && seatDoc(t.dataset.c)[t.dataset.k]?.uid) { swapBanner(); return toast('Someone just took that seat.'); } await takeSeat(t.dataset.c, t.dataset.k, !t.dataset.open); jPick = t.dataset.c; ST.drawn = null; swapBanner(); if (ST.tab === 'judge') judge(); else location.hash = `#/c/${ST.cid}/judge`; }
+  else if (a === 'swtake') { if (t.dataset.cid !== ST.cid) { location.hash = `#/c/${t.dataset.cid}/judge`; return; } if (t.dataset.open && seatDoc(t.dataset.c)[t.dataset.k]?.uid) { swapBanner(); return toast('Someone just took that seat.'); } if (await takeSeat(t.dataset.c, t.dataset.k, !t.dataset.open) === false) return; jPick = t.dataset.c; ST.drawn = null; swapBanner(); if (ST.tab === 'judge') judge(); else location.hash = `#/c/${ST.cid}/judge`; }
   else if (a === 'pushon') pushOn();
   else if (a === 'pushoff') pushOff();
   else if (a === 'pushtest') pushTest();

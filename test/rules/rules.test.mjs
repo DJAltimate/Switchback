@@ -645,6 +645,22 @@ test('rivals: one asks, only the other can accept, only those two can read it', 
   await assertSucceeds(updateDoc(d(b, id), { status: 'on' }));
   await assertSucceeds(deleteDoc(d(a, id)));
 });
+test('judge rivals: a judge shares their own list with the event team only', async () => {
+  const p = 'contests/open/judgeRivals/judge1', list = { uids: ['driver1'], at: NOW }, j = as(users.judge);
+  await assertSucceeds(getDoc(d(j, p)));
+  await assertSucceeds(setDoc(d(j, p), list));
+  await assertSucceeds(setDoc(d(j, p), { uids: [], at: NOW }));
+  await assertFails(setDoc(d(j, p), { ...list, name: 'Pat' }), 'no extra fields');
+  await assertFails(setDoc(d(j, p), { ...list, uids: 'driver1' }));
+  await assertFails(setDoc(d(j, 'contests/open/judgeRivals/judge2'), list), 'only your own');
+  await assertFails(setDoc(d(as(users.driver), 'contests/open/judgeRivals/driver1'), list), 'judges only');
+  await assertFails(getDoc(d(as(users.judge2), p)), 'not other judges');
+  await assertFails(getDoc(d(as(users.driver), p)));
+  await assertFails(getDoc(d(anon(), p)));
+  await assertSucceeds(getDocs(collection(as(users.mod), 'contests/open/judgeRivals')));
+  await assertFails(getDoc(d(as(users.otherMod), p)), 'not another competition');
+  await assertSucceeds(deleteDoc(d(as(users.mod), p)));
+});
 test('garage: profile and truck fields are limited', async () => {
   const me = as(users.driver);
   await assertSucceeds(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', last: 'D', carNumber: '7', updatedAt: NOW }));
