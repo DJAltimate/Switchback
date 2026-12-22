@@ -336,6 +336,22 @@ service cloud.firestore {
         || isAdmin() || isOrg(resource.data.compId)) && request.resource.data.compId == resource.data.compId && request.resource.data.num == resource.data.num && request.resource.data.classId == resource.data.classId;
       allow delete: if (signedIn() && resource.data.uid == request.auth.uid) || isAdmin() || isOrg(resource.data.compId);
     }
+    // Runs from before someone had an account: the driver asks for a walk-in's runs, and an organizer decides (which also
+    // moves the runs). Only the two of them see it.
+    match /walklinks/{id} {
+      allow read: if (signedIn() && resource.data.uid == request.auth.uid) || isAdmin() || isOrg(resource.data.compId);
+      allow create: if signedIn() && request.auth.token.email_verified == true && request.resource.data.uid == request.auth.uid
+        && request.resource.data.email == myEmail() && request.resource.data.status == 'asked'
+        && request.resource.data.keys().hasOnly(['cid', 'compId', 'walkId', 'uid', 'name', 'email', 'kids', 'at', 'status'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 80
+        && request.resource.data.kids is list && request.resource.data.kids.size() <= 12
+        && request.resource.data.walkId.matches('walk-[a-z0-9]{1,16}') && id == request.resource.data.cid + '~' + request.resource.data.walkId + '~' + request.auth.uid
+        && request.resource.data.compId != '' && request.resource.data.compId == compOf(request.resource.data.cid)
+        && exists(/databases/$(database)/documents/contests/$(request.resource.data.cid)/entries/$(request.resource.data.walkId));
+      allow update: if (isAdmin() || isOrg(resource.data.compId)) && request.resource.data.status in ['asked', 'linked', 'declined']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'by', 'decidedAt', 'moved']);
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid && resource.data.status != 'linked';
+    }
     // Giving a truck to someone: the owner offers it to a sign-in email; that person accepts (copying it into their own
     // garage) or declines; the owner can cancel. Only the two of them can see the offer.
     function myEmail() { return request.auth.token.email.lower(); }

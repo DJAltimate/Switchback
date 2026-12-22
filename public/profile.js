@@ -5,6 +5,7 @@ import {SCALES, BRANDS, OTHER, CUSTOM, SORTS, modelsOf, findModel, isBrand, truc
 import {enteredEvents, runLink, truckHistory} from './mystats.js';
 import {buildField, readBuild, buildAsk, buildText, movedNotes} from './classfit.js';
 import {rivalNote} from './rivals.js';
+import {renderWalkAsk} from './walklinks.js';
 import {renderMyPrizes} from './myprizes.js';
 import {payCodesHTML, renderPayCodes} from './payments.js';
 // Driver profile and garage (#/me): name and car number that carry over between events, a garage of cars
@@ -217,7 +218,8 @@ export async function profilePage(app) {
   <div id="carsort">${sortBar()}</div>
   <div class="cars">${carsHTML()}</div>
   <p id="addcar"><button class="btn" data-a="caradd">+ Add a car</button></p>
-  <h2>My events</h2><div id="hist"><p class="muted">Loading your results…</p></div>`;
+  <h2>My events</h2><div id="hist"><p class="muted">Loading your results…</p></div><div id="walkask"></div>`;
+  renderWalkAsk($('#walkask'), user.uid, `${pr.first} ${pr.last}`.trim(), p?.kids).catch(() => {});
   if (G.isOrg?.()) renderPayCodes(user.uid).catch(() => {});
   { const mp = $('#myprizes'); if (mp) renderMyPrizes(mp, {db: G.db(), uid: user.uid, esc, toast: G.toast, contests: G.contests}).catch(() => { mp.innerHTML = '<p class="muted">Couldn\u2019t load your prizes.</p>'; }); }
   const h = await history(user.uid);

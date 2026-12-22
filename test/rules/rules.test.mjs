@@ -6,6 +6,7 @@
 // A test marked { todo: 'FINDING ...' } describes safer behavior the rules don't enforce yet. It is reported but doesn't
 // fail the run; flip it to a normal test once the rule is tightened.
 import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -881,6 +882,34 @@ test('car numbers: drivers claim a free number for themselves; holders and organ
   await assertSucceeds(deleteDoc(d(me, 'numbers/comp1~cc-a~8')), 'holders give up');
 });
 
+test('walk-in runs: the driver asks for themselves, an organizer links the runs in one batch', async () => {
+  const me = as(users.driver), them = as(users.driver2), mod = as(users.mod), other = as(users.otherMod), desk = as(users.desk);
+  await assertSucceeds(setDoc(d(desk, 'contests/open/entries/walk-ab12cd'), { uid: 'walk-ab12cd', name: 'Pat Driver', email: '', adult: true, young: 1, self: {}, kidCounts: {}, kidConsent: true, kidNames: ['Sam'], kidIds: [''], counts: {}, present: true, free: 0 }), 'the desk adds a walk-in family');
+  const run = { uid: 'walk-ab12cd', classId: 'stock', k: 0, kid: null, kidId: '', young: false, display: 'Pat D.', present: true, state: 'waiting' };
+  const b = writeBatch(desk); b.update(d(desk, 'contests/open/entries/walk-ab12cd'), { counts: { stock: 1 }, self: { stock: 1 }, kidCounts: {}, carsFor: {} }); b.set(d(desk, 'contests/open/runs/walk-ab12cd_stock_0'), run);
+  await assertSucceeds(b.commit());
+  const id = 'open~walk-ab12cd~driver1', ask = { cid: 'open', compId: 'comp1', walkId: 'walk-ab12cd', uid: 'driver1', name: 'Pat Driver', email: 'driver@example.com', kids: [{ id: 'k1', nick: 'Sam' }], at: NOW, status: 'asked' };
+  await assertFails(setDoc(d(me, 'walklinks/' + id), { ...ask, status: 'linked' }), 'can\'t approve it yourself');
+  await assertFails(setDoc(d(me, 'walklinks/' + id), { ...ask, email: 'mod@example.com' }), 'your own email');
+  await assertFails(setDoc(d(me, 'walklinks/' + id), { ...ask, compId: 'comp2' }), 'the event\'s own competition');
+  await assertFails(setDoc(d(me, 'walklinks/open~walk-zzzzzz~driver1'), { ...ask, walkId: 'walk-zzzzzz' }), 'no such walk-in');
+  await assertFails(setDoc(d(them, 'walklinks/' + id), ask), 'not for someone else');
+  await assertFails(setDoc(d(as(users.driver, false), 'walklinks/' + id), ask), 'email not confirmed');
+  await assertSucceeds(setDoc(d(me, 'walklinks/' + id), ask));
+  await assertSucceeds(getDocs(query(collection(me, 'walklinks'), where('uid', '==', 'driver1'))));
+  await assertSucceeds(getDocs(query(collection(mod, 'walklinks'), where('compId', '==', 'comp1'))));
+  await assertFails(getDoc(d(them, 'walklinks/' + id)), 'nobody else sees it'); await assertFails(getDoc(d(other, 'walklinks/' + id))); await assertFails(getDoc(d(desk, 'walklinks/' + id)));
+  await assertFails(updateDoc(d(me, 'walklinks/' + id), { status: 'linked' })); await assertFails(updateDoc(d(desk, 'walklinks/' + id), { status: 'linked' }), 'organizers only');
+  await assertFails(updateDoc(d(me, 'contests/open/runs/walk-ab12cd_stock_0'), { uid: 'driver1' }), 'a driver can\'t take the runs');
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'numbers/comp1~stock~31'), { compId: 'comp1', classId: 'stock', num: '31', uid: 'walk-ab12cd', holder: 'walk-ab12cd#self', name: 'Pat D.' }));
+  const link = db => { const w = writeBatch(db); w.update(d(db, 'contests/open/runs/walk-ab12cd_stock_0'), { uid: 'driver1', kidId: '' }); w.set(d(db, 'contests/open/results/stock'), { classId: 'stock', name: 'Stock', scale: '', at: NOW, limitMs: 180000, buttons: [], judges: {}, rows: [] });
+    w.update(d(db, 'numbers/comp1~stock~31'), { uid: 'driver1', holder: 'driver1#self' }); w.update(d(db, 'walklinks/' + id), { status: 'linked', by: 'mod@example.com', decidedAt: NOW, moved: { runs: {}, prizes: [], numbers: {} } }); return w.commit(); };
+  await assertFails(link(other), 'another competition\'s organizer'); await assertSucceeds(link(mod));
+  await assertFails(updateDoc(d(mod, 'walklinks/' + id), { uid: 'driver2' }), 'who asked stays');
+  await assertFails(deleteDoc(d(me, 'walklinks/' + id)), 'linked ones stay, so they can be undone');
+  await assertSucceeds(updateDoc(d(mod, 'walklinks/' + id), { status: 'asked', moved: null })); await assertSucceeds(deleteDoc(d(me, 'walklinks/' + id)));
+});
+
 test('truck transfers: the owner offers, only the named person accepts, the truck keeps its id', async () => {
   const me = as(users.driver), them = as(users.driver2), other = as(users.desk);
   const offer = { fromUid: 'driver1', fromName: 'Pat D.', toEmail: 'driver2@example.com', carId: 't1', car: { name: 'Blue truck' }, pedigree: [], status: 'offered', at: NOW };
@@ -943,4 +972,20 @@ test('rulesets: a competition\'s own stay private to its organizers; admins publ
   await assertFails(setDoc(d(mod, 'standards/sorrca-2024'), { rev: 3 }));
   await assertSucceeds(setDoc(d(adm, 'rulesetDrafts/sorrca-2024'), { name: 'SORRCA' }));
   await assertFails(getDoc(d(mod, 'rulesetDrafts/sorrca-2024')), 'drafts are admin-only');
+});
+
+test('the nightly backup query returns every collection, nested ones too, page by page', async () => {
+  const { allDocs } = await import('../../src/gfs.js'); const real = globalThis.fetch, asked = [];
+  await env.withSecurityRulesDisabled(async c => { const b = writeBatch(c.firestore()); for (let i = 0; i < 480; i++) b.set(doc(c.firestore(), `contests/open/runs/bk${i}`), { n: i }); b.set(doc(c.firestore(), 'zzz/last'), { ok: true }); await b.commit(); for (let i = 0; i < 40; i++) await setDoc(doc(c.firestore(), `soundsets/s/sounds/x${i}`), { n: i }); });
+  // The same request the Worker sends, answered by the emulator (its admin token is 'owner').
+  globalThis.fetch = (u, o = {}) => { u = String(u); if (u.includes('oauth2')) return Promise.resolve(new Response(JSON.stringify({ access_token: 'owner', expires_in: 3600 }))); asked.push(u); return real(u.replace('https://firestore.googleapis.com', `http://${host}:${port}`), o); };
+  try {
+    const { privateKey } = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+    const pem = '-----BEGIN PRIVATE KEY-----\n' + Buffer.from(await crypto.subtle.exportKey('pkcs8', privateKey)).toString('base64') + '\n-----END PRIVATE KEY-----';
+    const docs = await allDocs({ FIREBASE_PROJECT_ID: env.projectId, GOOGLE_SA_KEY: JSON.stringify({ client_email: 'a@b', private_key: pem }) }, { left: 40 }, p => !p.startsWith('admins/'));
+    const paths = docs.map(x => x.path), has = p => assert.ok(paths.includes(p), p);
+    ['zzz/last', 'contests/open', 'competitions/comp1', 'contests/open/runs/bk479', 'soundsets/s/sounds/x39'].forEach(has);
+    assert.ok(paths.some(p => p.startsWith('members/'))); assert.ok(!paths.some(p => p.startsWith('admins/')));
+    assert.equal(new Set(paths).size, paths.length, 'nothing twice'); assert.ok(asked.length >= 2, 'more than one page');
+  } finally { globalThis.fetch = real; }
 });

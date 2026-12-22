@@ -115,9 +115,10 @@ async function firebase() {
     del: p => soft(F.deleteDoc(F.doc(db, p)), p),
     // Waits for the server's answer (no 1.5 s shortcut) and throws if it refuses: for deletes that must be confirmed.
     // Several writes that all happen or none do: [{path, update: whole fields}, {path, set: whole document}, {path, del: true}].
-    // Waits for the server's answer, and throws if it refuses or doesn't answer.
-    async batch(ops) {
+    // Like set, it doesn't hang without a signal; wait = true waits for the server's answer and throws without one.
+    async batch(ops, wait = false) {
       const b = F.writeBatch(db); ops.forEach(o => { const r = F.doc(db, o.path); if (o.del) b.delete(r); else if (o.set) b.set(r, o.set); else b.update(r, o.update); });
+      if (!wait) return soft(b.commit(), ops[0].path);
       wlog(ops[0].path, 'sent');
       try { await Promise.race([b.commit(), new Promise((_, rej) => setTimeout(() => rej(new Error('no answer yet. It saves by itself when the connection is back, so check before trying again')), 15000))]); wlog(ops[0].path, 'saved'); } catch (e) { wlog(ops[0].path, 'failed', e); throw e; }
     },
