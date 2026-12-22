@@ -9,6 +9,7 @@ import {classUsage} from './lib/waitlist.js';
 import {ssCheckinBit} from './showshine.js';
 import {moveBit} from './movedesk.js';
 import {classSteps} from './walkins.js';
+import {firstTimeBit, toAsk} from './firsttime.js';
 import {payCheckinHTML, methodsOf} from './payments.js';
 let G = {};
 export function initCheckin(g) { G = g; }
@@ -24,7 +25,8 @@ function checkin() {
     <div class="row"><button class="btn sm" data-a="ckscan">\u{1F4F7} Scan a check-in code</button></div>
     <div class="seg ckf">${[['all', 'All'], ['away', 'Not here yet'], ['owes', 'Owes money'], ['tech', 'Needs tech'], ['changed', 'Changed after check-in']].map(([k, l]) => `<button data-a="ckf" data-f="${k}">${l}</button>`).join('')}</div>${pushCard()}</div><div id="cklist"></div>`); pushState(); }
   const late = G.ST.entries.filter(e => G.lateSlots(e).length).length;
-  G.$('#ckstats').innerHTML = (late ? `<button class="pill w" data-a="ckf" data-f="changed">${late} changed after check-in</button>` : '') + `<span class="pill">${here}/${G.ST.entries.length} here</span><span class="pill" data-job="money">Collected $${coll} of $${owed}</span>` + waitlistHTML();
+  const ask = toAsk().length;
+  G.$('#ckstats').innerHTML = (late ? `<button class="pill w" data-a="ckf" data-f="changed">${late} changed after check-in</button>` : '') + (ask ? `<button class="pill w" data-a="ckf" data-f="first">Ask ${ask}: first time?</button>` : '') + `<span class="pill">${here}/${G.ST.entries.length} here</span><span class="pill" data-job="money">Collected $${coll} of $${owed}</span>` + waitlistHTML();
   document.querySelectorAll('.ckf button').forEach(x => x.classList.toggle('on', x.dataset.f === f));
   ckList();
 }
@@ -46,9 +48,9 @@ function publishClassUse() {
 }
 function ckList() {
   const c = G.ST.c, f = G.ST.ckf || 'all', words = (G.ST.q || '').toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const owes = e => G.slotsFor(e).some(s => !s.free && !s.run.paid), noTech = e => G.slotsFor(e).some(s => !s.run.tech);
+  const owes = e => G.slotsFor(e).some(s => !s.free && !s.run.paid), asks = toAsk(), noTech = e => G.slotsFor(e).some(s => !s.run.tech);
   const es = G.ST.entries.filter(e => words.every(w => e.name.toLowerCase().split(/\s+/).some(p => p.startsWith(w)) || e.name.toLowerCase().includes(w)))
-    .filter(e => f === 'all' || (f === 'away' && !e.present) || (f === 'owes' && owes(e)) || (f === 'tech' && e.present && noTech(e)) || (f === 'changed' && G.lateSlots(e).length))
+    .filter(e => f === 'all' || (f === 'away' && !e.present) || (f === 'owes' && owes(e)) || (f === 'tech' && e.present && noTech(e)) || (f === 'changed' && G.lateSlots(e).length) || (f === 'first' && asks.includes(e)))
     .sort((a, b) => a.name.split(' ').pop().localeCompare(b.name.split(' ').pop()));
   if (es.length === 1 && words.length) G.ST.open = {...(G.ST.open || {}), [es[0].id]: true};   // one match: open it straight away
   G.$('#cklist').innerHTML = (words.length || f !== 'all' ? `<div class="sub">${es.length} match${es.length === 1 ? '' : 'es'}</div>` : '') + (es.map(e => { const ss = G.slotsFor(e), bal = ss.filter(s => !s.free && !s.run.paid).reduce((a, s) => a + s.fee, 0), open = G.ST.open?.[e.id];
@@ -57,6 +59,7 @@ function ckList() {
      ${ssCheckinBit(e)}<span class="step" style="margin-left:auto">Free <button data-a="fm" data-id="${e.id}">−</button><b>${e.free || 0}</b><button data-a="fp" data-id="${e.id}">+</button></span></div>
      ${payCheckinHTML(e)}
      ${G.kidNamesHTML(e)}
+     ${firstTimeBit(e)}
      <div>${e.freeAsk ? `<span class="pill">${G.esc(formOf(c).freeAskLabel || 'free entry question')}</span>` : ''}${e.setup ? '<span class="pill">setup help</span>' : ''}${e.judge !== 'no' ? '<span class="pill">judge</span>' : ''}${e.young ? `<span class="pill">${e.young} young driver${e.young > 1 ? 's' : ''}</span>` : ''}</div>
      ${ss.map(s => `<div class="ent"><div><b>${G.esc(s.k.name)}</b><div class="sub">${G.esc(s.label)} ${e.present && !s.run.uid ? '<span class="pill w">added after check-in</span> ' : ''}${s.free ? '<span class="fee free">FREE</span>' : `<button class="fee" data-a="rate" data-id="${e.id}" data-s="${s.id}">${s.young ? 'youth · $' + s.k.feeYoung : '18+ · $' + s.k.feeAdult}</button>`}</div>${G.truckPick(e, s)}${moveBit(e, s)}</div>
        <div class="cks">${ck(e.id, s.id, 'paid', 'Paid', s.free || s.run.paid, s.free || methodsOf(G.ST.c).length > 0)}${ck(e.id, s.id, 'tech', 'Tech', s.run.tech)}</div></div>`).join('')}
