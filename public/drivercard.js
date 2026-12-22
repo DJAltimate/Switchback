@@ -5,7 +5,8 @@ import {PARTS, okId, newId, cardName, saidMinor, cardDoc, fieldText} from './lib
 import {stable} from './lib/driverstats.js';
 import {announced} from './lib/awards.js';
 import {ownStats} from './mystats.js';
-let G = {}, S = null, busy = false, freshAt = {}; const gone = new Set();   // S = the settings page: {uid, set, src, cars, prof, pub}
+import {showHTML, oneAtATime} from './myevents.js';
+let G = {}, S = null, KEEP = null, busy = false, freshAt = {}; const gone = new Set();   // S = the settings page: {uid, set, src, cars, prof, pub}; KEEP = the last one shown, to open with next time
 
 export function initDriverCard(deps) { G = deps; document.addEventListener('click', click); document.addEventListener('change', change); }
 const esc = s => G.esc(s), setPath = uid => `profiles/${uid}/private/card`;
@@ -52,29 +53,30 @@ export async function publicCard(app, id, unsubs) {
 
 // ---- settings: #/me/card ----
 export async function cardPage(app, unsubs, head) {
-  const uid = G.user().uid; let live = true; unsubs.push(() => { live = false; S = null; }); S = null;
-  app.innerHTML = head + '<p class="muted">Loading\u2026</p>';
-  const go = async () => {
+  const uid = G.user().uid; let live = true; unsubs.push(() => { live = false; S = null; });
+  S = KEEP?.uid === uid ? {...KEEP, app, head, adult: false} : null;
+  if (S) draw(); else app.innerHTML = head + '<p class="muted">Loading\u2026</p>';
+  const go = oneAtATime(async () => {
     if (!live || !G.contestsReady()) return;
-    let set, x; try { [set, x] = await Promise.all([G.db().get(setPath(uid)), load(uid)]); } catch (e) { if (live && !S) app.innerHTML = head + '<div class="card"><p>Your card didn\u2019t load. Check your connection and open this page again.</p></div>'; return; }
+    const was = S?.set; let set, x; try { [set, x] = await Promise.all([G.db().get(setPath(uid)), load(uid)]); } catch (e) { if (live && !S) app.innerHTML = head + '<div class="card"><p>Your card didn\u2019t load. Check your connection and open this page again.</p></div>'; return; }
     if (!live || busy) return;
-    S = {...x, uid, head, app, set: S?.set || {...START, ...set, show: {...START.show, ...set?.show}}, adult: S?.adult}; if (S.set.carId && !S.cars.some(c => c.id === S.set.carId)) S.set.carId = '';
-    draw(); refreshCard(uid).catch(() => {});
-  };
+    S = {...x, uid, head, app, set: S && S.set !== was ? S.set : {...START, ...set, show: {...START.show, ...set?.show}}, adult: S?.adult}; if (S.set.carId && !S.cars.some(c => c.id === S.set.carId)) S.set.carId = '';
+    draw(false); refreshCard(uid).catch(() => {});
+  });
   let t = null; const soon = () => { clearTimeout(t); t = setTimeout(go, 200); }; unsubs.push(G.onContests(soon), () => clearTimeout(t));
   await go();
 }
 const now = () => build(S.uid, S.set, S.src, S.cars, S.prof);
-function draw() {
-  if (!S) return; const {set, app, head, cars} = S, minor = saidMinor(S.src.entries);
-  if (minor && !set.on) { app.innerHTML = head + '<div class="card"><p><b>Driver cards are for drivers 18 and older.</b></p><p class="sub">Your last registration says you\u2019re 17 or younger. Your stats, badges and goals stay private to you.</p></div>'; return; }
-  app.innerHTML = `${head}<div class="card"><p>${set.on ? '<span class="pill">On</span> Anyone with your link can see the card below.' : 'A page about you as a driver that you can share. <b>It\u2019s off:</b> nobody can see it until you turn it on.'}</p>
+function draw(force = true) {
+  if (!S) return; KEEP = S; const {set, app, head, cars} = S, minor = saidMinor(S.src.entries);
+  if (minor && !set.on) { showHTML(app, head + '<div class="card"><p><b>Driver cards are for drivers 18 and older.</b></p><p class="sub">Your last registration says you\u2019re 17 or younger. Your stats, badges and goals stay private to you.</p></div>', force); return; }
+  showHTML(app, `${head}<div class="card"><p>${set.on ? '<span class="pill">On</span> Anyone with your link can see the card below.' : 'A page about you as a driver that you can share. <b>It\u2019s off:</b> nobody can see it until you turn it on.'}</p>
     <h3>What it shows</h3>${PARTS.map(([k, l, what]) => `<label class="dc-o"><input type="checkbox" data-dc="${k}" ${set.show[k] ? 'checked' : ''}><span><b>${l}</b><span class="sub">${what}</span></span></label>`).join('')}
     ${set.show.truck ? cars.length ? `<label class="f" for="dc_car">Which truck</label><select id="dc_car" data-dc="car"><option value="">Choose\u2026</option>${cars.map(c => `<option value="${esc(c.id)}" ${c.id === set.carId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : '<p class="sub">Add a truck to your garage first.</p>' : ''}
     <p class="sub">Your name shows as first name and last initial. Your email, goals, setup logs, penalties and youth drivers are never on it.</p>
     ${set.on ? `<div class="row wrap"><button class="btn pri" data-dcb="link">Share link</button><button class="btn" data-dcb="pic">Share picture</button><button class="btn" data-dcb="off">Turn off</button></div><p class="sub">Turning it off deletes the card, and the link stops working for good. If you turn it on again you get a new link.</p>`
       : `<label class="dc-o"><input type="checkbox" id="dc_adult" data-dc="adult" ${S.adult ? 'checked' : ''}><span>I\u2019m 18 or older, and I want this card to be public to anyone with the link.</span></label><p><button class="btn pri" data-dcb="on">Turn on my card</button></p>`}</div>
-    <h2>${set.on ? 'Your card' : 'Preview'}</h2>${S.src.missed ? '<p class="note">Some events didn\u2019t load, so numbers may be missing here.</p>' : ''}${cardHTML(now())}`;
+    <h2>${set.on ? 'Your card' : 'Preview'}</h2>${S.src.missed ? '<p class="note">Some events didn\u2019t load, so numbers may be missing here.</p>' : ''}${cardHTML(now())}`, force);
 }
 const oops = e => G.toast('Couldn\u2019t save: ' + (e?.message || e));
 async function change(e) {

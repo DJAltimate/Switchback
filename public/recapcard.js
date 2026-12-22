@@ -12,7 +12,7 @@ const draft = c => c.published ? '' : ' <span class="pill w">draft</span>';
 export function winnersCard(c) {
   const r = c.recap, e = G.esc, close = closeText(r.close);
   const tiles = [[r.runs, r.runs === 1 ? 'run' : 'runs'], [r.drivers, r.drivers === 1 ? 'driver' : 'drivers'], ...(r.courses.length > 1 ? r.courses.map(x => [x.runs, x.name]) : [])];
-  const fun = [r.gates === null ? '' : `<b>${r.gates.toLocaleString('en-US')}</b> gate${r.gates === 1 ? '' : 's'} cleared`, r.lava === null ? '' : `<b>${r.lava.toLocaleString('en-US')}</b> trip${r.lava === 1 ? '' : 's'} into the LAVA`, close ? `closest finish <b>${e(close)}</b>` : ''].filter(Boolean);
+  const fun = [r.gates === null ? '' : `<b>${r.gates.toLocaleString('en-US')}</b> gate${r.gates === 1 ? '' : 's'} cleared`, r.lava === null ? '' : `<b>${r.lava.toLocaleString('en-US')}</b> trip${r.lava === 1 ? '' : 's'} into the LAVA`, r.first ? `<b>${r.first}</b> first-time driver${r.first === 1 ? '' : 's'}` : '', close ? `closest finish <b>${e(close)}</b>` : ''].filter(Boolean);
   return `<div class="card ev rcp" data-rcp="${e(c.id)}"><div class="band"></div><div class="in"><h3><a href="#/c/${e(c.id)}/results">${e(c.name)}</a>${draft(c)}</h3><div class="sub">${e([G.dateStr(c), 'completed'].filter(Boolean).join(' \u00b7 '))}</div>
     <div class="rcp-t">${tiles.map(([n, l]) => `<div><b>${n}</b><span>${e(l)}</span></div>`).join('')}</div>
     <div class="rcp-w">${r.classes.map(k => `<div><span>${e(k.name)}</span><b>${k.winners.map(w => e(who(w))).join(' &amp; ')}</b></div>`).join('')}</div>

@@ -2,7 +2,8 @@ import {eventStart} from './lib/regwindow.js';
 import {normNumber, numberError} from './lib/numbers.js';
 import {pedigreeFrom, mergePedigree, pedigreeLine, pedigreeSummary, validEmail} from './lib/pedigree.js';
 import {SCALES, BRANDS, OTHER, CUSTOM, SORTS, modelsOf, findModel, isBrand, truckFields, pendingMatch, sortTrucks} from './lib/trucks.js';
-import {enteredEvents, runLink, truckHistory} from './mystats.js';
+import {runLink, truckHistory} from './mystats.js';
+import {enteredEvents, newVisit} from './myevents.js';
 import {buildField, readBuild, buildAsk, buildText, movedNotes} from './classfit.js';
 import {rivalNote} from './rivals.js';
 import {renderWalkAsk} from './walklinks.js';
@@ -37,21 +38,20 @@ export function shrinkPhoto(file, max = 720, type = 'image/jpeg') {
 
 // Past events: every contest this person registered for, with their runs and results.
 async function history(uid) {
-  const out = [], events = await enteredEvents(uid);
+  const events = await enteredEvents(uid);
   rivalNote(uid, events).then(h => { const el = $('#rivalnote'); if (el) el.innerHTML = h; }).catch(() => {});
-  for (const {contest: c, entry: e, results} of events) {
+  return Promise.all(events.map(async ({contest: c, entry: e, results}) => {
     // Every class they entered is final: the saved results have it all. Otherwise read the event's runs and scores.
     const saved = results.flatMap(d => (d.rows || []).filter(r => r.uid === uid).map(r => ({class: d.name, display: r.name, car: r.carName, carId: r.carId, total: r.total, timeMs: r.timeMs, place: r.place, of: d.rows.length, classId: d.classId, link: runLink(c.id, d.classId, r.runId)})));
     const want = Object.entries(e.counts || {}).filter(([, n]) => Number(n) > 0);
-    if (want.length && want.every(([k, n]) => saved.filter(r => r.classId === k).length >= Number(n))) { out.push({c, e, rows: saved}); continue; }
+    if (want.length && want.every(([k, n]) => saved.filter(r => r.classId === k).length >= Number(n))) return {c, e, rows: saved};
     let runs = [], scores = [];
-    try { runs = (await G.db().list(`contests/${c.id}/runs`)).filter(r => r.uid === uid); scores = await G.db().list(`contests/${c.id}/scores`); } catch (x) {}
+    try { const [r, s] = await Promise.all([G.db().listWhere(`contests/${c.id}/runs`, 'uid', uid), G.db().list(`contests/${c.id}/scores`)]); runs = r; scores = s; } catch (x) {}
     const rows = runs.map(r => { const s = scores.find(x => (x.runId || x.id) === r.id && x.status === 'final'), k = (c.classes || []).find(x => x.id === r.classId) || {};
       const ranked = s ? G.rankClass(scores.filter(x => x.classId === r.classId && x.status === 'final')) : [], me = ranked.find(x => (x.runId || x.id) === r.id);
       return {class: k.name || '', display: r.display, car: r.carName || e.cars?.[r.classId]?.name || '', carId: r.carId || e.cars?.[r.classId]?.id || '', total: s?.total, timeMs: s?.timeMs, place: me?.rank, of: ranked.length, link: results.some(d => (d.rows || []).some(x => x.runId === r.id)) ? runLink(c.id, r.classId, r.id) : ''}; });
-    out.push({c, e, rows});
-  }
-  return out;
+    return {c, e, rows};
+  }));
 }
 const ord = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
 
@@ -236,7 +236,7 @@ export async function profilePage(app) {
   renderWalkAsk($('#walkask'), user.uid, `${pr.first} ${pr.last}`.trim(), p?.kids).catch(() => {});
   if (G.isOrg?.()) renderPayCodes(user.uid).catch(() => {});
   { const mp = $('#myprizes'); if (mp) renderMyPrizes(mp, {db: G.db(), uid: user.uid, esc, toast: G.toast, contests: G.contests}).catch(() => { mp.innerHTML = '<p class="muted">Couldn\u2019t load your prizes.</p>'; }); }
-  const h = await history(user.uid);
+  newVisit(); const h = await history(user.uid);
   GAR.hist = h; movedDraw();
   const el = $('#hist'); if (!el) return;
   el.innerHTML = h.map(({c, rows}) => `<div class="card"><b><a href="#/c/${c.id}/results">${esc(c.name)}</a></b> <span class="sub">${esc(eventStart(c) || '')}</span>

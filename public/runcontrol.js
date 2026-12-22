@@ -10,6 +10,7 @@ import {ckList, entryById, slotById} from './checkin.js';
 import {deckSnd, reliefAlert} from './audio.js';
 import {ask} from './lib/ask.js';
 import {barredSeat, barMsg} from './judgebars.js';
+import {runName} from './lib/runmatch.js';
 import {slotWho, kidName, nick, carKey} from './lib/youth.js';
 let G = {};
 export function initRunControl(g) { G = g; }
@@ -85,7 +86,7 @@ async function saveKidName(t) {
   const names = Array.from({length: Number(e.young) || 0}, (_, j) => nick(e.kidNames?.[j])); names[Number(t.dataset.j)] = nick(t.value);
   await G.db.set(`contests/${G.ST.cid}/entries/${e.id}`, {kidNames: names});
   const ee = {...e, kidNames: names};   // runs already made for this driver show the new name too
-  for (const s of G.slotsFor(ee).filter(s => s.kid === Number(t.dataset.j) && s.run.uid)) await G.db.set(`contests/${G.ST.cid}/runs/${s.id}`, {display: `${kidName(ee, s.kid)} (${G.disp(e.name)})`, kid: s.kid});
+  for (const s of G.slotsFor(ee).filter(s => s.kid === Number(t.dataset.j) && s.run.uid)) await G.db.set(`contests/${G.ST.cid}/runs/${s.id}`, {display: runName(ee, s.kid), kid: s.kid});
   G.toast('Name saved.');
 }
 // Entry fees collected from one driver: recorded payments when there are any (never more than their fees), else the Paid boxes.

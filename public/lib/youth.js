@@ -5,6 +5,8 @@
 // Older registrations had only counts: the first entry was the registrant's if 18+, the rest youth drivers. Someone
 // under 18 can't bring youth drivers, so all of theirs are their own.
 export const nick = s => String(s || '').replace(/[<>"&]/g, '').replace(/\s+/g, ' ').trim().slice(0, 20);
+// "Pat Lee" is shown as "Pat L."
+export function disp(name) { const p = String(name).trim().split(/\s+/); return p.length > 1 ? p[0] + ' ' + p[p.length - 1][0] + '.' : p[0]; }
 export function totals(self, kidCounts, kids) {
   const out = {}, ks = new Set([...Object.keys(self || {}), ...Object.keys(kidCounts || {})]);
   ks.forEach(k => { const n = (Number(self?.[k]) || 0) + (kidCounts?.[k] || []).slice(0, kids).reduce((a, x) => a + (Number(x) || 0), 0); if (n) out[k] = n; });
@@ -39,9 +41,14 @@ export function slotCar(e, classId, i) {
 // else {added, removed}: lists of {classId, i, label} for entries that appeared or went away.
 export function regChange(prev, next, classes = []) {
   if (!prev || !next || !prev.present || !next.present || next.withdrawn || (prev.ts || 0) === (next.ts || 0)) return null;
-  const list = e => classes.flatMap(k => Array.from({length: Number(e.counts?.[k.id]) || 0}, (_, i) => ({classId: k.id, i, label: `${slotLabel(e, k.id, i)}, ${k.name}`})));
-  const key = x => `${x.classId}_${x.i}`, a = list(prev), b = list(next), A = new Map(a.map(x => [key(x), x.label])), B = new Map(b.map(x => [key(x), x.label]));
-  const added = b.filter(x => A.get(key(x)) !== x.label), removed = a.filter(x => B.get(key(x)) !== x.label);
+  // Compared driver by driver, not place by place: someone added ahead of the others doesn't change the others. A youth
+  // driver is known by their saved id; one who only just got a name (or gave it up) is still the same driver.
+  const was = prev.kidIds || [], now = next.kidIds || [];
+  const id = {prev: j => was[j] || '#' + j, next: j => (now[j] ? (was.includes(now[j]) || was[j] || j >= (Number(prev.young) || 0) ? now[j] : '#' + j) : was[j] || '#' + j)};
+  const list = (e, idOf) => { const n = {}; return classes.flatMap(k => Array.from({length: Number(e.counts?.[k.id]) || 0}, (_, i) => { const kid = slotWho(e, k.id, i).kid, p = `${k.id}_${kid === null ? 'self' : idOf(kid)}`;
+    return {classId: k.id, i, key: `${p}_${n[p] = (n[p] || 0) + 1}`, label: `${slotLabel(e, k.id, i)}, ${k.name}`}; })); };
+  const a = list(prev, id.prev), b = list(next, id.next), A = new Set(a.map(x => x.key)), B = new Set(b.map(x => x.key));
+  const added = b.filter(x => !A.has(x.key)), removed = a.filter(x => !B.has(x.key));
   return added.length || removed.length ? {added, removed} : null;
 }
 

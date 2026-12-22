@@ -52,7 +52,7 @@ const all = pre => page.evaluate(pre => Object.entries(JSON.parse(localStorage.g
 const entry = async name => (await all('contests/w1/entries/')).find(e => e.name === name), runsOf = async e => (await all('contests/w1/runs/')).filter(r => r.uid === e.uid).sort((a, b) => a.path.localeCompare(b.path));
 const add = async (name, age, kids = []) => {
   await page.click('[data-a=walkin]'); await page.fill('#wk_name', name); await page.check(`[name=wk_age][value=${age}]`);
-  if (kids.length) { await page.selectOption('#wk_n', String(kids.length)); await page.check('#wk_ok'); for (const [i, k] of kids.entries()) await page.fill(`[data-wkn="${i}"]`, k); await shot('walkin-family'); }
+  if (kids.length) { await page.selectOption('#wk_n', String(kids.length)); await page.check('#wk_ok'); for (const [i, k] of kids.entries()) await page.fill(`[data-wkn="${i}"]`, k); await page.check('#wk_first'); await page.check('[data-wkf="0"]'); await shot('walkin-family'); }
   await page.click('[data-wk=ok]'); await settle(); return entry(name);
 };
 const step = async (e, a, k, w = '') => { await page.click(`[data-a=${a}][data-id="${e.uid}"][data-k=${k}][data-w="${w}"]`); await settle(); };
@@ -62,17 +62,19 @@ await page.goto(base + '#/c/w1/checkin'); await page.waitForSelector('[data-a=wa
 await page.click('[data-a=walkin]'); await page.click('[data-wk=ok]'); check(await page.isVisible('#wk_err'), 'a name is needed');
 await page.fill('#wk_name', 'No Age'); await page.click('[data-wk=ok]'); check((await page.innerText('#wk_err')).includes('age'), 'and an age'); await page.click('[data-wk=x]');
 let jo = await add('Jo Adult', 'a');
+check(jo.firstTime === false && !('kidFirst' in jo), 'an unticked walk-in is saved as not their first time');
 await page.click(`[data-a=here][data-id="${jo.uid}"]`); await settle(); await step(jo, 'dp', 'ks');
 let R = await runsOf(jo); check(R.length === 1 && R[0].young === false && R[0].present === true, 'a class added after Present charges an adult the adult fee');
+check(await page.$eval(`[data-ft="0"][data-id="${jo.uid}"]`, b => b.classList.contains('on')), 'the desk shows the first-time answer'); await page.click(`[data-ft="1"][data-id="${jo.uid}"]`); await settle(); check((await entry('Jo Adult')).firstTime === true, 'and can change it');
 check((await page.innerText('#cklist')).includes('$10'), 'and the desk sees $10'); await shot('walkin-adult', `[data-a=dp][data-id="${jo.uid}"]`);
 await step(jo, 'dp', 'ks'); check((await runsOf(jo)).length === 2, 'a second truck'); await step(jo, 'dm', 'ks'); check((await runsOf(jo)).length === 1 && (await entry('Jo Adult')).counts.ks === 1, 'and taken out again');
 
 const ri = await add('Riley Young', 't'); await step(ri, 'dp', 'ks'); await page.click(`[data-a=here][data-id="${ri.uid}"]`); await settle();
 R = await runsOf(ri); check(R.length === 1 && R[0].display === 'Riley Y.' && R[0].young === true && (R[0].kid ?? null) === null, 'a 13 to 17 year old races under their own name, at the youth fee, and signs for themselves');
 
-const pat = await add('Pat Lee', 'a', ['Mia']); await page.click(`[data-a=here][data-id="${pat.uid}"]`); await settle();
+const pat = await add('Pat Lee', 'a', ['Mia']); check(pat.firstTime === true && pat.kidFirst?.[0] === true && !JSON.stringify(pat).includes('undefined'), 'first time is saved for the parent and the child'); await page.click(`[data-a=here][data-id="${pat.uid}"]`); await settle();
 await step(pat, 'dp', 'ks', '0'); R = await runsOf(pat); check(R.length === 1 && R[0].kid === 0 && R[0].young === true && R[0].display.startsWith('Mia'), 'a child is added under the parent, who signs');
-await step(pat, 'dp', 'ks'); R = await runsOf(pat); check(R.map(r => r.display.split(' ')[0] + r.young).join() === 'Patfalse,Miatrue', 'the parent can race too, and nobody\u2019s run is mixed up'); await shot('walkin-steps', '.clfam');
+await step(pat, 'dp', 'ks'); R = await runsOf(pat); check(R.map(r => r.display.split(' ')[0] + r.young).sort().join() === 'Miatrue,Patfalse', 'the parent can race too, and nobody\u2019s run is mixed up'); await shot('walkin-steps', '.clfam');
 
 // ---- results, then an account ----
 const final = {}; for (const [i, r] of (await all('contests/w1/runs/')).entries()) { const id = r.path.split('/').pop(); final[r.path] = {state: 'done'}; final['contests/w1/scores/' + id] = {id, runId: id, classId: 'ks', status: 'final', total: i, timeMs: 60000 + i, counts: {}, display: r.display}; }
