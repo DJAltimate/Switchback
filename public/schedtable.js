@@ -5,7 +5,7 @@ import {pushCard, pushState} from './push.js';
 import {sameFamily} from './lib/schedule.js';
 import {ROSTER, judgeStatus, nextRun, sortRoster} from './lib/roster.js';
 import {ask} from './lib/ask.js';
-import {isRival} from './judgerivals.js';
+import {isRival} from './judgebars.js';
 let G = {};
 export function initSchedTable(g) { G = g; }
 // ---- the schedule table ----
