@@ -54,6 +54,7 @@ jobs:
           NODE_PATH=/tmp/pw/node_modules node test/smoke/rulespush.mjs
           NODE_PATH=/tmp/pw/node_modules node test/smoke/trucks.mjs
           NODE_PATH=/tmp/pw/node_modules node test/smoke/walkins.mjs
+          NODE_PATH=/tmp/pw/node_modules node test/smoke/regform.mjs
           NODE_PATH=/tmp/pw/node_modules node test/smoke/rulesets.mjs
           NODE_PATH=/tmp/pw/node_modules node test/smoke/judgerivals.mjs
 

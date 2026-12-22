@@ -620,3 +620,7 @@ a.ms-run{display:flex;gap:10px;align-items:center;color:inherit;text-decoration:
 /* Rivals (#/me/rivals) */
 .rv-c { display: block; } .rv-p { text-align: right; white-space: nowrap; }
 .rv-l .row { padding: 8px 0; border-top: 1px dashed var(--line); } .rv-l .row:first-child { border-top: 0; }
+
+/* Profile-first registration form */
+.rq2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .rq2 input { width: 100%; }
+.rqwho { display: flex; align-items: center; gap: 12px; } .rqtrucks { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }

@@ -67,5 +67,13 @@ assert.deepEqual(mails.find(m => m.summary).to, ['mod@example.com']);
 // Done: later runs do nothing; the other competition's event had no past drivers and is simply marked done.
 const before = mails.length; r = await regTick(env, opens + 21 * 60e3); assert.equal(mails.length, before); assert.ok(r.announced.every(a => a.id !== 'dec'));
 // Moving the opening later announces again.
-assert.ok(announceEmail({...db['contests/dec'], id: 'dec'}, {name: 'Amy Smith'}, 'https://site', 'Mini Rock Rumble').includes('https://site/#/c/dec/register'));
+assert.ok(announceEmail([{...db['contests/dec'], id: 'dec'}], {name: 'Amy Smith'}, 'https://site', 'Mini Rock Rumble').includes('https://site/#/c/dec/register'));
+// Two events opening at the same moment: one email and one alert per person, naming both. Ed is in one already and only hears about the other.
+const both = d => ({...dec, regOpenAt: {date: '2026-12-05', time: '14:00'}, ...d}), feb = both({name: 'February', start: '2027-02-06', end: '2027-02-06'}), mar = both({name: 'March', start: '2027-03-13', end: '2027-03-13'});
+put('contests/mar', {...mar, ...regFields(mar)}); put('contests/feb', {...feb, ...regFields(feb)}); put('contests/feb/entries/u5', {name: 'Ed Early', email: 'ed@x'});
+mails.length = 0; pushes.length = 0; r = await regTick(env, localMs('2026-12-05', '14:05', 'America/Chicago'));
+assert.deepEqual(r.announced.map(a => [a.id, a.done]), [['feb', true], ['mar', true]]); assert.ok(db['contests/feb'].regAnnounced && db['contests/mar'].regAnnounced);
+const told = mails.filter(m => !m.summary); assert.deepEqual(told.map(m => m.to[0]).sort(), ['amy@x', 'bo@x', 'cy@x', 'ed@x']); assert.equal(told[0].subject, 'Registration is open: February and March');
+const htmlOf = who => told.find(m => m.to[0] === who).html; assert.ok(htmlOf('amy@x').includes('/c/feb/register') && htmlOf('amy@x').includes('/c/mar/register')); assert.ok(!htmlOf('ed@x').includes('/c/feb/register') && htmlOf('ed@x').includes('/c/mar/register'));
+assert.equal(pushes.length, 3); assert.equal(mails.filter(m => m.summary).length, 1); mails.length = 0; await regTick(env, localMs('2026-12-05', '14:15', 'America/Chicago')); assert.equal(mails.length, 0);
 console.log('regjobs ok');
