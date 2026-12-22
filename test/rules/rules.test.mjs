@@ -72,6 +72,8 @@ async function seed() {
     await put('contests/auto', { compId: 'comp1', regMode: 'auto', published: false, regFrom: NOW - 60e3 });
     await put('contests/other', { compId: 'comp2', regMode: 'open', published: true });
     await put('contests/later', { compId: 'comp1', name: 'Later event', regMode: 'auto', published: true, regFrom: NOW + 864e5 });
+    await put('contests/earlyev', { compId: 'comp1', name: 'Early event', regMode: 'auto', published: true, regFrom: NOW + 864e5, regEarlyFrom: NOW - 60e3 });
+    await put('returning/comp1~driver@example.com', { compId: 'comp1', email: 'driver@example.com', name: 'Pat', source: 'checkin', at: NOW });
     for (const cid of ['open', 'closed']) {
       await put(`contests/${cid}/private/judging`, { pin: PIN });
       await put(`contests/${cid}/judges/judge1`, { pin: PIN, name: 'Jamie Judge' });
@@ -1119,4 +1121,22 @@ test('whole-series sign-ups: the driver makes and drops their own; organizers ca
   await assertSucceeds(getDoc(d(as(users.mod), 'seriesSubs/' + id)));
   await assertFails(getDoc(d(as(users.driver2), 'seriesSubs/' + id)));
   await assertSucceeds(deleteDoc(d(me, 'seriesSubs/' + id)));
+});
+
+test('returning drivers register early; everyone else waits for the opening', async () => {
+  await assertSucceeds(setDoc(d(as(users.driver), `contests/earlyev/entries/${users.driver.uid}`), entry(users.driver)), 'on the returning list');
+  await assertFails(setDoc(d(as(users.driver2), `contests/earlyev/entries/${users.driver2.uid}`), entry(users.driver2)), 'not on it');
+  await assertFails(setDoc(d(as(users.driver), `contests/later/entries/${users.driver.uid}`), entry(users.driver)), 'no early window on that event');
+});
+
+test('returning list: organizers manage it; drivers can only look up themselves', async () => {
+  const mod = as(users.mod), rec = { compId: 'comp1', email: 'old@example.com', name: 'Old Timer', source: 'organizer', at: NOW };
+  await assertSucceeds(setDoc(d(mod, 'returning/comp1~old@example.com'), rec));
+  await assertFails(setDoc(d(mod, 'returning/comp1~x@example.com'), rec), 'the id is the competition and email');
+  await assertFails(setDoc(d(as(users.otherMod), 'returning/comp1~old2@example.com'), { ...rec, email: 'old2@example.com' }), 'another competition\'s organizer');
+  await assertFails(setDoc(d(as(users.driver2), 'returning/comp1~driver2@example.com'), { ...rec, email: 'driver2@example.com' }), 'drivers can\'t add themselves');
+  await assertSucceeds(getDoc(d(as(users.driver), 'returning/comp1~driver@example.com')), 'your own');
+  await assertSucceeds(getDoc(d(as(users.driver2), 'returning/comp1~driver2@example.com')), 'your own, even when you aren\'t on it');
+  await assertFails(getDoc(d(as(users.driver2), 'returning/comp1~driver@example.com')), 'not someone else\'s');
+  await assertSucceeds(deleteDoc(d(mod, 'returning/comp1~old@example.com')));
 });
