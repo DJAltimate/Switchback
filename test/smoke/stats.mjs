@@ -61,7 +61,7 @@ docs['contests/st2'].seriesId = 'sx1';
 const other = await ctx.newPage(); await other.goto(base + 'favicon.svg');
 const edit = patch => other.evaluate(patch => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'); Object.entries(patch).forEach(([k, v]) => { d[k] = {...d[k], ...v}; }); localStorage.setItem('rcc_demo', JSON.stringify(d)); }, patch);
 const saved = cid => page.evaluate(k => JSON.parse(localStorage.getItem('rcc_demo'))[k] || null, `contests/${cid}/results/k`);
-const text = () => page.innerText('#app'), shot = n => SHOTS ? page.screenshot({path: join(SHOTS, n + '.png'), fullPage: true}) : null;
+const text = () => page.innerText('#app'), shot = async n => SHOTS ? (await page.addStyleTag({content: '#toast, .toast{display:none!important}'}), page.screenshot({path: join(SHOTS, n + '.png'), fullPage: true})) : null;
 await edit(docs);
 for (const i of [0, 1, 2, 3]) {   // opening each event as its organizer saves its final results
   await page.goto(`${base}#/c/st${i}/dash`);
@@ -94,11 +94,21 @@ const offer = await page.evaluate(() => Object.entries(JSON.parse(localStorage.g
 check(offer?.pedigree.filter(p => p.kind === 'record').map(p => p.runs).sort().join() === '4,6', 'the totals go along when the truck is given away');
 await page.click('[data-a=givecancel]');
 
+const badge = name => page.$$eval('.bdg', (l, name) => { const x = l.find(b => b.querySelector('b').textContent.startsWith(name)); return x ? (x.classList.contains('got') ? 'got ' : 'locked ') + x.innerText.replace(/\s+/g, ' ') : ''; }, name);
+await page.click('a[href="#/me/badges"]'); await page.waitForSelector('.bdg'); t = await text(); await shot('badges');
+check(/of 27/.test(t) && /^got.*New.*Rumble 3, Nov 2026/.test(await badge('Top of the Rock')) && /^got.*Rock Series/.test(await badge('Champion')) && /^locked.*4 of 5/.test(await badge('Regular')), 'badges unlock from results, and locked ones show progress');
+check(/^got/.test(await badge('Iron Crawler')) && /^locked/.test(await badge('Gavel')), 'whole-season and judging badges');
+await page.selectOption('[data-dst=driver]', {label: 'Mia'}); await page.waitForTimeout(100); check(/of 23/.test(await text()) && !(await badge('Gavel')), 'a youth driver has their own badges');
+await page.goto(base + '#/me'); await page.waitForSelector('#hist a'); await page.goto(base + '#/me/badges'); await page.waitForSelector('.bdg'); check(!/New/.test(await badge('Top of the Rock')), 'a badge is new only once');
+
 await page.goto(base + '#/c/st3/dash'); await page.waitForTimeout(500);
 await edit({'contests/st3/scores/s1': {total: -90}}); await page.waitForTimeout(3000);
 check((await saved('st3'))?.rows[0].runId === 's1', 'a corrected score updates the saved results');
 await edit({'contests/st3': {prizeFinal: {k: null}}}); await page.waitForTimeout(3000);
 check(!(await saved('st3')), 'reopening a class takes its results out of the stats');
+await page.goto(base + '#/c/st2/dash'); await page.waitForTimeout(500); await edit({'contests/st2': {prizeFinal: {k: null}}}); await page.waitForTimeout(3000);
+await page.goto(base + '#/me/badges'); await page.waitForSelector('.bdg'); await page.selectOption('[data-dst=driver]', {label: 'Me'}); t = await text(); await shot('badges-lost');
+check(/Top of the Rock[^:]*: these changed because a score was corrected/.test(t) && /^locked/.test(await badge('Top of the Rock')), 'a badge that a reopened class takes back is explained');
 check(!errors.length, 'no errors' + (errors.length ? ': ' + errors.join('; ') : ''));
 await browser.close(); server.close();
 console.log(fails ? `${fails} failed` : 'all passed');
