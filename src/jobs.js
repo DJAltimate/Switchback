@@ -52,9 +52,10 @@ export async function onRegSync({request, env}) {
 
 // ---- backups ----
 // Everything in the database, so a new collection is backed up without being listed here (one request per 500 documents).
-// Left out: results (organizers' screens rebuild them from runs and scores), and judge PIN tries and clock checks, which
+// Left out: results (organizers' screens rebuild them from runs and scores), driver cards (turning
+// one off deletes it, so no copy is kept; the app rebuilds it from the driver's settings), and judge PIN tries and clock checks, which
 // only matter for minutes.
-const SKIP = new Set(['results', 'pinTries', 'clocks']);
+const SKIP = new Set(['results', 'pinTries', 'clocks', 'driverCards']);
 export async function backupNow(env, why = 'nightly') {
   if (!hasSA(env)) throw new Error('Service account not set up (GOOGLE_SA_KEY).');
   if (!env.BACKUPS) throw new Error('R2 bucket not connected (BACKUPS).');
