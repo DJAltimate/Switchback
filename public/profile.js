@@ -4,6 +4,7 @@ import {pedigreeFrom, mergePedigree, pedigreeLine, pedigreeSummary, validEmail} 
 import {SCALES, BRANDS, OTHER, CUSTOM, SORTS, modelsOf, findModel, isBrand, truckFields, pendingMatch, sortTrucks} from './lib/trucks.js';
 import {enteredEvents, runLink, truckHistory} from './mystats.js';
 import {buildField, readBuild, buildAsk, buildText, movedNotes} from './classfit.js';
+import {rivalNote} from './rivals.js';
 import {renderWalkAsk} from './walklinks.js';
 import {renderMyPrizes} from './myprizes.js';
 import {payCodesHTML, renderPayCodes} from './payments.js';
@@ -35,8 +36,9 @@ export function shrinkPhoto(file, max = 720, type = 'image/jpeg') {
 
 // Past events: every contest this person registered for, with their runs and results.
 async function history(uid) {
-  const out = [];
-  for (const {contest: c, entry: e, results} of await enteredEvents(uid)) {
+  const out = [], events = await enteredEvents(uid);
+  rivalNote(uid, events).then(h => { const el = $('#rivalnote'); if (el) el.innerHTML = h; }).catch(() => {});
+  for (const {contest: c, entry: e, results} of events) {
     // Every class they entered is final: the saved results have it all. Otherwise read the event's runs and scores.
     const saved = results.flatMap(d => (d.rows || []).filter(r => r.uid === uid).map(r => ({class: d.name, display: r.name, car: r.carName, carId: r.carId, total: r.total, timeMs: r.timeMs, place: r.place, of: d.rows.length, classId: d.classId, link: runLink(c.id, d.classId, r.runId)})));
     const want = Object.entries(e.counts || {}).filter(([, n]) => Number(n) > 0);
@@ -201,7 +203,7 @@ export async function profilePage(app) {
   const [p, tr] = await Promise.all([loadProfile(user.uid), loadTransfers(user)]), cars = await loadCars(user.uid);
   const [first, ...rest] = (user.name || '').split(' '), pr = {first: p?.first ?? first ?? '', last: p?.last ?? rest.join(' '), carNumber: p?.carNumber ?? '', notifyReg: p?.notifyReg !== false};
   GAR = {cars, pr, rec: GAR?.rec || {}, out: tr.out, in: tr.inc, giving: null, hist: GAR?.hist || []};
-  app.innerHTML = `<h1>My garage</h1><p><a class="btn" href="#/me/stats">My stats</a> <a class="btn" href="#/me/badges">Badges</a> <a class="btn" href="#/me/goals">Goals</a> <a class="btn" href="#/me/trucks">Compare trucks</a> <a class="btn" href="#/me/card">Driver card</a></p><div id="incoming">${incomingHTML()}</div>
+  app.innerHTML = `<h1>My garage</h1><p><a class="btn" href="#/me/stats">My stats</a> <a class="btn" href="#/me/badges">Badges</a> <a class="btn" href="#/me/goals">Goals</a> <a class="btn" href="#/me/trucks">Compare trucks</a> <a class="btn" href="#/me/rivals">Rivals</a> <a class="btn" href="#/me/card">Driver card</a></p><div id="rivalnote"></div><div id="incoming">${incomingHTML()}</div>
   <div class="card"><h2>Driver</h2><p class="sub">Filled in for you when you register for an event.</p>
     <div class="row wrap"><div><label class="f">First name</label><input id="pf_first" maxlength="40" value="${esc(pr.first)}"></div><div><label class="f">Last name</label><input id="pf_last" maxlength="40" value="${esc(pr.last)}"></div>
     <div><label class="f">Default car number</label><input id="pf_num" maxlength="3" inputmode="numeric" style="width:90px" value="${esc(pr.carNumber)}"></div></div>

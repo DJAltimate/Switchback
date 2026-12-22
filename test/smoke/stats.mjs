@@ -148,6 +148,17 @@ check(!(await cards()).length && !(await page.isChecked('#dc_adult')), 'turning 
 await edit({'contests/st3/entries/demo-admin': {form: {adult: 'No, 17 or younger'}}}); await page.goto(base + '#/me/stats'); await page.waitForSelector('.ms-tiles'); await page.goto(base + '#/me/card'); await page.waitForFunction(() => /18 and older/.test(document.querySelector('#app').innerText)); check(!(await page.$('[data-dcb]')), 'no card for a driver who registered as 17 or younger');
 await edit({'contests/st3/entries/demo-admin': {form: null}});
 
+// rivals: ask someone they raced, answer a request, see the record, stop
+const rivals = async () => Object.entries(await store()).filter(([k]) => k.startsWith('rivals/')).map(([k, v]) => `${k.slice(7)} ${v.status}`).join();
+await edit({'rivals/rival-two~demo-admin': {from: 'rival-two', to: 'demo-admin', status: 'asked', at: 1}, 'rivals/stranger~demo-admin': {from: 'stranger', to: 'demo-admin', status: 'asked', at: 1}});
+await page.goto(base + '#/me'); await page.waitForSelector('#rivalnote .note'); check(/^rival-two wants to be your rival/.test(await page.innerText('#rivalnote')), 'My garage says who is asking, and leaves out somebody they never raced');
+await page.click('#rivalnote a'); await page.waitForSelector('[data-rv=yes]'); t = await text(); check(!/stranger|Mia/.test(t), 'strangers and youth drivers are not listed');
+await page.click('[data-rv=yes]'); await page.waitForTimeout(200); check(/rival-two~demo-admin asked/.test(await rivals()), 'accepting needs the 18 or older tick');
+await page.check('#rv_adult'); await page.click('[data-rv=yes]'); await page.waitForSelector('.ms-big'); t = await text(); await shot('rivals');
+check(/3.1/.test(await page.innerText('.ms-big')) && /You lead rival-two/.test(t) && /Rumble 4/.test(t), 'the head-to-head comes from classes both ran');
+await page.click('[data-rv=ask][data-u=rival-one]'); await page.waitForSelector('text=Waiting for an answer'); check(/demo-admin~rival-one asked/.test(await rivals()), 'asking a driver starts nothing until they accept');
+await page.click('[data-rv=end][data-u=rival-one]'); await page.waitForSelector('[data-rv=ask][data-u=rival-one]'); await page.click('[data-rv=end][data-u=rival-two]'); await page.waitForSelector('[data-rv=ask][data-u=rival-two]'); check(await rivals() === 'stranger~demo-admin asked', 'either one can stop it');
+
 await page.goto(base + '#/c/st3/dash'); await page.waitForTimeout(500);
 await edit({'contests/st3/scores/s1': {total: -90}}); await page.waitForTimeout(3000);
 check((await saved('st3'))?.rows[0].runId === 's1', 'a corrected score updates the saved results');

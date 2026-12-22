@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {faced, record, rivalLists, rivalId, otherOf} from '../public/lib/rivals.js';
+const R = (uid, place, o = {}) => ({uid, driver: uid + '#self', name: uid.toUpperCase(), place, total: place * 5, ...o});
+const E = (n, rows, cls = 'Mod') => ({contest: {id: 'e' + n, name: 'E' + n}, date: '2026-0' + n + '-01', results: [{classId: 'k', name: cls, rows}]});
+const events = [E(3, [R('me', 1), R('al', 2)]), E(1, [R('al', 1), R('me', 2), R('me', 4), R('bo', 3), R('al', 5), R('cy', 6, {driver: 'cy#kid:k1', name: 'Kid (Cy)'})]), E(2, [R('me', 2), R('al', 2)]), E(4, [R('al', 1), R('bo', 2)]), E(5, [R('me', 3, {driver: 'me#kid:k'}), R('bo', 1)])];
+const p = faced(events, 'me');
+assert.deepEqual(p.map(x => [x.uid, x.meets.length]), [['al', 3], ['bo', 1]], 'account holders only, in classes they ran themselves');
+assert.deepEqual(p[0].meets.map(m => [m.cid, m.me.place, m.them.place]), [['e1', 2, 1], ['e2', 2, 2], ['e3', 1, 2]], 'oldest first, best run each');
+assert.deepEqual(record(p[0].meets), {won: 1, lost: 1, tied: 1, streak: 1});
+const m = (a, b) => ({me: {place: a}, them: {place: b}}); assert.equal(record([m(1, 2), m(2, 1), m(3, 1)]).streak, -2); assert.equal(record([m(1, 2), m(1, 2), m(1, 1)]).streak, 0); assert.deepEqual(record([]), {won: 0, lost: 0, tied: 0, streak: 0});
+const doc = (from, to, status) => ({id: rivalId(from, to), from, to, status});
+let L = rivalLists([doc('al', 'me', 'asked'), doc('zed', 'me', 'asked')], 'me', p); assert.deepEqual([L.asks.map(x => x.uid), L.open.map(x => x.uid), L.count], [['al'], ['bo'], 0], 'a stranger never shows');
+L = rivalLists([doc('me', 'al', 'declined'), doc('bo', 'me', 'declined')], 'me', p); assert.deepEqual([L.open.map(x => x.uid), L.on.length, L.sent.length], [['bo'], 0, 0], 'no asking again after a no, but the one who said no may ask');
+L = rivalLists([doc('me', 'al', 'on'), doc('me', 'bo', 'asked')], 'me', p); assert.deepEqual([L.on.length, L.sent.length, L.open.length, L.count], [1, 1, 0, 2]); assert.equal(otherOf(doc('al', 'me', 'on'), 'me'), 'al');
+console.log('rivals tests passed');
