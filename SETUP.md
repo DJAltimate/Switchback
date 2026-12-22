@@ -22,6 +22,8 @@ The app works right now in DEMO MODE with no accounts: open public/index.html th
 This repo deploys as a Cloudflare Worker with static assets (see `wrangler.jsonc`). Static files live in `public/`, the email code in `src/`.
 1. dash.cloudflare.com > Workers & Pages > Create > **Import a repository** > pick this repo.
 2. Leave the build command empty. Deploy command: `npx wrangler deploy`.
+   The version number (shown in bug reports, and what makes open pages offer "Reload now") sets itself during the deploy:
+   `wrangler.jsonc` runs `scripts/stamp-build.mjs`, which writes `public/build.js`. Never edit that file by hand.
 3. The Worker name in the dashboard must match `"name"` in `wrangler.jsonc` (default `switchback`). Edit the file if yours differs.
 4. After the first deploy: the Worker > Settings > **Variables and Secrets**. Add:
    - `FIREBASE_API_KEY` (same apiKey as config.js) as plain text
@@ -215,7 +217,7 @@ Setup → Courses: paste a course's Crawlagon share link and tap **Import**. The
 ## Automatic rules publishing (GitHub Actions)
 
 `.github/workflows/rules.yml` runs on every push and pull request:
-1. **Tests:** every `test/*.test.mjs`, and the Firestore rules tests in `test/rules/` on the Firebase emulator when they exist.
+1. **Tests:** every `test/*.test.mjs`, every browser test in `test/smoke/` (add a file and it runs, there is no list to edit), and the Firestore rules tests in `test/rules/` on the Firebase emulator when they exist.
 2. **Publish rules:** on a push to `main`, only if the tests pass, it publishes `firestore.rules` to project switchback-f1c93
    (the same as Firestore > Rules > Publish). If the tests fail, nothing is published and GitHub emails you.
 
