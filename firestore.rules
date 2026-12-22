@@ -388,8 +388,9 @@ service cloud.firestore {
       // Organizers can't move an event to another competition; admins can. Moderators with the voting job open and close voting.
       allow update: if isAdmin() || (isOrg(resource.data.get('compId', '')) && request.resource.data.get('compId', '') == resource.data.get('compId', ''))
         || (modCan(cid, 'vote') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['vote']))
-        // Moderators with the prizes job mark a class's results final (or reopen it) and move a prize down a place.
-        || (modCan(cid, 'prizes') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['prizeFinal', 'prizeSkip']))
+        // Moderators with the prizes job mark a class's results final (or reopen it) and move a prize down a place;
+        // their screen also saves the event's recap (winners and totals) for Home.
+        || (modCan(cid, 'prizes') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['prizeFinal', 'prizeSkip', 'recap']))
         // Moderators with "Event setup" pick the event's season and series, whether it counts, and switch its classes on/off.
         || (modCan(cid, 'setup') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seasonId', 'seriesId', 'countsSeason', 'classes'])
             && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['classes']) || classToggle(resource.data, request.resource.data)));
