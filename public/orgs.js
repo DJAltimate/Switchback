@@ -12,6 +12,7 @@ import {prizePlaces, seasonPrizeRecord, holdKey} from './lib/seasonprizes.js';
 import {initSeasonAwards, awardsBox} from './seasonawards.js';
 import {KINDS, kindName} from './lib/prizes.js';
 import {walkLinksCard, watchAsks} from './walklinks.js';
+import {initMyRegs, myRegsHTML} from './myregs.js';
 import {fitFields, readFit, classFitText} from './classfit.js';
 import {oneName, classCounts, compClassesFrom, compClassList, normName} from './lib/classes.js';
 import {roleAt, can as canRole, isOrganizer, memberId, memberRecord, validEmail, PERM_GROUPS, PRESETS, presetOf, permLabel, untilAfter, modActive} from './lib/roles.js';
@@ -27,6 +28,7 @@ export function initOrgs(deps) {
   G = deps;
   initRulesets({db: G.db, esc: G.esc, toast: G.toast, contests: G.contests, onContests: G.onContests, comp: compById, push: startPush, pushCard});
   initSeasonAwards({db: G.db, esc: G.esc, toast: G.toast});
+  initMyRegs({db: G.db, user: G.user, esc: G.esc, toast: G.toast, contests: G.contests, seriesName: (compId, sid) => findSeries(SEASONS.filter(s => s.compId === compId), sid)?.series.name || ''});
   document.addEventListener('click', rulesetClick); document.addEventListener('input', rulesetInput);
 }
 export const comps = () => COMPS;
@@ -493,6 +495,7 @@ export function compPage(app, unsubs, compId) {
     <h2>Events</h2>${staff ? '<button class="btn pri" data-o="newevent">+ New event</button>' : ''}
     ${seasonPicker('k:' + compId, when)}
     ${groups.map(g => seasonHead(g.season) + (seasonBody('k:' + compId, g, doneOr(card, when)) || '<p class="muted">No events in this season yet.</p>')).join('') || `<div class="empty">No ${when} events.</div>`}
+    ${myRegsHTML(compId)}
     ${sponsorStrip(compId)}${staff ? `<p><a class="btn" href="#/k/${esc(compId)}/sponsors">Sponsors and Sponsor access</a></p>` : ''}
     <h2 id="standings">Season standings</h2>${standList.length > 1 ? `<label class="f2"><select data-ochg="seasonsel" aria-label="Season for standings">${standList.map(x => `<option value="${esc(x.id)}" ${se?.id === x.id ? 'selected' : ''}>${esc(x.name)} (${seasonStatus(x, today())})</option>`).join('')}</select></label>` : se ? `<p class="sub">${esc(se.name)} \u00b7 ${esc(rangeText(se))}</p>` : ''}<div id="season"></div>
     ${staff ? generalRulesCard(c) + pushCard(c, 'rules') + classesCard(c) + pushCard(c, 'classes') + rulesetsCard(c) + numbersCard(c) + walkLinksCard(c) + seasonsCard(c) + `<h2>Team</h2><div id="team">${teamHTML(c)}</div>` + compSettings(c) : ''}`;
@@ -790,7 +793,7 @@ async function newEvent(compId) {
   const gate = canAddEvent(PLAN[compId] || null, TIERS, (G.contests() || []).filter(e => e.compId === compId));
   if (!gate.ok && !G.user()?.admin) return G.toast(gate.why);
   const c = compById(compId), last = (G.contests() || []).filter(e => e.compId === compId).sort((a, b) => (eventStart(b) || '').localeCompare(eventStart(a) || ''))[0];
-  const keep = ['tz', 'location', 'about', 'courses', 'classes', 'generalRules', 'timeLimitSec', 'timePenalty', 'pointOut', 'dnfScore', 'timeoutRule', 'scoreButtons', 'scoringSummary', 'ruleset', 'requireTech', 'deckSize', 'judgesPerRun', 'theme', 'accent', 'bannerUrl', 'playlistUrl', 'regForm'];
+  const keep = ['tz', 'location', 'about', 'courses', 'classes', 'generalRules', 'timeLimitSec', 'timePenalty', 'pointOut', 'dnfScore', 'timeoutRule', 'scoreButtons', 'scoringSummary', 'ruleset', 'requireTech', 'deckSize', 'judgesPerRun', 'theme', 'accent', 'bannerUrl', 'playlistUrl', 'regForm', 'formLinked'];
   const base = last ? Object.fromEntries(keep.filter(k => last[k] !== undefined).map(k => [k, last[k]])) : {};
   const scoring = await defaultScoring(c);   // the competition's default ruleset, if it has one
   await G.newContest({...base, ...(scoring || {}), ...(c?.generalRules !== undefined ? {generalRules: c.generalRules} : {}), compId, theme: c?.theme ?? base.theme ?? '', name: (c?.name || 'New event') + ' – new event'});

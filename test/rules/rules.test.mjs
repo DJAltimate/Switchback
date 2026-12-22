@@ -71,6 +71,7 @@ async function seed() {
     await put('contests/past', { compId: 'comp1', regMode: 'open', regUntil: NOW - 60e3 });
     await put('contests/auto', { compId: 'comp1', regMode: 'auto', published: false, regFrom: NOW - 60e3 });
     await put('contests/other', { compId: 'comp2', regMode: 'open', published: true });
+    await put('contests/later', { compId: 'comp1', name: 'Later event', regMode: 'auto', published: true, regFrom: NOW + 864e5 });
     for (const cid of ['open', 'closed']) {
       await put(`contests/${cid}/private/judging`, { pin: PIN });
       await put(`contests/${cid}/judges/judge1`, { pin: PIN, name: 'Jamie Judge' });
@@ -1017,4 +1018,31 @@ test('the nightly backup query returns every collection, nested ones too, page b
     assert.ok(paths.some(p => p.startsWith('members/'))); assert.ok(!paths.some(p => p.startsWith('admins/')));
     assert.equal(new Set(paths).size, paths.length, 'nothing twice'); assert.ok(asked.length >= 2, 'more than one page');
   } finally { globalThis.fetch = real; }
+});
+
+test('multi-date requests: a driver asks for a date before it opens; only then, and only their own', async () => {
+  const me = as(users.driver), uid = users.driver.uid, req = (u, extra = {}) => ({ uid: u.uid, email: u.email, name: 'Pat Driver', ts: NOW, fromCid: 'open', entry: { ...entry(u), uid: u.uid }, ...extra });
+  await assertSucceeds(setDoc(d(me, `contests/later/requests/${uid}`), req(users.driver)));
+  await assertSucceeds(getDoc(d(me, `contests/later/requests/${uid}`)));
+  await assertFails(getDoc(d(as(users.driver2), `contests/later/requests/${uid}`)), 'not someone else\'s');
+  await assertSucceeds(getDoc(d(as(users.mod), `contests/later/requests/${uid}`)), 'organizers see requests');
+  await assertFails(setDoc(d(as(users.driver2), `contests/later/requests/${uid}`), req(users.driver2)), 'only under your own id');
+  await assertFails(setDoc(d(me, `contests/open/requests/${uid}`), req(users.driver)), 'an open date gets an entry, not a request');
+  await assertFails(setDoc(d(me, `contests/auto/requests/${uid}`), req(users.driver)), 'not for an unpublished event');
+  await assertFails(setDoc(d(me, `contests/later/requests/${uid}`), req(users.driver, { entry: { ...entry(users.driver), uid, present: true } })), 'not checked in');
+  await assertFails(setDoc(d(me, `contests/later/requests/${uid}`), req(users.driver, { entry: { ...entry(users.driver), uid, payments: [{ amt: 10 }] } })), 'no payments');
+  await assertFails(setDoc(d(me, `contests/later/requests/${uid}`), req(users.driver, { extra: 1 })), 'no other fields');
+  await assertFails(setDoc(d(as(users.driver, false), `contests/later/requests/${uid}`), req(users.driver)), 'verified email');
+  await assertSucceeds(deleteDoc(d(me, `contests/later/requests/${uid}`)));
+});
+
+test('whole-series sign-ups: the driver makes and drops their own; organizers can read them', async () => {
+  const me = as(users.driver), uid = users.driver.uid, id = `comp1~cup~${uid}`, sub = { uid, email: users.driver.email, name: 'Pat', compId: 'comp1', seriesId: 'cup', seasonId: 's1', fromCid: 'open', ts: NOW };
+  await assertSucceeds(setDoc(d(me, 'seriesSubs/' + id), sub));
+  await assertFails(setDoc(d(me, `seriesSubs/comp1~other~${uid}`), sub), 'the id names the series');
+  await assertFails(setDoc(d(as(users.driver2), 'seriesSubs/' + id), sub), 'not for someone else');
+  await assertFails(setDoc(d(me, 'seriesSubs/' + id), { ...sub, email: 'x@example.com' }), 'their own email');
+  await assertSucceeds(getDoc(d(as(users.mod), 'seriesSubs/' + id)));
+  await assertFails(getDoc(d(as(users.driver2), 'seriesSubs/' + id)));
+  await assertSucceeds(deleteDoc(d(me, 'seriesSubs/' + id)));
 });

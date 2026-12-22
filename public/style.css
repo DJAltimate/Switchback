@@ -640,3 +640,5 @@ a.ms-run{display:flex;gap:10px;align-items:center;color:inherit;text-decoration:
 .mdates .mdwhole { border: 2px solid var(--acc); border-radius: 8px; padding: 10px; margin-bottom: 6px; }
 .mdates .mdrow.off { cursor: default; } .mdates .mdhead { margin-top: 10px; font-weight: 600; }
 .mdates input[type=checkbox] { width: 20px; height: 20px; flex: none; margin-top: 2px; }
+.myregs .myreg { border-top: 1px solid var(--line); padding: 10px 0; display: flex; flex-direction: column; gap: 6px; }
+.myregs .myreg .row { gap: 8px; flex-wrap: wrap; }
