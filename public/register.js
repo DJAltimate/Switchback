@@ -288,7 +288,7 @@ function calButtons(entry) {
 const calKey = c => JSON.stringify([c.name, eventDays(c).start || '', eventDays(c).end || '', c.dayStart || '', c.dayEnd || '', tzOf(c), c.location || '', (c.dates || []).filter(d => /set\s*-?up/i.test(d.label || '')).map(d => d.date)]);
 async function calUpdate() {
   const n = (G.ST.entries || []).filter(e => !e.withdrawn).length; if (!n) return;
-  const go = await ask({title: 'Update drivers\u2019 calendars?', message: `The date, time or place changed. Send the ${n} registered driver${n === 1 ? '' : 's'} an updated calendar invite by email? Each one counts toward the email plan\u2019s 100 a day.`, ok: 'Send updates', cancel: 'Not now'});
+  const go = await ask({title: 'Update drivers\u2019 calendars?', message: `The date, time or place changed. Send the ${n} registered driver${n === 1 ? '' : 's'} an updated calendar invite by email? Each one counts toward the email plan\u2019s 100 a day.`, ok: 'Send updates', cancel: 'Not now', input: false});
   if (!go) return;
   if (DEMO) return G.toast(`Demo: ${n} updated invite${n === 1 ? '' : 's'} would be emailed.`);
   let from = 0, sent = 0, err = '';
