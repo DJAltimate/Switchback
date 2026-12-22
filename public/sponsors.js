@@ -5,6 +5,7 @@
 // Pages: #/k/{id}/sponsors (staff manage sponsors) and #/sponsor (My sponsor work).
 import {shrinkPhoto} from './profile.js';
 import {ask} from './lib/ask.js';
+import {publicName} from './contacts.js';
 import {initSponsorPhotos, sponsorPhotoRow, photoDialog} from './prizephoto.js';
 import {prizeThumb} from './lib/prizephoto.js';
 import {eventStart, eventDays, fmtDays} from './lib/regwindow.js';
@@ -323,7 +324,7 @@ async function click(t) {
   if (a === 'code') return codeDialog(t.dataset.c, t.dataset.id);
   if (a === 'codesave') {
     const {cid, pid} = CD, code = $('#cd_code').value.trim(); if (!code) { $('#cd_err').textContent = 'Enter the code.'; return; }
-    await db.set(`contests/${cid}/prizeCodes/${pid}`, {code: code.slice(0, 200), terms: $('#cd_terms').value.trim().slice(0, 1000), expires: $('#cd_noexp').checked ? '' : $('#cd_exp').value || '', noExpiry: $('#cd_noexp').checked, by: G.user()?.email || '', at: Date.now()}, false);
+    await db.set(`contests/${cid}/prizeCodes/${pid}`, {code: code.slice(0, 200), terms: $('#cd_terms').value.trim().slice(0, 1000), expires: $('#cd_noexp').checked ? '' : $('#cd_exp').value || '', noExpiry: $('#cd_noexp').checked, by: publicName(), at: Date.now()}, false);
     $('#cdm')?.remove(); G.toast('Code saved. The winner gets it in their prize email.');
     const p = await db.get(`contests/${cid}/prizes/${pid}`); const l = mySponsorLinks().find(x => x.sid === p?.sponsorId); if (l && WK) { WK.loading.delete(l.compId + '|' + l.sid); load(l); }
     return;
@@ -348,7 +349,7 @@ async function click(t) {
   if (a === 'made' || a === 'delivered' || a === 'undo') {
     const cid = t.dataset.c, path = `contests/${cid}/prizes/${t.dataset.id}`, p = await db.get(path); if (!p) return;
     const status = a === 'undo' ? 'made' : a;
-    const make = {...(p.make || {}), status, at: Date.now(), who: G.user()?.email || ''};
+    const make = {...(p.make || {}), status, at: Date.now(), who: publicName(), whoUid: G.user()?.uid || ''};
     // Show the change at once; the full reload after it reads every event and takes a moment.
     const l = mySponsorLinks().find(x => x.sid === p.sponsorId), key = l && l.compId + '|' + l.sid;
     const row = key && WK?.data[key]?.flatMap(r => r.ps).find(x => x.id === t.dataset.id); if (row) { row.make = make; WK.draw(); }

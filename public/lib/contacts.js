@@ -21,3 +21,42 @@ export function sameMap(entries, judges, contacts) {
   for (const ids of groups.values()) { if (ids.length < 2) continue; ids.sort((a, b) => registered.has(b) - registered.has(a) || a.localeCompare(b)); ids.forEach(id => { out[id] = ids[0]; }); }
   return out;
 }
+
+// ---- form answers ----
+// What a driver typed on the registration form is kept in the contact record too ({..., answers}). Only the answer to
+// "have you been to one of these before?" stays on the registration, because the check-in desk asks and shows it.
+const OPEN = ['prev'], only = (o, keep) => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => OPEN.includes(k) === keep && v !== undefined));
+const typed = v => v !== undefined && v !== null && v !== '';
+const heardOf = e => (String(e.id || e.uid || '').startsWith('walk-') ? '' : e.heard || e.form?.heard || '');
+export const hasAnswers = e => !!e && (typed(heardOf(e)) || [e.answers, e.form?.answers].some(a => Object.values(only(a, false)).some(typed)));
+// {entry: the registration without them, answers: for the contact record}
+export function splitAnswers(e) {
+  const {heard: _h, ...entry} = e, h = heardOf(e), answers = {...(h ? {heard: h} : {}), ...only(e.form?.answers, false), ...only(e.answers, false)};
+  if (e.heard !== undefined && !h) entry.heard = e.heard;   // a walk-in's "Walk-in", or nothing
+  if (e.answers) entry.answers = only(e.answers, true);
+  if (e.form) { const {heard: _f, ...form} = e.form; entry.form = form; if (form.answers) form.answers = only(form.answers, true); }
+  return {entry, answers};
+}
+// The registration as its driver (or an organizer) sees it: answers back in place.
+export function joinAnswers(entry, contact) {
+  if (!entry || !contact?.answers) return entry;
+  const a = {...contact.answers, ...(entry.answers || {})};
+  return {...entry, answers: a, ...(entry.form ? {form: {...entry.form, answers: {...a, ...(entry.form.answers || {})}}} : {})};
+}
+
+// ---- staff and sponsor names ----
+// Scores, prizes, seasons and events say who did something by name.
+// SPOTS: where that is, as paths inside each kind of record.
+const SPOTS = {
+  scores: d => [['editedBy'], ...(d.history || []).map((_, i) => ['history', i, 'by'])],
+  prizes: () => [['make', 'who'], ['make', 'received', 'by']],
+  prizeCodes: () => [['by']],
+  contests: () => [['payTo', 'name']],
+  seasons: d => Object.keys(d.ties || {}).map(k => ['ties', k, 'by'])
+};
+export const at = (d, path) => path.reduce((o, k) => o?.[k], d);
+export const emailSpots = (kind, d) => SPOTS[kind](d).filter(p => /\S@\S/.test(String(at(d, p) || '')));
+// A copy of the record with those places changed: spots = [[path, value]].
+export function putAt(d, spots) {
+  const out = structuredClone(d); spots.forEach(([p, v]) => { const o = at(out, p.slice(0, -1)); if (o) o[p.at(-1)] = v; }); return out;
+}

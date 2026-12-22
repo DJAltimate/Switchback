@@ -1,6 +1,7 @@
 // Check-in tab (organizers): the driver list, marking people here, payments and walk-ins.
 // Moved out of app.js unchanged; app.js passes in what it owns through G (live getters).
 import {DEMO} from './lib/store.js';
+import {joinAnswers} from './lib/contacts.js';
 import {formOf, answersText} from './forms.js';
 import {paint} from './lib/paint.js';
 import {pushCard, pushState} from './push.js';
@@ -46,6 +47,7 @@ function publishClassUse() {
   if (JSON.stringify(use) === JSON.stringify(G.ST.classUse)) return;
   G.ST.classUse = use; G.db.set(`contests/${G.ST.cid}/live/classes`, {use, at: Date.now()}, false).catch(() => {});
 }
+const answersOf = e => { const a = joinAnswers(e, (G.ST.contacts || []).find(x => x.id === e.id)), old = e.heard && !e.answers ? {heard: e.heard, prev: e.prev ? 'Yes' : 'No'} : {}; return {...old, ...(a.answers || {})}; };
 function ckList() {
   const c = G.ST.c, f = G.ST.ckf || 'all', words = (G.ST.q || '').toLowerCase().trim().split(/\s+/).filter(Boolean);
   const owes = e => G.slotsFor(e).some(s => !s.free && !s.run.paid), asks = toAsk(), noTech = e => G.slotsFor(e).some(s => !s.run.tech);
@@ -63,7 +65,7 @@ function ckList() {
      <div>${e.freeAsk ? `<span class="pill">${G.esc(formOf(c).freeAskLabel || 'free entry question')}</span>` : ''}${e.setup ? '<span class="pill">setup help</span>' : ''}${e.judge !== 'no' ? '<span class="pill">judge</span>' : ''}${e.young ? `<span class="pill">${e.young} young driver${e.young > 1 ? 's' : ''}</span>` : ''}</div>
      ${ss.map(s => `<div class="ent"><div><b>${G.esc(s.k.name)}</b><div class="sub">${G.esc(s.label)} ${e.present && !s.run.uid ? '<span class="pill w">added after check-in</span> ' : ''}${s.free ? '<span class="fee free">FREE</span>' : `<button class="fee" data-a="rate" data-id="${e.id}" data-s="${s.id}">${s.young ? 'youth · $' + s.k.feeYoung : '18+ · $' + s.k.feeAdult}</button>`}</div>${G.truckPick(e, s)}${moveBit(e, s)}</div>
        <div class="cks">${ck(e.id, s.id, 'paid', 'Paid', s.free || s.run.paid, s.free || methodsOf(G.ST.c).length > 0)}${ck(e.id, s.id, 'tech', 'Tech', s.run.tech)}</div></div>`).join('')}
-     ${(t => t ? `<details class="ans" data-job="contacts"><summary>Form answers</summary>${t}</details>` : '')(answersText(formOf(c), e.answers || (e.heard ? {heard: e.heard, prev: e.prev ? 'Yes' : 'No'} : {}), G.esc))}<details class="drv" data-id="${e.id}" ${G.ST.drvOpen?.[e.id] ? 'open' : ''}><summary>Add/Remove Classes</summary>${classSteps(e, c.classes || [])}</details>
+     ${(t => t ? `<details class="ans" data-job="contacts"><summary>Form answers</summary>${t}</details>` : '')(answersText(formOf(c), answersOf(e), G.esc))}<details class="drv" data-id="${e.id}" ${G.ST.drvOpen?.[e.id] ? 'open' : ''}><summary>Add/Remove Classes</summary>${classSteps(e, c.classes || [])}</details>
      <button class="rm" data-a="delentry" data-id="${e.id}">Delete this registration</button>` : ''}</div>`; }).join('') || `<p class="muted">${G.ST.entries.length ? 'Nobody matches.' : 'No registrations yet.'}</p>`);
 }
 const ck = (eid, sid, f, l, on, dis) => `<label class="ck"><input type="checkbox" ${on ? 'checked' : ''} ${dis ? 'disabled' : ''} data-a="ck" data-id="${eid}" data-s="${sid}" data-f="${f}">${l}</label>`;

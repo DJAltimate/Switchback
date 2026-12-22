@@ -16,7 +16,7 @@ import {cardSig, compareCards, canFinalize} from './lib/twojudge.js';
 import {BUILD} from './build.js';
 import {paint, afterPaint} from './lib/paint.js';
 import {initResultsMail} from './resultsmail.js';
-import {initContacts, saveWithEmail} from './contacts.js';
+import {initContacts, saveWithEmail, watchMine as watchMyEntry} from './contacts.js';
 import {initBoard, exportCSV, exportText, resultsExtras, shareResult, podium, boardHTML} from './board.js';
 import {initPush, isIOS, standalone, pushCard, pushState, pushOn, pushTest, pushOff} from './push.js';
 import {initDevCheck, CHK, checkTab, runChecks, saveCheck, checksHTML, practiceTab, practiceClick} from './devcheck.js';
@@ -98,7 +98,7 @@ async function main() {
   db = await init();
   initAudio({db: () => db, ST: () => ST, now: () => now(), counting: () => !!CD?.t});
   initPush({db: () => db, ST: () => ST, user: () => user, toast: (...x) => toast(...x)});
-  initContacts({db: () => db, toast: (...x) => toast(...x)});
+  initContacts({name: () => (n => n === 'Judge' ? '' : n)(jName()), db: () => db, toast: (...x) => toast(...x)});
   initResultsMail({get ST() { return ST; }, get db() { return db; }, STAFF: () => STAFF(), esc, toast: (...x) => toast(...x), now: () => now(), demo: DEMO});
   initBoard({ST: () => ST, user: () => user, toast: (...x) => toast(...x), CAN: p => CAN(p), STAFF: () => STAFF(), dateStr: c => dateStr(c), dn: x => dn(x), isMe: u => isMe(u)});
   // Every live feed notes when it last delivered data, so a bug report can show a stalled feed.
@@ -120,7 +120,7 @@ async function main() {
     seasonKey: x => contestSeasonId(x), seasonName: x => seasonById(contestSeasonId(x))?.name || '',
     onVoteOpen: () => sendPush([...new Set((ST.entries || []).filter(e => !e.withdrawn).map(e => e.id))].map(uid => ({uid, title: 'Best in Show voting is open', body: `Vote for your favorite truck in each scale at ${ST.c?.name || 'the event'}.`, tag: 'vote-' + ST.cid, tab: 'vote'})))});
   initPay({db: () => db, log: (a, w) => logAct(a, w), esc, toast, ST: () => ST, user: () => user, slotsFor: e => slotsFor(e), patchRun: (e, s, p) => patchRun(e, s, p), shrink: (f, m, t) => shrinkPhoto(f, m, t),
-    setPayTo: () => { if (!D) return; D.payTo = {uid: user.uid, name: user.name || user.email}; ST.drawn = null; setup(); }});
+    setPayTo: () => { if (!D) return; D.payTo = {uid: user.uid, name: user.name || jName()}; ST.drawn = null; setup(); }});
   initFit({db: () => db, user: () => user, esc, toast, state: () => ST, compClass: k => ST.c && ccFor(k), redrawReg: () => regRedraw('cls'), garage: buildSaved});
   initMove({db: () => db, esc, toast, ST: () => ST, can: p => CAN(p), log: (a, w) => logAct(a, w), slotsFor: e => slotsFor(e), baseRun: (e, s) => baseRun(e, s), compClass: k => ccFor(k)});
   initWalkins({db: () => db, esc, toast, ST: () => ST, slotsFor: e => slotsFor(e), baseRun: (e, s) => baseRun(e, s), entry: id => entryById(id), added: name => { ST.q = name; ST.ckf = 'all'; const qi = $('#q'); if (qi) qi.value = name; checkin(); }});
@@ -296,7 +296,7 @@ function contestPage(cid, tab) {
   unsubs.push(db.watch(`contests/${cid}/live/schedule`, s => { const prev = ST.sched; ST.sched = s; schedArrived(prev, s); }));
   unsubs.push(db.watch(`contests/${cid}/scores`, r => { ST.scores = r; ST.loaded.scores = true; settleSoon(); resultSounds(ST.tab); draw(ST.tab); }));
   if (user) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { if (ST.judgeDoc && !j && !STAFF()) { J = {}; toast('An organizer removed you from judging. Enter the judge PIN to judge again.', null, 12000); } ST.judgeDoc = j; if (j) { judgeWatch(cid); syncJudgeRivals(); } swapBanner(); draw(ST.tab); }));
-  if (user) unsubs.push(db.watch(`contests/${cid}/entries/${user.uid}`, e => { ST.mine = e; draw(ST.tab); }));
+  if (user) unsubs.push(watchMyEntry(db, cid, user.uid, e => { ST.mine = e; draw(ST.tab); }));
 }
 // ST.runs = the runs every screen works with. A driver can drop a class or a youth driver after check-in: on the team's
 // screens (which know the registrations) that waiting run goes at once, and the Worker then deletes it (regsync.js).
@@ -780,9 +780,9 @@ function youthIds(nk, names) {
     const id = 'y' + uid8() + uid8(); ST.newKids.push({id, nick: n}); return id;
   });
 }
-const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'emailsAt', 'regOpenAt', 'regCloseAt', 'regEarlyAt', 'regEarlyFrom', 'returningAt', 'requestsDone', 'start', 'end', 'dates', 'about', 'name', 'prizeFinal', 'prizeSkip', 'prizeNotified', 'prizeNotifiedTo', 'resultsMail', 'vote', 'recap', 'calSeq', 'seasonId', 'season', 'seriesId'];
+const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'emailsAt', 'tidyAt', 'regOpenAt', 'regCloseAt', 'regEarlyAt', 'regEarlyFrom', 'returningAt', 'requestsDone', 'start', 'end', 'dates', 'about', 'name', 'prizeFinal', 'prizeSkip', 'prizeNotified', 'prizeNotifiedTo', 'resultsMail', 'vote', 'recap', 'calSeq', 'seasonId', 'season', 'seriesId'];
 // Fields other screens change live (prizes, voting). Saving Setup keeps their current values instead of the copy it opened with.
-const LIVE_KEYS = ['prizeFinal', 'recap', 'prizeSkip', 'prizeNotified', 'prizeNotifiedTo', 'resultsMail', 'vote', 'showShine', 'raffle', 'regAnnounced', 'emailsAt', 'prizeOrder', 'prizeSeq', 'nudges'];
+const LIVE_KEYS = ['prizeFinal', 'recap', 'prizeSkip', 'prizeNotified', 'prizeNotifiedTo', 'resultsMail', 'vote', 'showShine', 'raffle', 'regAnnounced', 'emailsAt', 'tidyAt', 'prizeOrder', 'prizeSeq', 'nudges'];
 const dayDiff = (a, b) => Math.round((Date.UTC(...b.split('-').map((x, i) => i === 1 ? x - 1 : +x)) - Date.UTC(...a.split('-').map((x, i) => i === 1 ? x - 1 : +x))) / 864e5);
 const addDays = (d, n) => { const [y, m, dd] = d.split('-').map(Number); return new Date(Date.UTC(y, m - 1, dd + n)).toISOString().slice(0, 10); };
 function dupDialog() {
@@ -1030,7 +1030,7 @@ const mySeat = co => { const s = seatDoc(co); return s.lead?.uid && s.lead.uid =
 const partnerOf = co => { const s = seatDoc(co), m = mySeat(co); return m === 'lead' ? s.second : m === 'second' ? s.lead : null; };
 const cardOf = (rid, uid) => uid ? (ST.cards || []).find(c => c.id === `${rid}_${uid}`) : null;
 // The judge's own chosen name (My garage, else their registration), never just the Google account's name.
-const jName = () => chosenName({profile: HELLO.uid === user?.uid ? HELLO : null, entry: ST.mine || ID().entryOf(user?.uid), authName: user?.name, email: user?.email});
+const jName = () => chosenName({profile: HELLO.uid === user?.uid ? HELLO : null, entry: ST.mine || ID().entryOf(user?.uid), authName: user?.name});
 const leadFirst = co => String(seatDoc(co).lead?.name || 'the lead judge').trim().split(/\s+/)[0];
 const canRunClock = co => TWO() ? mySeat(co) === 'lead' : !!mySeat(co);
 // Who owns a running clock (stop, pause, resume): the lead judge, or any judge when one judge scores alone. Same test as Stop.

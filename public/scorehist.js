@@ -1,5 +1,6 @@
 // Score change history: the audit trail, disputes and saving an edited score.
 // Moved out of app.js unchanged; app.js passes in what it owns through G (live getters).
+import {publicName, staffName} from './contacts.js';
 import {calcTotal, fmtTime, runMarks} from './lib/scoring.js';
 let G = {};
 export function initScoreHist(g) { G = g; }
@@ -9,7 +10,7 @@ const scoreSnap = s => s ? {total: s.total ?? null, timeMs: s.timeMs ?? null, co
 function audit(runId, action, before, after, reason = '') {
   const run = G.ST.runs.find(r => r.id === runId) || {};
   return G.db.set(`contests/${G.ST.cid}/audit/${runId}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, {runId, display: run.display || after?.display || before?.display || '', classId: run.classId || after?.classId || before?.classId || '',
-    action, before: scoreSnap(before), after: scoreSnap(after), reason: String(reason || '').slice(0, 300), by: G.user?.uid || '', byName: G.user?.name || G.user?.email || '', at: Date.now()}, false).catch(() => {});
+    action, before: scoreSnap(before), after: scoreSnap(after), reason: String(reason || '').slice(0, 300), by: G.user?.uid || '', byName: staffName(), at: Date.now()}, false).catch(() => {});
 }
 const AUDIT_WORD = {final: 'Scored', entered: 'Entered by hand', edit: 'Edited', delete: 'Deleted and re-queued', void: 'Run voided', dispute: 'Dispute logged', resolved: 'Dispute resolved'};
 function historyHTML(runId) {
@@ -29,8 +30,8 @@ async function saveScore() {
   const timedOut = G.$('#eto').checked, secs = G.$('#et').value, t = calcTotal({...G.rulesOf(), buttons: c.scoreButtons || [], counts: counts, timedOut: timedOut, pointOut: G.$('#epo').checked});
   const reason = (G.$('#ereason')?.value || '').trim();
   if (old?.status === 'final' && !reason) { G.$('#ereason')?.focus(); return G.toast('Please say why the score is being changed.'); }
-  const hist = old ? [...(old.history || []), {total: old.total, timeMs: old.timeMs, counts: old.counts, timedOut: old.timedOut, at: Date.now(), by: G.user.email}] : [];
-  await G.db.set(`contests/${G.ST.cid}/scores/${e.runId}`, {runId: e.runId, classId: run.classId || old?.classId, courseId: run.courseId || old?.courseId, display: run.display || old?.display, counts, marks: runMarks(counts, old?.marks), base: t.base, penalty: t.penalty, total: t.total, timedOut, pointOut: G.$('#epo').checked, timeMs: secs === '' ? null : Math.round(Number(secs) * 1000), status: 'final', edited: !!old, editedBy: G.user.email, editedAt: Date.now(), history: hist, ts: old?.ts || Date.now()}, true);
+  const hist = old ? [...(old.history || []), {total: old.total, timeMs: old.timeMs, counts: old.counts, timedOut: old.timedOut, at: Date.now(), by: publicName()}] : [];
+  await G.db.set(`contests/${G.ST.cid}/scores/${e.runId}`, {runId: e.runId, classId: run.classId || old?.classId, courseId: run.courseId || old?.courseId, display: run.display || old?.display, counts, marks: runMarks(counts, old?.marks), base: t.base, penalty: t.penalty, total: t.total, timedOut, pointOut: G.$('#epo').checked, timeMs: secs === '' ? null : Math.round(Number(secs) * 1000), status: 'final', edited: !!old, editedBy: publicName(), editedAt: Date.now(), history: hist, ts: old?.ts || Date.now()}, true);
   if (run.state !== 'done') await G.db.set(`contests/${G.ST.cid}/runs/${e.runId}`, {state: 'done', finishedAt: Date.now()});
   audit(e.runId, old?.status === 'final' ? 'edit' : 'entered', old?.status === 'final' ? old : null, {total: t.total, timeMs: secs === '' ? null : Math.round(Number(secs) * 1000), counts, timedOut, pointOut: G.$('#epo').checked, status: 'final', display: run.display || old?.display, classId: run.classId || old?.classId}, reason);
   G.ST.editing = null; G.scoresTab();
