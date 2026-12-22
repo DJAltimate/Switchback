@@ -55,4 +55,9 @@ const c = {name: 'Feb', classes: [{id: 'k', name: 'Stock', feeAdult: 10, feeYoun
 let h = buildEmail(c, {name: 'Pat Lee', counts: {m: 1}, wait: {k: {n: 1}}}); assert.ok(h.includes('registered for Feb') && h.includes('<b>Waitlist:</b> Stock is full'));
 h = buildEmail(c, {name: 'Pat Lee', counts: {}, wait: {k: {n: 1}}}); assert.ok(h.includes('on the waitlist for Feb') && !h.includes('Your classes'));
 h = buildEmail(c, {name: 'Pat Lee', counts: {k: 1}, wait: {}}); assert.ok(h.includes('registered for Feb') && !h.includes('Waitlist'));
+// "Someone moved in" emails go out only for a sign-in that can open that registration; strangers can't use up the day's emails.
+start(5); entry('pat', {k: 1}); put('contests/c/contacts/pat', {email: 'pat@example.com'});
+const askMoved = idToken => onRegSync({env, request: new Request('https://s/api/reg-sync', {method: 'POST', body: JSON.stringify({cid: 'c', idToken, moved: [{entryId: 'pat', classId: 'k'}]})})}).then(r => r.json());
+assert.equal((await askMoved(undefined)).moved, 0); assert.equal((await askMoved('stranger')).moved, 0); assert.equal(mails.length, 0, 'nobody is emailed for a stranger');
+assert.equal((await askMoved('organizer')).moved, 1); assert.ok(mails.some(m => String(m.to).includes('pat@example.com')), 'the organizer moving someone in still emails them');
 console.log('takespots ok');

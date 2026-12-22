@@ -83,7 +83,13 @@ export async function onRegSync({request, env}) {
   if (!hasSA(env)) return json({ok: false, reason: 'service account not set up (GOOGLE_SA_KEY)'});
   let b = {}; try { b = await request.json(); } catch (e) {}
   if (!/^[\w-]{1,80}$/.test(b.cid || '')) return json({error: 'bad request'}, 400);
-  const moved = (Array.isArray(b.moved) ? b.moved : []).slice(0, 5).filter(m => /^[\w-]{1,128}$/.test(m?.entryId || '') && /^[\w-]{1,40}$/.test(m?.classId || ''));
+  // People an organizer moved in from a waitlist, to be emailed: only for someone who can open those registrations.
+  const moved = [];
+  for (const m of (b.idToken && Array.isArray(b.moved) ? b.moved : []).slice(0, 5)) {
+    if (!/^[\w-]{1,128}$/.test(m?.entryId || '') || !/^[\w-]{1,40}$/.test(m?.classId || '')) continue;
+    const r = await fetch(`https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/contests/${b.cid}/entries/${m.entryId}`, {headers: {authorization: 'Bearer ' + b.idToken}});
+    if (r.ok) moved.push(m);
+  }
   // A judge just unlocked: work out whether they are also one of the drivers under another account.
   if (b.judge) { try { const c = await getDoc(env, `contests/${b.cid}`); if (c?.tidyAt) await sweep(env, c); return json({ok: true}); } catch (e) { return json({error: e.message}, 500); } }
   // The driver who just registered. Only they can open their registration with this sign-in and this id, so reading it is the check.

@@ -174,7 +174,7 @@ body.tv #tabbody{height:100%}
 /* judge: big, well-spaced targets for gloves and one-handed use */
 .judgev .jb{width:84px;height:84px;border-radius:18px;font-size:40px}
 .judgev .step{gap:14px}
-.judgev .btn.big{display:block;width:100%;min-height:64px;margin:10px 0;font-size:20px}
+.judgev .btn.big{display:block;width:100%;min-height:64px;margin:10px 0;font-size:20px;white-space:normal;line-height:1.15}
 .judgev .tabs .tab{min-height:48px;padding:12px 18px;font-size:16px}
 .judgev .jvoidrow{margin-top:28px;text-align:right}
 .judgev .timer{font-size:clamp(56px,16vw,96px)}
@@ -498,7 +498,7 @@ label.f.off{opacity:.5}
 .hello b{font-size:15px;white-space:nowrap}.hello span{color:#b9b19c;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 :root[data-theme="rumble"] .hello span{color:#6b5d4c}
 .hello:hover b{text-decoration:underline}
-@media(max-width:560px){.tophead{width:100%;justify-content:space-between}.hello{align-items:flex-end;text-align:right}.hello span{max-width:230px}}
+@media(max-width:560px){.tophead{width:100%;justify-content:space-between}.hello{align-items:flex-end;text-align:right}.hello span{max-width:min(230px,calc(100vw - 254px))}}
 /* Trucks per entry */
 .carnum{display:inline-block;min-width:30px;text-align:center;background:var(--sand);color:var(--rock);border-radius:6px;padding:0 6px;margin-right:2px;font-variant-numeric:tabular-nums}
 .carpicks{margin:2px 0 6px}.carrow{margin:3px 0}.carrow select{font-size:14px}
