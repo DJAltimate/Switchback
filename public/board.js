@@ -2,6 +2,7 @@
 // Moved out of app.js unchanged; app.js passes in what it owns (live contest data, the signed-in person, helpers).
 import {rankClass, fmtTime} from './lib/scoring.js';
 import {prizeLine} from './prizes.js';
+import {resultsMailCard} from './resultsmail.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let G = {ST: () => ({}), user: () => null};
 export function initBoard(g) { G = {...G, ...g}; }
@@ -29,12 +30,10 @@ async function exportText() {
 // Results wrap-up: organizers email everyone their results; drivers get a picture of their result to share.
 function resultsExtras() {
   const fin = G.ST().scores.filter(s => s.status === 'final'); if (!fin.length) return '';
-  const staff = G.STAFF() ? `<div class="card"><b>Wrap-up</b> <span class="sub">${G.ST().live?.resultsMailedAt ? 'Results emailed ' + new Date(G.ST().live.resultsMailedAt).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) : 'Email every driver their runs, scores and placing, with the podiums.'}</span>
-    <div class="row"><button class="btn sm" data-a="resmail" data-test="1">Send me a sample</button><button class="btn sm pri" data-a="resmail">Email everyone their results</button></div><div id="resmsg" class="sub" role="status"></div></div>` : '';
   const mine = G.user() ? G.ST().runs.filter(r => G.isMe(r.uid) && fin.some(s => (s.runId || s.id) === r.id)) : [];
   const drv = mine.length ? `<div class="card"><b>Your results</b>${mine.map(r => { const k = G.ST().c.classes.find(x => x.id === r.classId) || {}, me = rankClass(fin.filter(s => s.classId === r.classId)).find(s => (s.runId || s.id) === r.id);
     return `<div class="deck row"><div class="grow">${esc(k.name)} <span class="sub">${esc(G.dn(r))}</span></div><span>${me ? `<b>${ordn(me.rank)}</b> \u00b7 ${me.total} pts` : ''}</span><button class="btn sm" data-a="shareres" data-r="${r.id}">Share</button></div>`; }).join('')}</div>` : '';
-  return staff + drv;
+  return resultsMailCard() + drv;
 }
 const ordn = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
 // A 1080x1350 picture of one result, shared with the phone's share sheet (or downloaded).

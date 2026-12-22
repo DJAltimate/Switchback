@@ -8,7 +8,7 @@ import {onSponsorUpdate, onSponsorNudge} from './sponsorupdate.js';
 import {onPushPost, onPushKey, onPushTest, onPushCalled} from './push.js';
 import * as gfs from './gfs.js';
 import {onRegSync, onBackups, scheduled} from './jobs.js';
-import {onResultsEmail} from './results.js';
+import {onResultsEmail} from './resultsmail.js';
 import {onPrizeNotify} from './prizenotify.js';
 import {onCrawlagon} from './crawlagon.js';
 import {onQR} from './qrpng.js';

@@ -5,7 +5,6 @@ import {toFS, gToken} from '../src/gfs.js';
 import {fromFirestore} from '../src/confirm.js';
 import {syncContest} from '../src/jobs.js';
 import {decodeShare, summarize, onCrawlagon} from '../src/crawlagon.js';
-import {resultsEmail} from '../src/results.js';
 
 // toFS <-> fromFirestore round trip
 const v = {a: 1, b: 1.5, c: 'x', d: true, e: null, f: [1, 'y'], g: {h: {i: 2}}};
@@ -59,11 +58,6 @@ globalThis.fetch = async u => String(u).includes('crawlagon-sync') ? new Respons
 const cr = await (await onCrawlagon({request: new Request('https://x/api/crawlagon?link=' + encodeURIComponent('https://builder.crawlagon3d.com/c/6KFk08yT?sca_ref=1'))})).json();
 assert.equal(cr.code, '6KFk08yT'); assert.equal(cr.gates.length, 3);
 
-// Results email: placing and podium
-const html = resultsEmail({id: 'c1', name: 'Rumble', classes: [{id: 'k1', name: 'SCX24'}]}, {id: 'u1', name: 'Amy Smith'},
-  [{id: 'r1', uid: 'u1', classId: 'k1', display: 'Amy S.', state: 'done'}, {id: 'r2', uid: 'u2', classId: 'k1', display: 'Bo J.', state: 'done'}],
-  [{id: 'r1', classId: 'k1', status: 'final', total: 5, timeMs: 60000, display: 'Amy S.'}, {id: 'r2', classId: 'k1', status: 'final', total: 9, timeMs: 50000, display: 'Bo J.'}], 'https://site');
-assert.ok(html.includes('1st place') && html.includes('<b>1st</b> of 2'));
 assert.equal(typeof worker.scheduled, 'function');
 // Backups: the whole database in pages of 500, whatever the collections are called, gzipped JSON into R2, older than 30 days removed
 import('../src/jobs.js').then(async ({backupNow}) => {

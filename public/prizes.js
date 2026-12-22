@@ -16,6 +16,8 @@ import {staffRaffleWatch, raffleCard, perksCard} from './raffle.js';
 import {scalesOf} from './showshine.js';
 import {syncCommon, withNewClasses, ticked, boxId, ENGRAVE, engraveText} from './commonprizes.js';
 import {fmtDays} from './lib/regwindow.js';
+import {isTold, winKey} from './lib/resultsmail.js';
+import {resultsMailCard, mailSent} from './resultsmail.js';
 let G = {};
 const $ = s => document.querySelector(s);
 const esc = s => G.esc(s);
@@ -118,7 +120,7 @@ export function prizesTab() {
     G.$tb().querySelectorAll('[data-pz]').forEach(el => { if (ORG_ONLY.includes(el.dataset.pz)) el.hidden = true; });
     return;
   }
-  paint(G.$tb(), head + commonsCard() + orderCard() + makeBoard() + templatesCard() + inventoryCard() + numbersCard() + raffleCard() + perksCard() + body + bisSection() + `<h2 style="margin-top:22px">Special awards</h2><p class="sub">Awards not tied to a class place, such as hard luck or a judge's pick. You choose the winner.</p>${sp}<button class="btn" data-pz="newspecial">+ Special award</button>`);
+  paint(G.$tb(), head + resultsMailCard() + commonsCard() + orderCard() + makeBoard() + templatesCard() + inventoryCard() + numbersCard() + raffleCard() + perksCard() + body + bisSection() + `<h2 style="margin-top:22px">Special awards</h2><p class="sub">Awards not tied to a class place, such as hard luck or a judge's pick. You choose the winner.</p>${sp}<button class="btn" data-pz="newspecial">+ Special award</button>`);
 }
 // ---------- common prizes ----------
 const commons = () => ST().commons || [];
@@ -190,9 +192,9 @@ function winnerBlock(k, place, ps) {
 }
 function notifyRow(ps, attr) {
   const won = ps.filter(p => p.winner?.uid); if (!won.length) return '';
-  const sent = won.filter(p => C().prizeNotified?.[p.id]).length;
-  return `<div class="row pznotify" style="align-items:center"><button class="btn sm ${sent < won.length ? 'pri' : ''}" data-pz="notify" ${attr}>${sent ? (sent < won.length ? 'Send to the rest' : 'Send again') : 'Send winner messages'}</button>
-    <button class="btn sm" data-pz="notifytest" ${attr}>Send me a test</button><span class="sub">${sent ? `Sent for ${sent} of ${won.length} prize${won.length === 1 ? '' : 's'}.` : 'Email and phone alert to each winner, with e-gift codes.'}</span></div>`;
+  const sent = won.filter(p => isTold(C(), p)).length, late = mailSent(C());
+  return `<div class="row pznotify" style="align-items:center"><button class="btn sm ${late && sent < won.length ? 'pri' : ''}" data-pz="notify" ${attr}>${sent ? (sent < won.length ? 'Send to the rest' : 'Send again') : late ? 'Send prize email' : 'Tell winners now'}</button>
+    <button class="btn sm" data-pz="notifytest" ${attr}>Send me a test</button><span class="sub">${sent ? `Sent for ${sent} of ${won.length} prize${won.length === 1 ? '' : 's'}.` : late ? 'Not in the results and prizes email. Sends each winner an email and phone alert.' : 'Winners get these in the results and prizes email. This sends a separate email sooner.'}</span></div>`;
 }
 function classCard(k) {
   const fin = isFinal(k.id), n = (ST().scores || []).filter(s => s.classId === k.id && s.status === 'final').length;
@@ -382,9 +384,9 @@ async function click(t) {
     const body = {cid, classId: k || undefined, special: t.dataset.t || undefined, bis: t.dataset.b || undefined, test: a === 'notifytest'};
     const inScope = p => k ? p.award?.type === 'place' && p.award.classId === k : t.dataset.b ? p.award?.type === 'bis' && p.award.scale === t.dataset.b : p.award?.type === 'special' && p.award.title === t.dataset.t;
     if (a === 'notify') { const scope = P().filter(p => inScope(p) && p.winner?.uid);
-      const fresh = scope.filter(p => !C().prizeNotified?.[p.id]); body.resend = !fresh.length;
+      const fresh = scope.filter(p => !isTold(C(), p)); body.resend = !fresh.length;
       if (body.resend && await ask({title: 'Send again?', message: 'Every winner here has already been sent their message. Send it again to all of them?', input: false, ok: 'Send again'}) === null) return; }
-    if (G.demo()) { if (a === 'notify') await db.set('contests/' + cid, {prizeNotified: Object.fromEntries(P().filter(p => p.winner?.uid && inScope(p)).map(p => [p.id, Date.now()]))}); G.toast('Demo mode: nothing is actually sent.'); return; }
+    if (G.demo()) { if (a === 'notify') await db.set('contests/' + cid, {prizeNotified: Object.fromEntries(P().filter(p => p.winner?.uid && inScope(p)).map(p => [p.id, Date.now()])), prizeNotifiedTo: Object.fromEntries(P().filter(p => p.winner?.uid && inScope(p)).map(p => [p.id, winKey(p.winner)]))}); G.toast('Demo mode: nothing is actually sent.'); return; }
     t.disabled = true; G.toast(a === 'notify' ? 'Sending…' : 'Sending a test to you…');
     try { const r = await fetch('/api/prize-notify', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({...body, idToken: await G.idToken()})}), j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || 'status ' + r.status);

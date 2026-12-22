@@ -620,3 +620,6 @@ a.ms-run{display:flex;gap:10px;align-items:center;color:inherit;text-decoration:
 /* Rivals (#/me/rivals) */
 .rv-c { display: block; } .rv-p { text-align: right; white-space: nowrap; }
 .rv-l .row { padding: 8px 0; border-top: 1px dashed var(--line); } .rv-l .row:first-child { border-top: 0; }
+/* results and prizes email */
+.rmlist{margin:6px 0;padding-left:20px}.rmsubj{margin:8px 0 6px}
+.rmmail{width:100%;height:min(420px,50vh);border:1px solid rgba(127,127,127,.35);border-radius:10px;background:#fff}
