@@ -59,7 +59,7 @@ function carCard(c) {
   return `<div class="card car" id="car_${esc(c.id)}">${c.photo ? `<img class="carphoto" src="${esc(c.photo)}" alt="">` : '<div class="carphoto none">\u{1F699}</div>'}
     <div class="grow"><b>${carNum(c, dflt()) ? `<span class="carnum">#${esc(carNum(c, dflt()))}</span> ` : ''}${esc(c.name)}</b><div class="sub">${esc([c.model, scaleText(c.scale)].filter(Boolean).join(' \u00b7 '))}</div>${matchBit(c)}${c.notes ? `<div class="carnotes">${esc(c.notes)}</div>` : ''}<div class="sub" id="carrec_${esc(c.id)}">${esc(GAR?.rec?.[c.id] || '')}</div>
     ${c.pedigree?.length ? `<details class="pedigree"><summary>Pedigree: ${esc(pedigreeSummary(c.pedigree))}</summary>${c.pedigree.map(p => `<div class="sub">${esc(pedigreeLine(p))}</div>`).join('')}</details>` : ''}
-    <div class="sub"><a href="#/me/truck/${esc(c.id)}">Truck history</a></div>
+    <div class="sub"><a href="#/me/truck/${esc(c.id)}">History and setup log</a></div>
     ${giveBit(c)}</div>
     <div class="col"><button class="btn sm" data-a="caredit" data-id="${esc(c.id)}">Edit</button></div></div>`;
 }
@@ -195,7 +195,7 @@ export async function profilePage(app) {
   const [p, tr] = await Promise.all([loadProfile(user.uid), loadTransfers(user)]), cars = await loadCars(user.uid);
   const [first, ...rest] = (user.name || '').split(' '), pr = {first: p?.first ?? first ?? '', last: p?.last ?? rest.join(' '), carNumber: p?.carNumber ?? '', notifyReg: p?.notifyReg !== false};
   GAR = {cars, pr, rec: GAR?.rec || {}, out: tr.out, in: tr.inc, giving: null, hist: GAR?.hist || []};
-  app.innerHTML = `<h1>My garage</h1><p><a class="btn" href="#/me/stats">My stats</a> <a class="btn" href="#/me/badges">Badges</a> <a class="btn" href="#/me/trucks">Compare trucks</a></p><div id="incoming">${incomingHTML()}</div>
+  app.innerHTML = `<h1>My garage</h1><p><a class="btn" href="#/me/stats">My stats</a> <a class="btn" href="#/me/badges">Badges</a> <a class="btn" href="#/me/goals">Goals</a> <a class="btn" href="#/me/trucks">Compare trucks</a></p><div id="incoming">${incomingHTML()}</div>
   <div class="card"><h2>Driver</h2><p class="sub">Filled in for you when you register for an event.</p>
     <div class="row wrap"><div><label class="f">First name</label><input id="pf_first" maxlength="40" value="${esc(pr.first)}"></div><div><label class="f">Last name</label><input id="pf_last" maxlength="40" value="${esc(pr.last)}"></div>
     <div><label class="f">Default car number</label><input id="pf_num" maxlength="3" inputmode="numeric" style="width:90px" value="${esc(pr.carNumber)}"></div></div>

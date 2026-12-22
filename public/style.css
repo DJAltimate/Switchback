@@ -592,3 +592,5 @@ a.ms-run{display:flex;gap:10px;align-items:center;color:inherit;text-decoration:
 .bdgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:8px}.bdg{display:flex;gap:12px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 12px}.bdg:not(.got){background:none;border-style:dashed}
 .bdg-m{flex:none;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-size:17px;border:2px dashed var(--line);filter:grayscale(1);opacity:.75}.bdg.got .bdg-m{background:var(--acc);border:0;color:var(--acc-ink);font-size:23px;filter:none;opacity:1}
 .bdg-at{color:var(--ink)}.bdg-p{height:8px;border-radius:4px;background:var(--line);margin:7px 0 3px;overflow:hidden}.bdg-p i{display:block;height:100%;background:var(--acc)}
+.gs-goal .row{align-items:baseline}.gs-steps{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:6px}.gs-form input,.gs-form select{width:100%}
+.gs-f{display:grid;grid-template-columns:110px 1fr;gap:10px;padding:6px 0;border-top:1px dashed var(--line);margin-top:4px}.gs-res{border-top:1.5px solid var(--ink);margin-top:6px;padding-top:8px;font-size:14px}
