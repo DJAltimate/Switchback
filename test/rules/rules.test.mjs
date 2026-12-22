@@ -810,6 +810,7 @@ test('team: head judge edits finished scores and settles disputes; prizes, votin
   await assertFails(updateDoc(d(m, 'contests/open'), { vote: { state: 'open', round: 1 }, name: 'x' }));
   await assertSucceeds(updateDoc(d(m, 'contests/open'), { prizeFinal: { k1: NOW } }), 'Results are final');
   await assertSucceeds(updateDoc(d(m, 'contests/open'), { prizeFinal: { k1: null }, prizeSkip: { k1: ['r2'] } }), 'reopen, give to next place');
+  await assertSucceeds(updateDoc(d(m, 'contests/open'), { recap: { from: 0, runs: 1 } }), 'the recap for Home');
   await assertFails(updateDoc(d(m, 'contests/open'), { prizeFinal: { k1: NOW }, prizeShowValue: true }));
   await assertSucceeds(updateDoc(d(m, 'contests/open/prizes/p2'), { winner: { uid: 'driver1' }, handoff: 'given', handoffAt: NOW }));
   await assertFails(updateDoc(d(m, 'contests/open/prizes/p2'), { title: 'Bigger prize' }));

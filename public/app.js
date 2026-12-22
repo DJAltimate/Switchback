@@ -42,6 +42,8 @@ import {initDriverCard, publicCard} from './drivercard.js';
 import {initRivals} from './rivals.js';
 import {initJudgeBars, watchJudgeRivals, syncJudgeRivals, saveJudgeBars, isRival, myBar, barAtLine, barredSeat, barReason, barMsg} from './judgebars.js';
 import {resultChanges, stable} from './lib/driverstats.js';
+import {recapOf} from './lib/recap.js';
+import {initRecapCard} from './recapcard.js';
 import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile, shrinkPhoto, carNum, buildSaved} from './profile.js';
 import {SLOTS, slotOf, mapsToNotes, parseWav, fromB64} from './lib/sounds.js';
 import {ask} from './lib/ask.js';
@@ -59,6 +61,7 @@ import {initWalkLinks, watchAsks, askNote} from './walklinks.js';
 import {initPay, payCheckinHTML, byMethod, PAY, methodsOf} from './payments.js';
 import {initSounds, soundsPage, watchSets, onSets, visibleSets, setById} from './sounds.js';
 const $ = s => document.querySelector(s), app = $('#app');
+initRecapCard({get esc() { return esc; }, get db() { return db; }, get dateStr() { return dateStr; }});
 initHome({get app() { return app; }, get esc() { return esc; }, get uid8() { return uid8; }, get slug() { return slug; }, get db() { return db; }, get user() { return user; }, get unsubs() { return unsubs; }, get skLines() { return skLines; }, get dateStr() { return dateStr; }, get regPill() { return regPill; }, get browserTz() { return browserTz; }, get toast() { return toast; }});
 initSlots({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get ST() { return ST; }, get disp() { return disp; }, get TEAM() { return TEAM; }, get CAN() { return CAN; }});
 initInfoTab({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get unsubs() { return unsubs; }, get ST() { return ST; }, get STAFF() { return STAFF; }, get draw() { return draw; }, get dateStr() { return dateStr; }, get regTimer() { return regTimer; }, get now() { return now; }});
@@ -223,7 +226,15 @@ function settleSoon() {
       const k = x.classId, was = (ST.settled = ST.settled || {})[k], v = x.doc ? stable(x.doc) : '', n = was?.v === v ? was.n + 1 : 1; if (n > 3) continue;   // refused by the server: don't try forever
       ST.settled[k] = {v, n}; await (x.doc ? db.setQuiet(`contests/${cid}/results/${x.classId}`, x.doc, false) : db.del(`contests/${cid}/results/${x.classId}`)).catch(() => {});
     }
+    await settleRecap(cid);
   }, 2000);
+}
+// The winners card on Home reads contest.recap (lib/recap.js), kept right by the same screens.
+async function settleRecap(cid) {
+  if (cid !== ST.cid || !ST.c || !ST.loaded.classUse || !(STAFF() || CAN('prizes'))) return;
+  const now = recapOf({contest: ST.c, runs: ST.runs, scores: ST.scores, use: ST.classUse}), v = stable(now); if (v === stable(ST.c.recap)) return;
+  const was = (ST.settled = ST.settled || {})['~recap'], n = was?.v === v ? was.n + 1 : 1; if (n > 3) return;
+  ST.settled['~recap'] = {v, n}; await db.setQuiet('contests/' + cid, {recap: now}).catch(() => {});
 }
 function staffSubs() {
   const cid = ST.cid; if (!cid || ST.staffOn || !TEAM()) return; ST.staffOn = true;
@@ -264,7 +275,7 @@ function contestPage(cid, tab) {
   unsubs.push(db.watch(`contests/${cid}/ssEntries`, x => { ST.ssEntries = x; ssRefresh(); }));
   unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; settleSoon(); syncJudgeRivals(); resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
-  unsubs.push(db.watch(`contests/${cid}/live/classes`, u => { ST.classUse = u?.use || null; if (ST.tab === 'register') document.querySelectorAll('.spots[data-k]').forEach(el => { const k = (ST.c.classes || []).find(x => x.id === el.dataset.k); if (k) el.innerHTML = spotsPill(k); }); }));
+  unsubs.push(db.watch(`contests/${cid}/live/classes`, u => { ST.classUse = u?.use || null; ST.loaded.classUse = true; settleSoon(); if (ST.tab === 'register') document.querySelectorAll('.spots[data-k]').forEach(el => { const k = (ST.c.classes || []).find(x => x.id === el.dataset.k); if (k) el.innerHTML = spotsPill(k); }); }));
   unsubs.push(db.watch(`contests/${cid}/live/schedule`, s => { const prev = ST.sched; ST.sched = s; schedArrived(prev, s); }));
   unsubs.push(db.watch(`contests/${cid}/scores`, r => { ST.scores = r; ST.loaded.scores = true; settleSoon(); resultSounds(ST.tab); draw(ST.tab); }));
   if (user) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { if (ST.judgeDoc && !j && !STAFF()) { J = {}; toast('An organizer removed you from judging. Enter the judge PIN to judge again.', null, 12000); } ST.judgeDoc = j; if (j) { judgeWatch(cid); syncJudgeRivals(); } swapBanner(); draw(ST.tab); }));
@@ -681,7 +692,7 @@ function regNowHTML(d) {
 // ---------- share ----------
 // Short links (/s/c/{id}, /s/k/{id}) show the event's name, dates and banner in text-message and social previews.
 async function shareLink(kind, id) {
-  const c = kind === 'c' ? (ST.c || {}) : (compById(id) || {}), name = c.name || 'Switchback';
+  const c = kind === 'c' ? ((ST.cid === id && ST.c) || CONTESTS?.find(x => x.id === id) || {}) : (compById(id) || {}), name = c.name || 'Switchback';
   const url = DEMO ? `${location.origin}/#/${kind}/${id}` : `${location.origin}/s/${kind}/${id}`;
   const text = kind === 'c' ? [fmtDays(c), c.location].filter(Boolean).join(' \u00b7 ') : 'Events, results and season standings';
   if (navigator.share) { try { await navigator.share({title: name, text: name + (text ? ' \u2014 ' + text : ''), url}); return; } catch (e) { if (e?.name === 'AbortError') return; } }
@@ -747,9 +758,9 @@ function youthIds(nk, names) {
     const id = 'y' + uid8() + uid8(); ST.newKids.push({id, nick: n}); return id;
   });
 }
-const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'regOpenAt', 'regCloseAt', 'start', 'end', 'dates', 'about', 'name', 'prizeFinal', 'prizeSkip', 'prizeNotified', 'prizeNotifiedTo', 'resultsMail', 'vote', 'calSeq', 'seasonId', 'season', 'seriesId'];
+const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'regOpenAt', 'regCloseAt', 'start', 'end', 'dates', 'about', 'name', 'prizeFinal', 'prizeSkip', 'prizeNotified', 'prizeNotifiedTo', 'resultsMail', 'vote', 'recap', 'calSeq', 'seasonId', 'season', 'seriesId'];
 // Fields other screens change live (prizes, voting). Saving Setup keeps their current values instead of the copy it opened with.
-const LIVE_KEYS = ['prizeFinal', 'prizeSkip', 'prizeNotified', 'prizeNotifiedTo', 'resultsMail', 'vote', 'showShine', 'raffle', 'regAnnounced', 'prizeOrder', 'prizeSeq', 'nudges'];
+const LIVE_KEYS = ['prizeFinal', 'recap', 'prizeSkip', 'prizeNotified', 'prizeNotifiedTo', 'resultsMail', 'vote', 'showShine', 'raffle', 'regAnnounced', 'prizeOrder', 'prizeSeq', 'nudges'];
 const dayDiff = (a, b) => Math.round((Date.UTC(...b.split('-').map((x, i) => i === 1 ? x - 1 : +x)) - Date.UTC(...a.split('-').map((x, i) => i === 1 ? x - 1 : +x))) / 864e5);
 const addDays = (d, n) => { const [y, m, dd] = d.split('-').map(Number); return new Date(Date.UTC(y, m - 1, dd + n)).toISOString().slice(0, 10); };
 function dupDialog() {
