@@ -293,6 +293,24 @@ service cloud.firestore {
           && request.resource.data.name is string && request.resource.data.name.size() <= 40 && request.resource.data.get('photo', '') is string && request.resource.data.get('photo', '').size() <= 300000;
       }
     }
+    // Driver cards: public to anyone who has the link (the id is random and can't be listed). The driver writes and
+    // deletes their own, with only what the card shows; admins can take one down.
+    match /driverCards/{id} {
+      function okCard(d) {
+        return d.keys().hasOnly(['uid', 'name', 'stats', 'badges', 'trophies', 'truck']) && d.uid == request.auth.uid
+          && d.name is string && d.name.size() > 0 && d.name.size() <= 60
+          && d.get('stats', {}) is map && d.get('stats', {}).keys().hasOnly(['events', 'runs', 'wins', 'podiums', 'beat', 'others'])
+          && d.get('badges', []) is list && d.get('badges', []).size() <= 40
+          && d.get('trophies', []) is list && d.get('trophies', []).size() <= 8
+          && d.get('truck', {}) is map && d.get('truck', {}).keys().hasOnly(['name', 'number', 'model', 'scale', 'photo'])
+          && d.get('truck', {}).get('photo', '') is string && d.get('truck', {}).get('photo', '').size() <= 300000;
+      }
+      allow get: if true;
+      allow list: if false;
+      allow create: if signedIn() && id.matches('[a-z0-9]{16,40}') && okCard(request.resource.data);
+      allow update: if signedIn() && resource.data.uid == request.auth.uid && okCard(request.resource.data);
+      allow delete: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+    }
     // Reserved car numbers: numbers/{compId}~{classId}~{num}. Anyone can see who holds a number. A driver claims a free
     // number for themselves (or their youth driver); the holder can update or give it up; organizers manage them all.
     match /numbers/{id} {
