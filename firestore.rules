@@ -58,6 +58,12 @@ service cloud.firestore {
         : (c.regMode != 'closed' && (c.get('regUntil', 0) == 0 || t < c.get('regUntil', 0))
            && (c.regMode == 'open' || (c.get('published', false) == true && t >= c.get('regFrom', 0))));
     }
+    // A request for a date whose registration hasn't opened yet (multi-date registration): the event is published, in
+    // auto mode, and opens later. The server turns requests into entries when it opens.
+    function reqOk(cid) {
+      let c = get(/databases/$(database)/documents/contests/$(cid)).data;
+      return c.get('published', false) == true && c.get('regMode', '') == 'auto' && request.time.toMillis() < c.get('regFrom', 0);
+    }
     // Youth drivers (COPPA): a first name or nickname only, as the app's form allows (20 characters).
     function kidNameOk(l, i) { return l.size() <= i || (l[i] is string && l[i].size() <= 20); }
     // Fields only organizers set on an entry (payments, donations, the discount-code email). A driver's own write keeps them as they are.
@@ -324,6 +330,16 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status in ['on', 'declined'];
       allow delete: if signedIn() && (resource.data.to == request.auth.uid || (resource.data.from == request.auth.uid && resource.data.status != 'declined'));
     }
+    // "Whole series" sign-ups: seriesSubs/{compId}~{seriesId}~{uid}. The driver makes or removes their own; the
+    // competition's organizers can see them. The server adds these drivers to dates added to the series later.
+    match /seriesSubs/{id} {
+      allow read: if (signedIn() && resource.data.uid == request.auth.uid) || isAdmin() || isOrg(resource.data.compId);
+      allow create, update: if signedIn() && request.auth.token.email_verified == true && request.resource.data.uid == request.auth.uid
+        && id == request.resource.data.compId + '~' + request.resource.data.seriesId + '~' + request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'name', 'compId', 'seriesId', 'seasonId', 'fromCid', 'ts'])
+        && request.resource.data.email == request.auth.token.email;
+      allow delete: if (signedIn() && resource.data.uid == request.auth.uid) || isAdmin() || isOrg(resource.data.compId);
+    }
     // Reserved car numbers: numbers/{compId}~{classId}~{num}. Anyone can see who holds a number. A driver claims a free
     // number for themselves (or their youth driver); the holder can update or give it up; organizers manage them all.
     match /numbers/{id} {
@@ -418,6 +434,18 @@ service cloud.firestore {
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['counts', 'wait', 'withdrawn', 'ts'])
               && request.resource.data.counts.size() == 0 && request.resource.data.withdrawn == true);
         allow delete: if isStaff(cid);
+      }
+      // Requests for a date that isn't open yet (multi-date registration): the driver saves the entry they want, with
+      // the same checks as an entry; the server makes the entry when registration opens. The driver can drop it any time.
+      match /requests/{uid} {
+        allow read: if onTeam(cid) || (signedIn() && request.auth.uid == uid);
+        allow create, update: if signedIn() && request.auth.uid == uid && request.auth.token.email_verified == true && reqOk(cid)
+          && request.resource.data.keys().hasOnly(['uid', 'email', 'name', 'ts', 'fromCid', 'entry'])
+          && request.resource.data.uid == uid && request.resource.data.email == request.auth.token.email
+          && validEntry(request.resource.data.entry) && request.resource.data.entry.uid == uid
+          && request.resource.data.entry.present == false && request.resource.data.entry.free == 0
+          && request.resource.data.entry.get('payments', null) == null && request.resource.data.entry.get('donations', null) == null;
+        allow delete: if (signedIn() && request.auth.uid == uid) || isStaff(cid);
       }
       // What a moderator may change on a registration, by the jobs they have.
       function modEntryOk(cid) { return onRecord(compOf(cid)) && modEntryJobs(cid, get(myMember(compOf(cid))).data, request.resource.data.diff(resource.data).affectedKeys()); }
