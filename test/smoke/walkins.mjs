@@ -74,7 +74,7 @@ R = await runsOf(ri); check(R.length === 1 && R[0].display === 'Riley Y.' && R[0
 
 const pat = await add('Pat Lee', 'a', ['Mia']); check(pat.firstTime === true && pat.kidFirst?.[0] === true && !JSON.stringify(pat).includes('undefined'), 'first time is saved for the parent and the child'); await page.click(`[data-a=here][data-id="${pat.uid}"]`); await settle();
 await step(pat, 'dp', 'ks', '0'); R = await runsOf(pat); check(R.length === 1 && R[0].kid === 0 && R[0].young === true && R[0].display.startsWith('Mia'), 'a child is added under the parent, who signs');
-await step(pat, 'dp', 'ks'); R = await runsOf(pat); check(R.map(r => r.display.split(' ')[0] + r.young).join() === 'Patfalse,Miatrue', 'the parent can race too, and nobody\u2019s run is mixed up'); await shot('walkin-steps', '.clfam');
+await step(pat, 'dp', 'ks'); R = await runsOf(pat); check(R.map(r => r.display.split(' ')[0] + r.young).sort().join() === 'Miatrue,Patfalse', 'the parent can race too, and nobody\u2019s run is mixed up'); await shot('walkin-steps', '.clfam');
 
 // ---- results, then an account ----
 const final = {}; for (const [i, r] of (await all('contests/w1/runs/')).entries()) { const id = r.path.split('/').pop(); final[r.path] = {state: 'done'}; final['contests/w1/scores/' + id] = {id, runId: id, classId: 'ks', status: 'final', total: i, timeMs: 60000 + i, counts: {}, display: r.display}; }

@@ -1,6 +1,7 @@
 // Check-in desk: a truck isn't allowed in the class it's entered in (say tech finds a "box stock" truck is modified).
 // Move that entry to another class, or take it out when the driver doesn't want to move. Logic: lib/moveentry.js.
 import {moveEntry, moveRuns} from './lib/moveentry.js';
+import {freshId} from './lib/runmatch.js';
 import {fits, moveTargets} from './lib/fit.js';
 import {slotCar, kidName} from './lib/youth.js';
 import {classUsage} from './lib/waitlist.js';
@@ -86,10 +87,10 @@ async function click(t) {
   if (to) { const bad = await numberTaken(e, s, to, raw); if (!M) return; if (bad) return stop(bad); }
   const old = slotCar(e, s.k.id, s.i), number = normNumber(raw) || '', name = who(e, s), paid = !s.free && s.run.paid;
   const car = old?.id || number ? {id: old?.id || '', name: old?.name || '', number, build: M.notStock ? 'modified' : old?.build || '', scale: old?.scale || '', ...(M.notStock ? {moved: true} : {})} : null;
-  const cid = G.ST().cid, r = moveEntry(e, s.k.id, s.i, to?.id || null, car), rid = (k, i) => `${e.id}_${k}_${i}`;
-  const runs = Object.fromEntries(G.ST().runs.map(x => [x.id, x]));
-  const p = moveRuns(r.map, rid, runs, to?.id, to && {classId: to.id, courseId: to.courseId || '', carId: car?.id || '', carName: car?.name || '', carNumber: number || String(e.carNumber || ''), tech: false});
-  if (p.busy) return stop(`${p.busy.display || 'A driver on this registration'} was already called or has run, so this can\u2019t be moved without mixing up scores. ${to ? 'Add the new class under Add/Remove Classes instead.' : ''}`);
+  const cid = G.ST().cid, r = moveEntry(e, s.k.id, s.i, to?.id || null, car), all = G.slotsFor(e);
+  const runs = Object.fromEntries(G.ST().allRuns.map(x => [x.id, x]));
+  const p = moveRuns(r.map, (k, i) => all.find(x => x.k.id === k && x.i === i)?.id, (k, i) => freshId(e, k, G.ST().allRuns, i), runs, to && {classId: to.id, courseId: to.courseId || '', carId: car?.id || '', carName: car?.name || '', carNumber: number || String(e.carNumber || ''), tech: false});
+  if (p.busy) return stop(`${p.busy.display || 'This driver'} was already called or has run in this class, so this can\u2019t be moved. ${to ? 'Add the new class under Add/Remove Classes instead.' : ''}`);
   await G.db().batch([{path: `contests/${cid}/entries/${e.id}`, update: r.entry}, ...p.del.map(id => ({path: `contests/${cid}/runs/${id}`, del: true})), ...Object.entries(p.set).map(([id, d]) => ({path: `contests/${cid}/runs/${id}`, set: d}))], true);
   G.log('walkin', to ? `${name}: moved from ${s.k.name} to ${to.name}${M?.notStock ? ' (not box stock)' : ''}` : `${name}: taken out of ${s.k.name}${paid ? `, ${money(s.fee)} to give back` : ''}`);
   close(); G.toast(to ? `${name} is in ${to.name} now. Tick tech when the truck passes.` : `${name} is out of ${s.k.name}.${paid ? ` Give back ${money(s.fee)}.` : ''}`);

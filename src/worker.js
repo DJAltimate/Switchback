@@ -7,6 +7,7 @@ import {onSigninLink, onSigninCode} from './signinlink.js';
 import {onSponsorUpdate, onSponsorNudge} from './sponsorupdate.js';
 import {onPushPost, onPushKey, onPushTest, onPushCalled} from './push.js';
 import * as gfs from './gfs.js';
+import {onRegChanged} from './regchange.js';
 import {onRegSync, onBackups, scheduled} from './jobs.js';
 import {onResultsEmail} from './resultsmail.js';
 import {onPrizeNotify} from './prizenotify.js';
@@ -27,6 +28,7 @@ export default {
     if (url.pathname === '/api/push/called' && request.method === 'POST') return onPushCalled({request, env}, gfs);
     if (url.pathname === '/api/push' && request.method === 'POST') return onPushPost({request, env});
     if (url.pathname === '/api/reg-sync' && request.method === 'POST') return onRegSync({request, env});
+    if (url.pathname === '/api/reg-changed' && request.method === 'POST') return onRegChanged({request, env}, gfs);
     if (url.pathname.startsWith('/api/backups')) return onBackups({request, env});
     if (url.pathname === '/api/results-email' && request.method === 'POST') return onResultsEmail({request, env});
     if (url.pathname === '/api/prize-notify' && request.method === 'POST') return onPrizeNotify({request, env});
