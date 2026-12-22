@@ -3,6 +3,7 @@
 // questions. It fills in the same answers (reg) as the standard form and saves through the same code, so check-in,
 // walk-ins and everything after registration don't know the difference, and an event can switch back at any time.
 import {formOf, fieldsHTML, missingAnswers} from './forms.js';
+import {getMine} from './contacts.js';
 import {splitFields, whoFrom, sameClasses, lastWithClasses} from './lib/lastentry.js';
 import {quickTruckHTML, saveQuickTruck, carNum} from './profile.js';
 import {eventStart, fmtDays, regState} from './lib/regwindow.js';
@@ -23,7 +24,7 @@ export function initQuick(g, h) { G = g; H = h;
 // Every event this driver has an entry in, other than this one.
 async function loadHist(cid) {
   for (let i = 0; i < 40 && !G.contests(); i++) await new Promise(r => setTimeout(r, 200));
-  const uid = G.user.uid, l = await Promise.all((G.contests() || []).filter(c => c.id !== cid).map(async contest => { const entry = await G.db.get(`contests/${contest.id}/entries/${uid}`).catch(() => null); return entry && {contest, entry}; }));
+  const uid = G.user.uid, l = await Promise.all((G.contests() || []).filter(c => c.id !== cid).map(async contest => { const entry = await getMine(G.db, contest.id, uid).catch(() => null); return entry && {contest, entry}; }));
   return l.filter(Boolean);
 }
 const whoMissing = F => { const r = H.reg, once = splitFields(F).once;

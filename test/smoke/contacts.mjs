@@ -45,16 +45,21 @@ const edit = patch => other.evaluate(patch => { const d = JSON.parse(localStorag
 const doc = k => page.evaluate(k => JSON.parse(localStorage.getItem('rcc_demo'))[k], k);
 const settle = () => page.waitForTimeout(350);
 await edit({'competitions/pc': {name: 'Mail Cup', status: 'active', classesMigrated: true, numbersSeeded: true, seasonsMigrated: true, classes: [{id: 'cc-s', name: 'Stock', feeAdult: 10, feeYoung: 5, rules: ''}]},
-  'contests/e1': {compId: 'pc', name: 'Mail Rumble', published: true, regOpen: true, regMode: '', start: day(0), end: day(0), dates: [], courses: [{id: 'c1', name: 'Course 1'}], classes: [{id: 'ks', compClassId: 'cc-s', name: 'Stock', feeAdult: 10, feeYoung: 5, courseId: 'c1', rules: ''}], emailsAt: 1},
+  'contests/e1': {compId: 'pc', name: 'Mail Rumble', published: true, regOpen: true, regMode: '', start: day(0), end: day(0), dates: [], courses: [{id: 'c1', name: 'Course 1'}], classes: [{id: 'ks', compClassId: 'cc-s', name: 'Stock', feeAdult: 10, feeYoung: 5, courseId: 'c1', rules: ''}], scoreButtons: [{id: 'gate', name: 'Gate', points: 2}], emailsAt: 1, tidyAt: 1},
+  'contests/e1/runs/r1': {uid: 'amy', classId: 'ks', courseId: 'c1', display: 'Amy H.', state: 'done'}, 'contests/e1/scores/r1': {runId: 'r1', classId: 'ks', courseId: 'c1', display: 'Amy H.', total: 5, counts: {gate: 1}, status: 'final'},
   'contests/e1/private/judging': {pin: '123456'},
-  'contests/e1/entries/amy': {uid: 'amy', name: 'Amy Hall', adult: true, young: 0, counts: {ks: 1}, judge: 'no', ack: true, ts: 1, present: false, free: 0}, 'contests/e1/contacts/amy': {email: 'amy@example.com', at: 1}});
+  'contests/e1/entries/amy': {uid: 'amy', name: 'Amy Hall', adult: true, young: 0, counts: {ks: 1}, judge: 'no', ack: true, ts: 1, present: false, free: 0}, 'contests/e1/contacts/amy': {email: 'amy@example.com', at: 1, answers: {heard: 'YouTube'}}});
 await settle();
 
 // ---- the desk: delete a registration, then undo ----
-await page.goto(base + '#/c/e1/checkin'); await page.click('[data-a=tog][data-id=amy]'); await page.click('[data-a=delentry][data-id=amy]'); await settle();
+await page.goto(base + '#/c/e1/checkin'); await page.click('[data-a=tog][data-id=amy]'); check((await page.textContent('details.ans')).includes('YouTube'), 'the desk still sees the form answers'); await page.click('[data-a=delentry][data-id=amy]'); await settle();
 check(!(await doc('contests/e1/entries/amy')) && !(await doc('contests/e1/contacts/amy')), 'deleting a registration deletes its email too');
 await page.click('#toastundo'); await settle();
 const back = await doc('contests/e1/entries/amy'); check(back?.name === 'Amy Hall' && !('email' in back) && (await doc('contests/e1/contacts/amy'))?.email === 'amy@example.com', 'undo brings both back, still apart');
+
+// ---- a changed score says who changed it, by name ----
+await page.goto(base + '#/c/e1/scores'); await page.click('[data-a=editscore][data-r=r1]'); await page.fill('#ec_gate', '3'); await page.fill('#ereason', 'Missed a gate'); await page.click('[data-a=savescore]'); await settle();
+const sc = await doc('contests/e1/scores/r1'); check(sc.counts.gate === 3 && !!sc.history?.[0]?.by && !JSON.stringify(sc).includes('@'), `the score history has a name, not an email (${sc.history?.[0]?.by})`);
 
 // ---- judging, as someone who isn't an organizer ----
 const signIn = async admin => { asAdmin = admin; await page.reload(); await page.goto(base + '#/signin'); await page.click('[data-a=google]'); await page.waitForFunction(() => !location.hash.startsWith('#/signin')); asAdmin = true; };

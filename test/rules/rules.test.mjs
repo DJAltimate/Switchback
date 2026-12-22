@@ -1169,11 +1169,12 @@ test('emails: the person, organizers and moderators with contact details only; j
   await assertFails(setDoc(d(as(users.driver), p), { email: 'other@example.com', at: NOW }));
   await assertFails(setDoc(d(as(users.driver, false), p), { email: mail, at: NOW }));
   await assertFails(setDoc(d(as(users.driver), p), { email: mail, at: NOW, x: 1 }));
+  await assertFails(setDoc(d(as(users.driver), p), { email: mail, at: NOW, answers: Object.fromEntries(Array.from({ length: 41 }, (_, i) => ['q' + i, 'x'])) }));
   await assertSucceeds(deleteDoc(d(as(users.mod), p))); await assertSucceeds(setDoc(d(as(users.mod), p), { email: mail, at: NOW }), 'undo of a deleted registration');
 });
 
 test('emails: a registration is saved without one, together with the contact record; an old app can still send it along', async () => {
-  const me = as(users.driver2), p = 'contests/open/entries/driver2', { email, ...noMail } = entry(users.driver2), both = db => { const b = writeBatch(db); b.set(d(db, p), noMail); b.set(d(db, 'contests/open/contacts/driver2'), { email, at: NOW }); return b.commit(); };
+  const me = as(users.driver2), p = 'contests/open/entries/driver2', { email, ...noMail } = entry(users.driver2), both = db => { const b = writeBatch(db); b.set(d(db, p), noMail); b.set(d(db, 'contests/open/contacts/driver2'), { email, at: NOW, answers: { heard: 'YouTube' } }, { mergeFields: ['email', 'at', 'answers'] }); return b.commit(); };
   await assertFails(both(as(users.driver)));
   await assertSucceeds(both(me)); await assertSucceeds(both(me));
   await assertSucceeds(setDoc(d(me, p), entry(users.driver2)), 'old app');

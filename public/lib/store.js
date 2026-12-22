@@ -114,10 +114,10 @@ async function firebase() {
     set: (p, d, merge = true) => soft(F.setDoc(F.doc(db, p), d, {merge}), p),
     del: p => soft(F.deleteDoc(F.doc(db, p)), p),
     // Waits for the server's answer (no 1.5 s shortcut) and throws if it refuses: for deletes that must be confirmed.
-    // Several writes that all happen or none do: [{path, update: whole fields}, {path, set: whole document}, {path, del: true}].
+    // Several writes that all happen or none do: [{path, update: whole fields}, {path, set: whole document}, {path, fields: whole fields, making the document if needed}, {path, del: true}].
     // Like set, it doesn't hang without a signal; wait = true waits for the server's answer and throws without one.
     async batch(ops, wait = false) {
-      const b = F.writeBatch(db); ops.forEach(o => { const r = F.doc(db, o.path); if (o.del) b.delete(r); else if (o.set) b.set(r, o.set); else b.update(r, o.update); });
+      const b = F.writeBatch(db); ops.forEach(o => { const r = F.doc(db, o.path); if (o.del) b.delete(r); else if (o.set) b.set(r, o.set); else if (o.fields) b.set(r, o.fields, {mergeFields: Object.keys(o.fields)}); else b.update(r, o.update); });
       if (!wait) return soft(b.commit(), ops[0].path);
       wlog(ops[0].path, 'sent');
       try { await Promise.race([b.commit(), new Promise((_, rej) => setTimeout(() => rej(new Error('no answer yet. It saves by itself when the connection is back, so check before trying again')), 15000))]); wlog(ops[0].path, 'saved'); } catch (e) { wlog(ops[0].path, 'failed', e); throw e; }
@@ -158,7 +158,7 @@ function demo() {
     async del(p) { delete data[p]; save(); },
     async pinTry() { return 0; },
     async delNow(p) { delete data[p]; save(); },
-    async batch(ops) { ops.forEach(o => { if (o.del) delete data[o.path]; else data[o.path] = o.set ? o.set : {...(data[o.path] || {}), ...o.update}; }); save(); },
+    async batch(ops) { ops.forEach(o => { if (o.del) delete data[o.path]; else data[o.path] = o.set ? o.set : {...(data[o.path] || {}), ...(o.fields || o.update)}; }); save(); },
     async setQuiet(p, d, merge = true) { data[p] = merge ? deepMerge(data[p] || {}, d) : d; save(); },
     async add(p, d) { const id = 'd' + Math.random().toString(36).slice(2, 9); data[p + '/' + id] = d; save(); return id; },
     seedOnce(fn) { if (data.__seeded) return; data.__seeded = true; fn(api); }

@@ -8,6 +8,7 @@ import {PLACES, KINDS, kindName, HANDOFF, placeWinners, matchPrizes, typeOrder, 
 import {rankClass} from './lib/scoring.js';
 import {shrinkPhoto} from './profile.js';
 import {ask} from './lib/ask.js';
+import {publicName} from './contacts.js';
 import {sponsorsOf, sponsorById, safeUrl as spUrl, MAKE, makeName, deliveryHTML} from './sponsors.js';
 import {keepSponsorPhoto, prizeThumb, varyLine} from './lib/prizephoto.js';
 import {eventDays} from './lib/regwindow.js';
@@ -292,7 +293,7 @@ async function saveEditor() {
   if (kept && live && keepSponsorPhoto(doc, live)) Object.assign(doc, {photoBy: 'sponsor', photoVary: !!live.photoVary});
   doc.inventoryId = $('#pz_inv')?.value || ''; if (p.stockTaken) doc.stockTaken = true;
   doc.make = $('#pz_make').checked ? {...(p.make || {}), needed: true, by: $('#pz_by').value || '', status: $('#pz_ms').value || 'todo'} : {needed: false};
-  if (doc.make.needed && doc.make.status !== (p.make?.status || 'todo')) Object.assign(doc.make, {at: Date.now(), who: G.user?.()?.email || ''});
+  if (doc.make.needed && doc.make.status !== (p.make?.status || 'todo')) Object.assign(doc.make, {at: Date.now(), who: publicName(), whoUid: G.user?.()?.uid || ''});
   const engF = [...document.querySelectorAll('#pzm [data-eng]')].filter(x => x.checked).map(x => x.dataset.eng), engC = $('#pz_engc').value.trim().slice(0, 80);
   doc.engrave = doc.kind === 'trophy' && (engF.length || engC) ? {fields: engF, custom: engC} : null;
   if (p.award?.type === 'common') return saveCommon(p, doc);
@@ -307,7 +308,7 @@ async function saveEditor() {
   if (cost || ST().costs?.[id] != null) await G.db().set(`contests/${ST().cid}/prizeCosts/${id}`, {cost}, false);
   if (doc.kind === 'egift') {
     const code = $('#pz_code').value.trim(), old = ST().codes?.[id];
-    if (code || old) await G.db().set(`contests/${ST().cid}/prizeCodes/${id}`, {code: code.slice(0, 200), terms: $('#pz_terms').value.trim().slice(0, 1000), expires: $('#pz_noexp').checked ? '' : $('#pz_exp').value || '', noExpiry: $('#pz_noexp').checked, by: G.user?.()?.email || '', at: Date.now()}, false);
+    if (code || old) await G.db().set(`contests/${ST().cid}/prizeCodes/${id}`, {code: code.slice(0, 200), terms: $('#pz_terms').value.trim().slice(0, 1000), expires: $('#pz_noexp').checked ? '' : $('#pz_exp').value || '', noExpiry: $('#pz_noexp').checked, by: publicName(), at: Date.now()}, false);
   }
   $('#pzm')?.remove(); G.toast('Prize saved.');
 }
@@ -449,7 +450,7 @@ async function change(t) {
     const tk = tickCopy(g), k = t.dataset.k, pl = Number(t.dataset.pl); tk[k] = t.checked ? [...new Set([...tk[k], pl])].sort() : tk[k].filter(x => x !== pl); return setTicks(g, tk); }
   if (a === 'showval') { await db.set('contests/' + cid, {prizeShowValue: t.checked}); return; }
   if (a === 'handoff') { const p = P().find(x => x.id === t.dataset.id), extra = G.full && !G.full() ? {} : await stockOnHandoff(p, t.value); await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {handoff: t.value, handoffAt: Date.now(), ...extra}); return; }
-  if (a === 'received') { const p = P().find(x => x.id === t.dataset.id); await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {make: {...(p?.make || {}), received: t.checked ? {at: Date.now(), by: G.user?.()?.email || ''} : null}}); return; }
-  if (a === 'make') { const p = P().find(x => x.id === t.dataset.id); await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {make: {...(p?.make || {}), status: t.value, at: Date.now(), who: G.user?.()?.email || ''}}); return; }
+  if (a === 'received') { const p = P().find(x => x.id === t.dataset.id); await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {make: {...(p?.make || {}), received: t.checked ? {at: Date.now(), by: publicName()} : null}}); return; }
+  if (a === 'make') { const p = P().find(x => x.id === t.dataset.id); await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {make: {...(p?.make || {}), status: t.value, at: Date.now(), who: publicName(), whoUid: G.user?.()?.uid || ''}}); return; }
   if (a === 'tracking') { await db.set(`contests/${cid}/prizes/${t.dataset.id}`, {tracking: t.value.trim().slice(0, 80)}); return; }
 }

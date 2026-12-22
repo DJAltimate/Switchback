@@ -4,6 +4,7 @@ import {seasonStatus, seasonIdOf, bucketSeasons, suggestName, defaultRange, firs
 import {listOrder} from './lib/recap.js';
 import {doneOr} from './recapcard.js';
 import {ask} from './lib/ask.js';
+import {publicName} from './contacts.js';
 import {watchSponsors, onSponsors, sponsorStrip} from './sponsors.js';
 import {initRulesets, standards, rulesetsAdmin, rulesetsCard, watchForComp, rulesetClick, rulesetInput, readRulesetForm, defaultScoring} from './rulesets.js';
 import {seasonStandings, titleOf, driverOf, DEFAULT_POINTS} from './lib/season.js';
@@ -857,10 +858,10 @@ export async function orgClick(e) {
     await G.db().set('seasons/' + se.id, {series: seriesList(se).filter(r => r.id !== x.id)}); XEDIT = null; G.toast('Series deleted.'); compRedraw?.(); return; }
   if (t.dataset.o === 'tiedecide') { const ids = t.dataset.d.split('|'), how = t.dataset.how, w = t.dataset.w || '';
     const names = ids.length; if (!confirm(how === 'co' ? `Make all ${names} tied drivers co-champions?` : 'Record this driver as the run-off winner and champion?')) return;
-    try { await G.db().set('seasons/' + t.dataset.se, {ties: {[t.dataset.k]: {how, winner: how === 'runoff' ? w : '', drivers: ids, by: G.user()?.email || '', at: Date.now()}}}); G.toast('Tie decided.'); clearSeasonCache(); }
+    try { await G.db().set('seasons/' + t.dataset.se, {ties: {[t.dataset.k]: {how, winner: how === 'runoff' ? w : '', drivers: ids, by: publicName(), at: Date.now()}}}); G.toast('Tie decided.'); clearSeasonCache(); }
     catch (x) { G.toast('Could not save: ' + (x.message || x)); } return; }
   if (t.dataset.o === 'tieclear') { if (!confirm('Undo this tie decision? The title shows as tied again until you decide.')) return;
-    await G.db().set('seasons/' + t.dataset.se, {ties: {[t.dataset.k]: {how: '', winner: '', drivers: [], by: G.user()?.email || '', at: Date.now()}}}); clearSeasonCache(); return; }
+    await G.db().set('seasons/' + t.dataset.se, {ties: {[t.dataset.k]: {how: '', winner: '', drivers: [], by: publicName(), at: Date.now()}}}); clearSeasonCache(); return; }
   if (t.dataset.o === 'seasonsave') { await saveSeason(t.dataset.id, t.dataset.c); return; }
   if (t.dataset.o === 'seasondel') { const s = seasonById(t.dataset.id), n = (G.contests() || []).filter(e => e.seasonId === t.dataset.id).length;
     if (!s || !confirm(`Delete the season "${s.name}"?${n ? ` Its ${n} event${n > 1 ? 's' : ''} will go in whichever season ${n > 1 ? 'their dates fall' : 'its date falls'} in, or none.` : ''} Results aren’t deleted.`)) return;

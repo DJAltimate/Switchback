@@ -75,7 +75,7 @@ await page.check('[data-rself=ksjan]'); await page.check('[data-rself=kmjan]'); 
 await next(); await page.waitForFunction(() => document.querySelector('#rmsg')?.innerText.includes('other dates'), null, {timeout: 12000}); await settle();
 const j = await entry('jan'), f = await entry('feb'), m = await doc(`contests/mar/requests/${me}`), s = await doc(`seriesSubs/pr~w1~${me}`);
 check(j?.counts.ksjan === 1 && j.counts.kmjan === 1, 'this date is saved');
-check(f?.counts.xfeb === 1 && Object.keys(f.counts).length === 1 && f.answers.qlunch === 'Yes' && f.judge === 'learn' && f.kidIds?.length === j.kidIds?.length, 'February gets its own entry, with its own class ids, same answers');
+const fc = await doc(`contests/feb/contacts/${me}`); check(f?.counts.xfeb === 1 && Object.keys(f.counts).length === 1 && fc?.answers?.qlunch === 'Yes' && f.answers.qlunch === undefined && f.answers.prev === 'No' && f.judge === 'learn' && f.kidIds?.length === j.kidIds?.length, 'February gets its own entry, with its own class ids, same answers');
 check(m?.entry?.counts?.ksmar === 1 && m.entry.counts.kmmar === 1 && m.uid === me, 'March, not open yet, is saved as a request');
 check([j, f, m?.entry].every(e => e && !('email' in e)) && (await doc(`contests/jan/contacts/${me}`))?.email === 'admin@example.com' && (await doc(`contests/feb/contacts/${me}`))?.email === 'admin@example.com', 'the email is kept apart from the registrations');
 check(s?.seriesId === 'w1' && s.compId === 'pr', 'the whole-series sign-up is saved');

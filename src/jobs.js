@@ -4,7 +4,7 @@
 //   GET  /api/backups (admin)         list backups;  GET /api/backups/<name> (admin) download one;  POST /api/backups (admin) back up now
 //   cron (every 10 min)              results and prizes emails that are due (resultsmail.js), then registration timing (regjobs.js),
 //                                     then multi-date registration (multijobs.js)
-//   cron (every 10 min), last        drivers' emails of events not done yet move to their own records (contacts.js)
+//   cron (every 10 min), last        contact details are moved to their own records (contacts.js)
 //   cron (nightly)                    back up everything to R2, keep 30 days, and sweep every open registration's waitlist.
 import {digestTick} from './sponsorupdate.js';
 import {hasSA, getDoc, listDocs, patchDoc, allDocs} from './gfs.js';
@@ -13,7 +13,7 @@ import {regChanged} from './regchange.js';
 import * as gfs from './gfs.js';
 import {regState} from '../public/lib/regwindow.js';
 import {regTick} from './regjobs.js';
-import {emailsTick, moveEmails, emailOf, sweep, SWEEP_COST} from './contacts.js';
+import {tidyTick, moveDetails, emailOf, sweep} from './contacts.js';
 import {resultsTick} from './resultsmail.js';
 import {multiTick} from './multijobs.js';
 import {sponsorTick} from './sponsorjobs.js';
@@ -47,8 +47,8 @@ export async function syncContest(env, cid, site, moved = []) {
       <p><a href="${site}/#/c/${cid}/register">See your registration</a></p></div>`);
   }
   if (done.length) await mail(env, env.ADMIN_EMAIL || env.BUG_EMAIL, `Waitlist: ${done.length} moved in at ${c.name}`, `<div style="font-family:system-ui,sans-serif"><p>Moved in from the waitlist:</p><ul>${done.map(d => `<li>${esc(d.e.name)}: ${esc((classes.find(x => x.id === d.classId) || {}).name)}</li>`).join('')}</ul></div>`);
-  // An older copy of the app still saves the email in the registration: move it to where only organizers can read it.
-  if (c.emailsAt) await moveEmails(env, cid, 'entries', entries).catch(() => {});   // changed meanwhile: next sync
+  // An older copy of the app still saves the email and form answers in the registration: move them to the contact record.
+  if (c.tidyAt) await moveDetails(env, cid, 'entries', entries).catch(() => {});   // changed meanwhile: next sync
   // Someone already checked in who gets a spot needs their new entry ticked at the desk, like any other change.
   for (const d of done.filter(d => d.e.present).slice(0, 3)) await regChanged(env, gfs, cid, d.e.id, site).catch(() => {});
   return {moved: done.length};
@@ -59,7 +59,7 @@ export async function onRegSync({request, env}) {
   if (!/^[\w-]{1,80}$/.test(b.cid || '')) return json({error: 'bad request'}, 400);
   const moved = (Array.isArray(b.moved) ? b.moved : []).slice(0, 5).filter(m => /^[\w-]{1,128}$/.test(m?.entryId || '') && /^[\w-]{1,40}$/.test(m?.classId || ''));
   // A judge just unlocked: work out whether they are also one of the drivers under another account.
-  if (b.judge) { try { const c = await getDoc(env, `contests/${b.cid}`); if (c?.emailsAt) await sweep(env, c); return json({ok: true}); } catch (e) { return json({error: e.message}, 500); } }
+  if (b.judge) { try { const c = await getDoc(env, `contests/${b.cid}`); if (c?.tidyAt) await sweep(env, c); return json({ok: true}); } catch (e) { return json({error: e.message}, 500); } }
   try { return json(await syncContest(env, b.cid, new URL(request.url).origin, moved)); } catch (e) { return json({error: e.message}, 500); }
 }
 
@@ -111,12 +111,11 @@ export async function scheduled(event, env, ctx) {
       try { await resultsTick(env, Date.now(), budget); } catch (e) {}
       if (budget.left >= 20) { try { await regTick(env, Date.now(), budget); } catch (e) {} }
       if (budget.cs) { try { await multiTick(env, Date.now(), budget, budget.cs); } catch (e) {} }
-      if (budget.cs) { try { await emailsTick(env, Date.now(), budget, budget.cs); } catch (e) {} }
+      if (budget.cs) { try { await tidyTick(env, Date.now(), budget, budget.cs); } catch (e) {} }
       return;
     }
     if (event.cron === env.CRON_SWEEP || /^30 /.test(event.cron || '')) {
-      try { if (hasSA(env)) { const cs = await listDocs(env, 'contests'), open = cs.filter(x => regState(x).open); for (const c of open) await syncContest(env, c.id, env.SITE_URL || 'https://events.minirockrumble.com');
-        let left = 46 - 5 * open.length; for (const c of cs.filter(x => x.emailsAt && regState(x).why !== 'ended')) { if ((left -= SWEEP_COST) < 0) break; await sweep(env, c).catch(() => {}); } } } catch (e) {}
+      try { if (hasSA(env)) { const cs = await listDocs(env, 'contests'); for (const c of cs.filter(x => regState(x).open)) await syncContest(env, c.id, env.SITE_URL || 'https://events.minirockrumble.com'); } } catch (e) {}
       return;
     }
     if (!hasSA(env) || !env.BACKUPS) return;   // not set up yet

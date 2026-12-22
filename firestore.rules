@@ -186,7 +186,7 @@ service cloud.firestore {
     // Site settings, such as the plan tier presets: admins write, anyone signed in reads.
     // Nothing is stored here: the server asks for it to tell whether these rules are published yet (src/contacts.js).
     match /rulesVersion/{v} {
-      allow get: if v == 'contacts';
+      allow get: if v in ['contacts', 'answers'];
     }
     match /config/{doc} {
       allow read: if signedIn();
@@ -461,11 +461,11 @@ service cloud.firestore {
               && request.resource.data.counts.size() == 0 && request.resource.data.withdrawn == true);
         allow delete: if isStaff(cid);
       }
-      // Drivers' and judges' emails, apart from their registrations: the person, the organizers, and moderators with
+      // Drivers' and judges' emails, and drivers' form answers, apart from their registrations: the person, the organizers, and moderators with
       // "Driver contact details" can read them.
       match /contacts/{uid} {
         allow read: if (signedIn() && request.auth.uid == uid) || can(cid, 'contacts');
-        allow create, update: if request.resource.data.keys().hasOnly(['email', 'at']) && request.resource.data.email is string && request.resource.data.email.size() <= 200
+        allow create, update: if request.resource.data.keys().hasOnly(['email', 'at', 'answers']) && request.resource.data.get('answers', {}) is map && request.resource.data.get('answers', {}).size() <= 40 && request.resource.data.email is string && request.resource.data.email.size() <= 200
           && ((signedIn() && request.auth.uid == uid && request.auth.token.email_verified == true && request.resource.data.email == request.auth.token.email) || isStaff(cid));
         allow delete: if isStaff(cid);
       }

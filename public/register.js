@@ -230,7 +230,7 @@ async function submitReg(form) {
   const more = quickOn(c) ? await moreDatesCheck(r, entry) : null; if (typeof more === 'string') return bad(more);
   msg.innerHTML = '<p class="muted">Saving…</p>';
   try {
-    await saveWithEmail(G.db, G.ST.cid, G.user.uid, G.user.email, `contests/${G.ST.cid}/entries/${G.user.uid}`, entry);
+    await saveWithEmail(G.db, G.ST.cid, G.user.uid, G.user.email, `contests/${G.ST.cid}/entries/${G.user.uid}`, entry, true);
     await ssSaveFromForm(G.user.uid, entry, ssSnap).catch(e => G.toast('Show and Shine entry not saved: ' + e.message));
     claimNumbers(c, nums).catch(() => {});
     saveTruckNumbers(classNums);
