@@ -1,6 +1,7 @@
 // Built-in rulesets. Point values come from each organization's published rules (see `source` and `checked`).
 // Summaries are short paraphrases for judges and drivers; the organization's own rulebook is the authority.
-// Rules change: re-check the source before a sanctioned event.
+// Rules change: re-check the source before a sanctioned event. Admins update these in the app (Admin > Rulesets, which
+// saves to standards/{id}); once published there, that version is used instead of the one in this file.
 //
 // Fields map onto contest settings:
 //   scoreButtons  judge buttons (negative pts = awards such as gate progress, positive = penalties)

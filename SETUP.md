@@ -125,10 +125,12 @@ The `*.workers.dev` address keeps working as a backup.
 ## Rulesets
 
 - Setup → Scoring → **Start from a ruleset**: SORRCA (June 2024), WRCCA (2024-25), RCMCCA (2025) and W.E. R.C. Rock (2024) are built in. Apply loads their scoring buttons, time limit, point out and DNF rules plus a plain-language summary, then press Save.
-- **Save this scoring as a ruleset** stores the current contest's scoring under a name (for example Mini Rock Rumble) so any contest can reuse it.
+- **Save this scoring as a ruleset** stores the current contest's scoring under a name for that competition's events. Using a name you already have updates that ruleset.
+- **Admin → Rulesets** manages the standard list: edit, save a draft, publish a new version, see earlier versions, note when you last checked the rulebook, add or retire one. Published versions are saved in `standards` and replace the built-in ones in `public/lib/rulesets.js`; drafts are in `rulesetDrafts`.
+- **Competition page → Rulesets** (organizers) manages that competition's own: copy a standard one, edit, duplicate, delete, and pick which one new events start with. Other competitions can't see them.
+- Events keep their own copy of the scoring. When a ruleset changes, the organizer picks which upcoming events to update (or answers the notice on the event's Setup). Events with scores or an open judge card keep their rules.
 - Scoring now separates awards (negative points such as gate progress) from penalties. Point out counts penalty points only, and a DNF can be scored as a fixed number plus progress, as these rulebooks do.
 - Not automated: SORRCA scale points, W.E. R.C. Rock realism bonuses, WRCCA tie-breaks by best course. Add those by editing scores.
-- **Re-paste `firestore.rules`** into Firebase and publish (adds `rulesets`).
 - Point values were checked on 2026-12-06 from the sources linked in `public/lib/rulesets.js`. Rules change: re-check before a sanctioned event.
 
 ## Competitions, moderators and registration forms
