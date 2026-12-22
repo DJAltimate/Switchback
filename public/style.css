@@ -676,7 +676,10 @@ a.ms-run{display:flex;gap:10px;align-items:center;color:inherit;text-decoration:
   body:has(.jl:not(.jlmenu)) .judgev .jlg .jvoidrow{display:none}.jlg .jlbtns{flex-direction:row}.judgev .jlg .timer{font-size:40px}.jlg .gpn{min-height:15px;font-size:12px}}
 .gwrap{flex-wrap:wrap}.gwrap .gchip{flex:0 0 46px}
 .cmpr.gcl{grid-template-columns:1fr 28px}.cmpr.gcd{display:block}.cmpr.gcd .row{margin-top:6px}
-.judgev .jlg .jlfoot .btn.big{min-width:0;white-space:normal;line-height:1.1}.jlg .jlpause[hidden]{display:none}
-/* Pause is pressed in a hurry: a bigger target than Menu, with a gap between them. */
-.judgev .jl .jlbtns{gap:8px}.judgev .jl .jlpause{min-width:104px;min-height:54px;font-size:19px;border-width:2px}
-@media(max-height:640px){.jl:not(.jlg) .jlrows{grid-template-rows:repeat(var(--n),minmax(50px,1fr))}.judgev .jl .jlbtns{gap:4px}.judgev .jl .jlpause{min-width:96px;min-height:44px}.judgev .jl .jlfoot .btn.big{min-height:48px}.judgev .jlg .jlpause{min-width:84px;min-height:48px}}
+.judgev .jl .jlfoot .btn.big{min-width:0;white-space:normal;line-height:1.1}.jlg .jlpause[hidden]{display:none}
+/* Menu is in the top left corner, on the sync line. Pause is pressed in a hurry: it has the right of the header to itself. */
+.jltop{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 2px 4px}.jltop .syncrow{margin:0}
+.judgev .jl .jlbtns{align-self:center}.judgev .jl .jlpause{min-width:112px;min-height:64px;font-size:20px;border-width:2px}
+@media(max-height:640px){.jl:not(.jlg) .jlrows{grid-template-rows:repeat(var(--n),minmax(50px,1fr))}.judgev .jl .jlpause{min-width:100px;min-height:50px}.judgev .jl .jlfoot .btn.big{min-height:48px}.jltop{margin-bottom:2px}.jltop .jlmenu-b{min-height:32px;padding:4px 14px}}
+/* The sync line already says when the phone is offline, so the banner doesn't take room from the scoring rows. */
+body:has(.jl:not(.jlmenu)) #net:is(.off,.on){display:none}

@@ -56,11 +56,14 @@ await edit({
 const go = async h => { await page.goto(base + '#/c/gg/' + h); }, tap = s => page.click(s), fits = () => page.evaluate(() => { const r = document.querySelector('.jlrows'); return r.scrollHeight <= r.clientHeight + 1 && document.documentElement.scrollHeight <= innerHeight + 1 && document.documentElement.scrollWidth <= innerWidth; });
 // Closing and reopening the app; demo sign-in doesn't survive a reload, so sign in again.
 const reopen = async () => { await page.goto(base + '#/signin'); await page.reload(); await page.click('[data-a=google]'); await page.waitForFunction(() => !location.hash.startsWith('#/signin')); await go('judge'); };
+// Menu is in the top left corner and Pause on the right, far enough apart not to be tapped by mistake.
+const apart = () => page.evaluate(() => { const m = document.querySelector('.jlmenu-b').getBoundingClientRect(), p = document.querySelector('#pausebtn').getBoundingClientRect(); return m.left < 30 && m.top < 30 && p.left - m.right > 100 && p.width >= 96 && p.height >= 48; });
 const score = async () => Number(await page.innerText('#tot'));
 
 // Off: the card is the one judges know, and nothing about gates is saved.
 await go('judge'); await page.waitForSelector('[data-a=jp][data-b=prog]');
-check(!(await page.$('.gstrip')) && (await page.$$('.jlrow')).length === 6, 'off by default: the usual six rows, no gates');
+check(!(await page.$('.gstrip')) && (await page.$$('.jlrow')).length === 6, 'off by default: the usual six rows, no gates'); check(await apart(), 'Menu is top left, away from Pause');
+await page.setViewportSize({width: 375, height: 548}); check(await fits() && await apart(), 'the usual card fits an iPhone SE'); await shot('usual-se'); await page.setViewportSize({width: 390, height: 844}); await shot('usual');
 await tap('[data-a=jp][data-b=prog]'); await page.waitForTimeout(100); { const c = await mine('A'); check(c.counts.prog === 1 && !('gates' in c), 'and nothing about gates is saved'); }
 // Turned on during a run: that run carries on as it was.
 await edit({[E]: {gateScoring: true}}); await page.waitForTimeout(300); await reopen(); await page.waitForSelector('[data-a=jp][data-b=prog]'); check(!(await page.$('.gstrip')), 'a run already being scored isn\u2019t switched');
@@ -85,7 +88,7 @@ await tap('#gc_2'); await page.waitForSelector('#gc_2.sel'); check(await fits(),
 await until(async () => /gate 5 ✓/.test(await page.innerText('#gpn')) && await score() === 3, 'fixed: both judges agree and the score follows');
 await reopen(); await page.waitForSelector('.gstrip'); check(await score() === 3 && (await page.$$('.gchip.c')).length === 4, 'a reload keeps the gates');
 // No signal: taps still land on this phone.
-await ctx.setOffline(true); await tap('.gact .gmain'); check((await mine('B')).gates === 'ccccc...' && /Offline/.test(await page.innerText('#syncrow')), 'gates can be marked with no signal'); await ctx.setOffline(false); await tap('#gc_4'); await tap('[data-a=gmark][data-v="."]');
+await ctx.setOffline(true); await tap('.gact .gmain'); check((await mine('B')).gates === 'ccccc...' && /Offline/.test(await page.innerText('#syncrow')) && await fits(), 'gates can be marked with no signal, and the card still fits'); await ctx.setOffline(false); await tap('#gc_4'); await tap('[data-a=gmark][data-v="."]');
 // Jumping ahead, and taking it back.
 await tap('#gc_6'); await tap('[data-a=gmark][data-v=c]'); check((await mine('B')).gates === 'ccccssc.', 'clearing gate 7 from gate 5 marks 5 and 6 skipped');
 await tap('#gc_6'); await tap('[data-a=gmark][data-v="."]'); for (const i of [5, 4]) { await tap('#gc_' + i); await tap('[data-a=gmark][data-v="."]'); } check((await mine('B')).gates === 'cccc....' && await score() === 3, 'and each can be put back');
@@ -112,7 +115,7 @@ await until(async () => { const s = await get(E + '/scores/B'); return s.gates =
 // One judge, on an iPhone SE, with 30 gates and a point out.
 await page.setViewportSize({width: 375, height: 548});
 await edit({[E]: {judgesPerRun: 1, pointOut: 40, courses: [{id: 'c1', name: 'Course 1', gateCount: 30}]}, [E + '/runs/C']: going()}); await go('judge'); await page.waitForSelector('#gc_29');
-check(await fits(), '30 gates fit an iPhone SE'); await clear(11); await page.waitForTimeout(100);
+check(await fits() && await apart(), '30 gates fit an iPhone SE'); await tap('[data-a=jchrome]'); check(await page.isVisible('a[href="#/c/gg/info"]'), 'Menu still opens the tabs'); await tap('[data-a=jchrome]'); await clear(11); await page.waitForTimeout(100);
 check(await page.$eval('#gc_11', e => { const a = e.getBoundingClientRect(); return a.left > 0 && a.right < innerWidth; }), 'the strip follows the driver to gate 12'); await shot('se');
 await tap('#gc_16'); await tap('[data-a=gmark][data-v=c]'); await until(async () => /POINT OUT/.test(await text()), 'five gates passed over reach the point out');
 await tap('[data-a=jundo]'); await page.waitForSelector('.gstrip'); await until(async () => (await get(E + '/runs/C')).stoppedMs === null && (await get(E + '/scores/C')).gates === 'c'.repeat(11) + '.'.repeat(19), 'undo takes back the tap and restarts the clock');
