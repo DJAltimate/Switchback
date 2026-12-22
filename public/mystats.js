@@ -3,6 +3,7 @@ import {fmtTime} from './lib/scoring.js';
 import {pedigreeFrom, mergePedigree, pedigreeLine, recordOf, recordTotals, ownerMark} from './lib/pedigree.js';
 import {myLines, driversOf, summary, compareTrucks, truckTitles, runReport, finished, MIN_RUNS} from './lib/driverstats.js';
 import {cardPage, refreshCard} from './drivercard.js';
+import {rivalsPage} from './rivals.js';
 import {announced} from './lib/awards.js';
 import {driverBadges, badgeLines, badgeNews, KEEPER} from './lib/badges.js';
 import {initGoalSetup, loadGoals, loadSetups, goalsHTML, setupHTML, formOpen, closeForm} from './goalsetup.js';
@@ -78,6 +79,7 @@ export async function statsPage(app, p, unsubs) {
   if (AT !== here) { window.scrollTo(0, 0); NEWS = {}; closeForm(); if (D) D.extra = D.goals = null; }   // a new visit, perhaps opened from far down another page
   AT = here;
   if (V.page === 'card') { D = null; return cardPage(app, unsubs, `${back('#/me', 'My garage')}<h1>Driver card</h1>${tabs('card')}`); }
+  if (V.page === 'rivals') { D = null; return rivalsPage(app, unsubs, `${back('#/me', 'My garage')}<h1>Rivals</h1>${tabs('rivals')}`); }
   if (D) draw(); else app.innerHTML = '<div class="card"><h1>My stats</h1><p class="muted">Loading\u2026</p></div>';
   let turn = 0;
   const load = async () => {
@@ -102,7 +104,7 @@ function draw() {
   app.innerHTML = V.page === 'badges' ? badgesHTML() : V.page === 'goals' ? goalsPage() : V.page === 'run' ? runHTML() : V.page === 'truck' ? truckHTML() : V.page === 'trucks' ? trucksHTML() : statsHTML();
 }
 const back = (href, label) => `<p><a href="${href}">\u2190 ${label}</a></p>`;
-const tabs = on => `<div class="tabs"><a class="tab ${on === 'stats' ? 'on' : ''}" href="#/me/stats">Stats</a><a class="tab ${on === 'badges' ? 'on' : ''}" href="#/me/badges">Badges</a><a class="tab ${on === 'goals' ? 'on' : ''}" href="#/me/goals">Goals</a><a class="tab ${on === 'trucks' ? 'on' : ''}" href="#/me/trucks">Compare trucks</a><a class="tab ${on === 'card' ? 'on' : ''}" href="#/me/card">Driver card</a></div>`;
+const tabs = on => `<div class="tabs"><a class="tab ${on === 'stats' ? 'on' : ''}" href="#/me/stats">Stats</a><a class="tab ${on === 'badges' ? 'on' : ''}" href="#/me/badges">Badges</a><a class="tab ${on === 'goals' ? 'on' : ''}" href="#/me/goals">Goals</a><a class="tab ${on === 'trucks' ? 'on' : ''}" href="#/me/trucks">Compare trucks</a><a class="tab ${on === 'rivals' ? 'on' : ''}" href="#/me/rivals">Rivals</a><a class="tab ${on === 'card' ? 'on' : ''}" href="#/me/card">Driver card</a></div>`;
 const pick = (key, label, opts, val) => `<label class="ms-pick"><span class="sub">${label}</span><select data-dst="${key}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === val ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
 const empty = '<div class="card"><p><b>No results yet.</b></p><p class="sub">Your stats start with your first scored run. Runs count once the organizer marks that class\u2019s results final.</p></div>';
 

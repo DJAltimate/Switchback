@@ -311,6 +311,19 @@ service cloud.firestore {
       allow update: if signedIn() && resource.data.uid == request.auth.uid && okCard(request.resource.data);
       allow delete: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin());
     }
+    // Rivals: one driver asks another; only those two can read it. The one asked accepts or declines. A declined request
+    // stays, so the same driver can't ask again unless the other one removes it.
+    match /rivals/{id} {
+      allow read: if signedIn() && (resource.data.from == request.auth.uid || resource.data.to == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.keys().hasOnly(['from', 'to', 'status', 'at'])
+        && request.resource.data.from == request.auth.uid && request.resource.data.to is string && request.resource.data.to != request.auth.uid
+        && request.resource.data.status == 'asked' && request.resource.data.at is number
+        && id == request.resource.data.from + '~' + request.resource.data.to
+        && !exists(/databases/$(database)/documents/rivals/$(request.resource.data.to + '~' + request.resource.data.from));
+      allow update: if signedIn() && resource.data.to == request.auth.uid && resource.data.status == 'asked'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status in ['on', 'declined'];
+      allow delete: if signedIn() && (resource.data.to == request.auth.uid || (resource.data.from == request.auth.uid && resource.data.status != 'declined'));
+    }
     // Reserved car numbers: numbers/{compId}~{classId}~{num}. Anyone can see who holds a number. A driver claims a free
     // number for themselves (or their youth driver); the holder can update or give it up; organizers manage them all.
     match /numbers/{id} {

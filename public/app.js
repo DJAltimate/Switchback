@@ -23,6 +23,7 @@ import {classUsage, splitRequest, placeInLine} from './lib/waitlist.js';
 import {qrSVG} from './lib/qr.js';
 import {initMyStats, statsPage} from './mystats.js';
 import {initDriverCard, publicCard} from './drivercard.js';
+import {initRivals} from './rivals.js';
 import {resultChanges, stable} from './lib/driverstats.js';
 import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile, shrinkPhoto, carNum, buildSaved} from './profile.js';
 import {SLOTS, slotOf, mapsToNotes, parseWav, fromB64} from './lib/sounds.js';
@@ -54,6 +55,7 @@ async function main() {
   { const w = db.watch.bind(db); db.watch = (p, cb) => w(p, v => { feedSeen(p); cb(v); }); }
   initBugs({db: () => db, user: () => user, esc, toast, state: diagState});
   initDriverCard({db: () => db, user: () => user, esc, toast, ask, sk: skLines, seasons: () => allSeasons().filter(s => s.published), contestsReady: () => !!CONTESTS, onContests});
+  initRivals({db: () => db, user: () => user, esc, toast, contestsReady: () => !!CONTESTS, onContests});
   initMyStats({db: () => db, user: () => user, esc, toast, seasons: () => allSeasons().filter(s => s.published), seasonsNow: () => allSeasons().filter(s => s.published && !s.final && seasonStatus(s, todayDate()) !== 'past').sort((a, b) => String(a.start).localeCompare(String(b.start))), contests: () => CONTESTS || [], contestsReady: () => !!CONTESTS, onContests, onComps, seasonKey: c => contestSeasonId(c), seasonName: id => seasonById(id)?.name || '', titles: titlesOf, onTeam: onTeamOf, today: todayDate, seasonOver: id => { const s = seasonById(id); return !!s && (!!s.final || seasonStatus(s, todayDate()) === 'past'); }});
   initProfile({db: () => db, user: () => user, hello: (f, l) => setHelloName(f, l), esc, toast, contests: () => CONTESTS || [], rankClass, fmtTime, state: ST, isOrg: () => !!user?.admin || myComps().length > 0});
   document.addEventListener('click', e => { const t = e.target.closest?.('[data-a],[data-bug],button,a.tab'); if (t) blog('tap ' + (t.dataset.a || t.dataset.bug || '') + ' "' + (t.textContent || '').trim().slice(0, 30) + '"'); }, true);
@@ -130,7 +132,7 @@ function route() {
   ST_last = null; applyTheme(''); { const bk = $('#brk'); if (bk) bk.hidden = true; } document.documentElement.style.removeProperty('--acc');
   if (p[0] === 'signin') return signInPage();
   if (p[0] === 'bugs') return bugsPage(app, unsubs);
-  if (p[0] === 'me' && ['stats', 'badges', 'goals', 'trucks', 'truck', 'run', 'card'].includes(p[1])) return statsPage(app, p, unsubs);
+  if (p[0] === 'me' && ['stats', 'badges', 'goals', 'trucks', 'truck', 'run', 'card', 'rivals'].includes(p[1])) return statsPage(app, p, unsubs);
   if (p[0] === 'me') return profilePage(app);
   if (p[0] === 'd') return publicCard(app, p[1], unsubs);
   if (p[0] === 'apply') return applyPage(app, unsubs);

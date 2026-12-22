@@ -620,6 +620,30 @@ test('driver cards: anyone with the link reads one, nobody lists them, only its 
   await assertSucceeds(setDoc(d(me, id), card));
   await assertSucceeds(deleteDoc(d(as(users.admin), id)));
 });
+test('rivals: one asks, only the other can accept, only those two can read it', async () => {
+  const a = as(users.driver), b = as(users.driver2), id = 'rivals/driver1~driver2', back = 'rivals/driver2~driver1', ask = { from: 'driver1', to: 'driver2', status: 'asked', at: NOW };
+  await assertFails(setDoc(d(a, id), { ...ask, status: 'on' }), 'can\'t accept for them');
+  await assertFails(setDoc(d(b, id), ask), 'can\'t ask as somebody else');
+  await assertFails(setDoc(d(a, 'rivals/x'), ask), 'one request per pair');
+  await assertFails(setDoc(d(a, id), { ...ask, name: 'Pat' }), 'no extra fields');
+  await assertFails(setDoc(d(a, 'rivals/driver1~driver1'), { ...ask, to: 'driver1' }));
+  await assertSucceeds(setDoc(d(a, id), ask));
+  await assertSucceeds(getDoc(d(b, id)));
+  await assertSucceeds(getDocs(query(collection(b, 'rivals'), where('to', '==', 'driver2'))));
+  await assertFails(getDocs(collection(b, 'rivals')), 'no listing');
+  await assertFails(getDoc(d(anon(), id)));
+  await assertFails(getDoc(d(as(users.mod), id)), 'organizers can\'t see rivals');
+  await assertFails(setDoc(d(b, back), { ...ask, from: 'driver2', to: 'driver1' }), 'not twice');
+  await assertFails(updateDoc(d(a, id), { status: 'on' }), 'the asker can\'t accept');
+  await assertFails(updateDoc(d(b, id), { status: 'on', at: 1 }));
+  await assertSucceeds(updateDoc(d(b, id), { status: 'declined' }));
+  await assertFails(deleteDoc(d(a, id)), 'can\'t clear a no and ask again');
+  await assertFails(updateDoc(d(b, id), { status: 'on' }));
+  await assertSucceeds(deleteDoc(d(b, id)));
+  await assertSucceeds(setDoc(d(a, id), ask));
+  await assertSucceeds(updateDoc(d(b, id), { status: 'on' }));
+  await assertSucceeds(deleteDoc(d(a, id)));
+});
 test('garage: profile and truck fields are limited', async () => {
   const me = as(users.driver);
   await assertSucceeds(setDoc(d(me, 'profiles/driver1'), { first: 'Pat', last: 'D', carNumber: '7', updatedAt: NOW }));
