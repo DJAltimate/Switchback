@@ -15,6 +15,8 @@ import {formOf, fieldsHTML, readAnswer, missingAnswers, cleanAnswers, answersTex
 import {cardSig, compareCards, canFinalize} from './lib/twojudge.js';
 import {BUILD} from './build.js';
 import {paint, afterPaint} from './lib/paint.js';
+import {initBoard, exportCSV, exportText, resultsExtras, shareResult, podium, boardHTML} from './board.js';
+import {initPush, isIOS, standalone, pushCard, pushState, pushOn, pushTest, pushOff} from './push.js';
 import {initAudio, audioState, oscCapture, oscTake, pauseSnd, resumeSnd, sset, saveSnd, audio, unlockAudio, stopPack, followPack, stopPreview, previewSlot, beepLow, beepHigh, clink, warnTick, doubleBeep, buzzerEnd, pointOutSnd, submitChime, undoBloop, dingDong, onDeckChime, deckSnd, reliefAlert, checkTick, presentTick, popNew, sndPanel, runSounds, resultSounds} from './audio.js';
 import {planSchedule, cycleTimes, orderChanged, sameFamily, openSeats} from './lib/schedule.js';
 import {ROSTER, judgeStatus, nextRun, sortRoster} from './lib/roster.js';
@@ -55,6 +57,8 @@ function disp(name) { const p = String(name).trim().split(/\s+/); return p.lengt
 async function main() {
   db = await init();
   initAudio({db: () => db, ST: () => ST, now: () => now(), counting: () => !!CD?.t});
+  initPush({db: () => db, ST: () => ST, user: () => user, toast: (...x) => toast(...x)});
+  initBoard({ST: () => ST, user: () => user, toast: (...x) => toast(...x), CAN: p => CAN(p), STAFF: () => STAFF(), dateStr: c => dateStr(c), dn: x => dn(x), isMe: u => isMe(u)});
   // Every live feed notes when it last delivered data, so a bug report can show a stalled feed.
   { const w = db.watch.bind(db); db.watch = (p, cb) => w(p, v => { feedSeen(p); cb(v); }); }
   initBugs({db: () => db, user: () => user, esc, toast, state: diagState});
@@ -1250,63 +1254,6 @@ document.addEventListener('click', async e => {
   function snooze(days) { try { localStorage.setItem('sb_inst_snooze', String(Date.now() + days * 864e5)); } catch (x) {} }
 });
 
-// ---- phone alerts (Web Push) ----
-const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-const pushOK = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-function pushCard() {
-  let inner;
-  if (!user) inner = 'Sign in to get a phone alert when your run moves or you’re up.';
-  else if (!pushOK() && isIOS && !standalone()) inner = '<b>Get alerts on iPhone:</b> tap the Share button, then <b>Add to Home Screen</b>. Open Switchback from your home screen, come back to this tab and tap <b>Turn on phone alerts</b>.';
-  else if (!pushOK()) inner = 'This browser can’t show phone alerts. Keep this page open and it will chime instead.';
-  else if (Notification.permission === 'denied') inner = 'Alerts are blocked for this site. Allow notifications for it in your phone’s settings, then come back here.';
-  else if (ST.pushOn) inner = '✓ Phone alerts are on for this device. <button class="btn sm" data-a="pushtest">Send me a test alert</button> <button class="btn sm" data-a="pushoff">Turn off</button><div id="pushres" class="sub" role="status"></div>';
-  else inner = 'Get a phone alert when your run order changes, when you’re 2 runs away, and when you’re up. <button class="btn pri sm" data-a="pushon">Turn on phone alerts</button>';
-  return `<div class="card pushcard" id="pushcard">${inner}</div>`;
-}
-async function pushState() {
-  if (!pushOK() || !user) return;
-  try { const reg = await navigator.serviceWorker.getRegistration(); const s = await reg?.pushManager.getSubscription(); const on = !!s && Notification.permission === 'granted';
-    if (on !== !!ST.pushOn) { ST.pushOn = on; const el = $('#pushcard'); if (el) el.outerHTML = pushCard(); }
-    // Organizers' alert addresses carry their email, so sponsor updates can reach them.
-    if (on && ST.staffOn && user.email && !ST.pushMailed) { ST.pushMailed = true; db.set(`contests/${ST.cid}/push/${user.uid}`, {email: user.email}, true).catch(() => {}); } } catch (e) {}
-}
-const b64u = s => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, ch => ch.charCodeAt(0)); };
-const hashOf = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].slice(0, 8).map(x => x.toString(16).padStart(2, '0')).join('');
-async function pushOn() {
-  try {
-    const perm = await Notification.requestPermission();   // first, while the tap still counts as a tap (Safari)
-    if (perm !== 'granted') return toast('Alerts weren’t allowed. You can allow them later in your phone’s settings.');
-    const key = DEMO ? '' : (await (await fetch('/api/push/key')).json()).key;
-    if (!key) return toast('Phone alerts aren’t set up for this site yet. Ask the organizer.');
-    const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64u(key)}), j = sub.toJSON();
-    await db.set(`contests/${ST.cid}/push/${user.uid}`, {subs: {[await hashOf(j.endpoint)]: {endpoint: j.endpoint, keys: j.keys, ts: Date.now()}}, ...(user.email ? {email: user.email} : {})}, true);
-    ST.pushOn = true; toast('Phone alerts are on. You’ll get one when your run moves or you’re up.');
-  } catch (e) { toast('Couldn’t turn on alerts: ' + (e.message || e)); }
-  const el = $('#pushcard'); if (el) el.outerHTML = pushCard();
-}
-// Sends a real alert to this person's own devices and says what happened, so everyone can check their phone in seconds.
-async function pushTest() {
-  const out = $('#pushres'), say = h => { if (out) out.innerHTML = h; };
-  if (DEMO) return say('Demo mode can\u2019t send real alerts.');
-  say('Sending\u2026');
-  try {
-    const r = await fetch('/api/push/test', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, idToken: await db.idToken()})}), j = await r.json();
-    if (!r.ok && !j.results) return say('Not sent: ' + esc(j.error || 'error ' + r.status));
-    const why = s => s >= 200 && s < 300 ? 'sent' : s === 404 || s === 410 ? 'this device\u2019s alert address expired: tap Turn off, then turn alerts on again' : s === 403 || s === 401 ? 'the alert service refused the site\u2019s key (keys changed?): tap Turn off, then turn alerts on again' : s === -1 ? 'couldn\u2019t reach the alert service' : 'refused (' + s + ')';
-    const svc = h => /apple/.test(h) ? 'Apple' : /google|fcm/.test(h) ? 'Google (Android/Chrome)' : /mozilla/.test(h) ? 'Firefox' : /windows|notify/.test(h) ? 'Microsoft' : h;
-    blog(`test alert: ${j.sent}/${(j.results || []).length} sent`);
-    say((j.sent ? '<b>Sent.</b> It should show up in a few seconds (if it doesn\u2019t pop up while Switchback is open, lock the phone or switch apps and try again).' : '<b>Not delivered.</b>') +
-      `<br>${(j.results || []).map(x => `${esc(svc(x.service))}: ${esc(why(x.status))}`).join('<br>')}`);
-  } catch (e) { say('Not sent: ' + esc(e.message || String(e))); }
-}
-async function pushOff() {
-  try { const reg = await navigator.serviceWorker.getRegistration(), s = await reg?.pushManager.getSubscription();
-    if (s) { await db.set(`contests/${ST.cid}/push/${user.uid}`, {subs: {[await hashOf(s.endpoint)]: null}}, true); await s.unsubscribe(); } } catch (e) {}
-  ST.pushOn = false; const el = $('#pushcard'); if (el) el.outerHTML = pushCard();
-}
-
 // ---------- live (public) ----------
 function live() {
   const c = ST.c, {q} = queueNow(), cls = id => (c.classes.find(k => k.id === id) || {}).name || '';
@@ -1535,71 +1482,6 @@ function dash() {
   <p class="sub">Updates live. Tap a box to jump to that list.</p>` + numbersHTML(runs));
 }
 
-// ---------- export results ----------
-function exportRows() {
-  const full = rid => { const r = ST.runs.find(x => x.id === rid), e = r && ST.entries.find(x => x.id === r.uid); return CAN('contacts') && e && (r.kid == null || r.kid === '') && e.adult ? e.name : ''; };
-  return (ST.c.classes || []).flatMap(k => rankClass(ST.scores.filter(s => s.classId === k.id)).map(r => ({cls: k.name, rank: r.rank, name: r.display, full: full(r.runId || r.id), pts: r.total, time: fmtTime(r.timeMs), out: r.pointOut ? 'yes' : '', timeout: r.timedOut ? 'yes' : ''})));
-}
-function exportCSV() {
-  const q = v => /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
-  const rows = exportRows(), adm = CAN('contacts');
-  const head = ['Class', 'Place', 'Driver', ...(adm ? ['Full name (registrant)'] : []), 'Points', 'Time', 'Point out', 'Ran out of time'];
-  const csv = [head, ...rows.map(r => [r.cls, r.rank, r.name, ...(adm ? [r.full] : []), r.pts, r.time, r.out, r.timeout])].map(l => l.map(q).join(',')).join('\r\n');
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], {type: 'text/csv'}));
-  a.download = (ST.c.name || 'results').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') + '-results.csv'; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-}
-async function exportText() {
-  const by = {}; exportRows().forEach(r => (by[r.cls] = by[r.cls] || []).push(r));
-  const medal = n => ['\ud83e\udd47', '\ud83e\udd48', '\ud83e\udd49'][n - 1] || n + '.';
-  const txt = `\ud83c\udfc6 ${ST.c.name} results${dateStr(ST.c) ? ' (' + dateStr(ST.c).replace(/&amp;/g, '&') + ')' : ''}\n` + Object.entries(by).map(([k, rs]) => `\n${k}\n` + rs.map(r => `${medal(r.rank)} ${r.name}: ${r.pts} pts, ${r.time}${r.out ? ' (point out)' : ''}`).join('\n')).join('\n') + '\n\nLowest score wins; ties go to the faster time.';
-  try { await navigator.clipboard.writeText(txt); toast('Results copied. Paste them into a post.'); }
-  catch (e) { const w = document.createElement('textarea'); w.value = txt; document.body.appendChild(w); w.select(); try { document.execCommand('copy'); toast('Results copied.'); } catch (x) { toast('Could not copy. Use Download CSV instead.'); } w.remove(); }
-}
-// Results wrap-up: organizers email everyone their results; drivers get a picture of their result to share.
-function resultsExtras() {
-  const fin = ST.scores.filter(s => s.status === 'final'); if (!fin.length) return '';
-  const staff = STAFF() ? `<div class="card"><b>Wrap-up</b> <span class="sub">${ST.live?.resultsMailedAt ? 'Results emailed ' + new Date(ST.live.resultsMailedAt).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) : 'Email every driver their runs, scores and placing, with the podiums.'}</span>
-    <div class="row"><button class="btn sm" data-a="resmail" data-test="1">Send me a sample</button><button class="btn sm pri" data-a="resmail">Email everyone their results</button></div><div id="resmsg" class="sub" role="status"></div></div>` : '';
-  const mine = user ? ST.runs.filter(r => isMe(r.uid) && fin.some(s => (s.runId || s.id) === r.id)) : [];
-  const drv = mine.length ? `<div class="card"><b>Your results</b>${mine.map(r => { const k = ST.c.classes.find(x => x.id === r.classId) || {}, me = rankClass(fin.filter(s => s.classId === r.classId)).find(s => (s.runId || s.id) === r.id);
-    return `<div class="deck row"><div class="grow">${esc(k.name)} <span class="sub">${esc(dn(r))}</span></div><span>${me ? `<b>${ordn(me.rank)}</b> \u00b7 ${me.total} pts` : ''}</span><button class="btn sm" data-a="shareres" data-r="${r.id}">Share</button></div>`; }).join('')}</div>` : '';
-  return staff + drv;
-}
-const ordn = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
-// A 1080x1350 picture of one result, shared with the phone's share sheet (or downloaded).
-async function shareResult(rid) {
-  const c = ST.c, r = ST.runs.find(x => x.id === rid), fin = ST.scores.filter(s => s.status === 'final'), k = c.classes.find(x => x.id === r?.classId) || {};
-  const me = rankClass(fin.filter(s => s.classId === r.classId)).find(s => (s.runId || s.id) === rid); if (!me) return;
-  const cv = document.createElement('canvas'); cv.width = 1080; cv.height = 1350; const g = cv.getContext('2d'), css = getComputedStyle(document.documentElement);
-  const bg = css.getPropertyValue('--bg').trim() || '#efe6d2', ink = css.getPropertyValue('--ink').trim() || '#1b1612', acc = css.getPropertyValue('--acc').trim() || '#44d62c';
-  g.fillStyle = bg; g.fillRect(0, 0, 1080, 1350); g.fillStyle = acc; g.fillRect(0, 0, 1080, 26); g.fillRect(0, 1324, 1080, 26);
-  const img = src => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
-  const logo = await img(c.theme === 'rumble' ? 'mrr/logo-full.jpg' : 'icon-512.png');
-  if (logo) { const h = 300, w = logo.width * h / logo.height; g.drawImage(logo, (1080 - w) / 2, 80, w, h); }
-  g.fillStyle = ink; g.textAlign = 'center';
-  const fit = (t, size, y, weight = 800) => { let s = size; do { g.font = `${weight} ${s}px system-ui, sans-serif`; s -= 4; } while (g.measureText(t).width > 960 && s > 20); g.fillText(t, 540, y); };
-  fit(c.name, 56, 470); g.globalAlpha = .7; fit(k.name || '', 44, 540, 600); g.globalAlpha = 1;
-  g.fillStyle = acc; g.font = '900 260px system-ui, sans-serif'; g.fillText(ordn(me.rank), 540, 820);
-  g.fillStyle = ink; fit(`of ${rankClass(fin.filter(s => s.classId === r.classId)).length}`, 44, 880, 600);
-  fit(dn(r), 72, 1010); fit(`${me.total} pts \u00b7 ${fmtTime(me.timeMs)}`, 60, 1100, 700);
-  g.globalAlpha = .6; fit(location.host, 34, 1260, 600); g.globalAlpha = 1;
-  const blob = await new Promise(ok => cv.toBlob(ok, 'image/png')), file = new File([blob], `${(k.name || 'result').replace(/[^\w]+/g, '-')}.png`, {type: 'image/png'});
-  if (navigator.canShare?.({files: [file]})) { try { await navigator.share({files: [file], title: c.name, text: `${ordn(me.rank)} in ${k.name} at ${c.name}`}); return; } catch (e) { if (e.name === 'AbortError') return; } }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-}
-function podium(rows) {
-  const t = rows.slice(0, 3); if (!t.length) return '';
-  const order = [t[1], t[0], t[2]], pc = ['p2', 'p1', 'p3'];
-  return `<div class="podium">${order.map((r, i) => r ? `<div class="pod ${pc[i]}"><b>${r.rank}</b><div class="nm">${esc(dn(r))}</div><div class="sc">${r.total} pts · ${fmtTime(r.timeMs)}${r.pointOut ? ' · OUT' : ''}</div>${prizeLine(r)}</div>` : '<div></div>').join('')}</div>`;
-}
-function boardHTML(limit = 99) {
-  const c = ST.c, out = (c.classes || []).map(k => {
-    const rows = rankClass(ST.scores.filter(s => s.classId === k.id));
-    return `<div class="sec">${esc(k.name)}</div>${rows.length ? podium(rows) + (rows.length > 3 ? '<div class="card">' + rows.slice(3, limit).map(r => `<div class="deck row"><b style="width:28px">${r.rank}</b><div class="grow">${esc(dn(r))}${r.pointOut ? ' <span class="pill out">OUT</span>' : ''}${r.timedOut ? ' <span class="pill w">time</span>' : ''}</div><b>${r.total}</b><span class="sub" style="width:64px;text-align:right">${fmtTime(r.timeMs)}</span></div>`).join('') + '</div>' : '') : '<div class="card empty">No scores yet</div>'}`;
-  }).join('');
-  return out || '<div class="empty">No classes yet.</div>';
-}
 function tv() {
   if (ST.c?.vote?.state === 'open' && ST.c.vote.qr && ST.c.showShine?.on) {
     const html = voteTvHTML(), tb = $('#tabbody'); if (tb && tb.dataset.vh !== html) { tb.innerHTML = html; tb.dataset.vh = html; } return;
