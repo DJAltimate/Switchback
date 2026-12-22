@@ -151,9 +151,9 @@ function pickHTML() {
   const keep = known && P.keep?.kit === P.kit ? P.keep.scale : '';
   return `<div class="row wrap"><label class="f2">Brand<select id="cf_brand" data-cf="brand"><option value="">Choose\u2026</option>${BRANDS.map(b => `<option ${P.brand === b ? 'selected' : ''}>${esc(b)}</option>`).join('')}<option value="_other" ${P.brand === '_other' ? 'selected' : ''}>Other brand</option><option value="_custom" ${P.brand === '_custom' ? 'selected' : ''}>Custom Build</option></select></label>
     ${ms.length ? `<label class="f2">Model<select id="cf_kit" data-cf="kit"><option value="">Choose\u2026</option>${old.length ? `<optgroup label="Current">${mopts(now)}</optgroup><optgroup label="Older">${mopts(old)}</optgroup>` : mopts(now)}<option value="_other" ${P.kit === '_other' ? 'selected' : ''}>Other</option></select></label>` : ''}
-    ${P.brand === '_other' ? `<label class="f2">Brand name<input id="cf_brandt" maxlength="40" value="${esc(P.brandT)}" placeholder="Type the brand"></label>` : ''}
-    ${typeKit ? `<label class="f2">${P.brand === '_custom' ? 'Chassis' : 'Model name'}<input id="cf_kitt" maxlength="60" value="${esc(P.kitT)}" placeholder="${P.brand === '_custom' ? 'Enter the chassis used' : 'Type the model'}"></label>` : ''}</div>
-    <div class="row wrap" style="margin-top:10px"><label class="f2">Body or version <input id="cf_body" maxlength="60" value="${esc(P.body)}" placeholder="Optional, e.g. Bronco"></label>
+    ${P.brand === '_other' ? `<label class="f2">Brand name<input type="text" id="cf_brandt" maxlength="40" value="${esc(P.brandT)}" placeholder="Type the brand"></label>` : ''}
+    ${typeKit ? `<label class="f2">${P.brand === '_custom' ? 'Chassis' : 'Model name'}<input type="text" id="cf_kitt" maxlength="60" value="${esc(P.kitT)}" placeholder="${P.brand === '_custom' ? 'Enter the chassis used' : 'Type the model'}"></label>` : ''}</div>
+    <div class="row wrap" style="margin-top:10px"><label class="f2">Body or version <input type="text" id="cf_body" maxlength="60" value="${esc(P.body)}" placeholder="Optional, e.g. Bronco"></label>
     ${known ? `<div class="f2 scaleset"><b>Scale</b><div>${esc(keep || known.scale)} <span class="sub">${keep ? `you chose this; our list says ${esc(known.scale)} <button type="button" class="linkbtn" data-a="carscale">Use ${esc(known.scale)}</button>` : 'filled in for this model'}</span></div></div>`
       : `<label class="f2">Scale<select id="cf_scale"><option value="">Choose\u2026</option>${SCALES.map(x => opt(x, x)).join('')}${P.scale && !SCALES.includes(P.scale) ? opt(P.scale, P.scale) : ''}</select></label>`}</div>`;
 }
@@ -186,6 +186,19 @@ function carForm(c) {
     <label class="f">Build details</label><textarea id="cf_notes" rows="3" maxlength="600" placeholder="Motor, tires, weights, upgrades…">${esc(c?.notes || '')}</textarea>
     <label class="f">Photo</label>${c?.photo ? `<img class="carphoto" src="${esc(c.photo)}" alt="">` : ''}<input type="file" id="cf_photo" accept="image/*">
     <p><button class="btn pri" data-a="carsave" data-id="${esc(c?.id || '')}">Save car</button> <button class="btn" data-a="carcancel" data-id="${esc(c?.id || '')}">Cancel</button>${c?.id ? ` <button class="btn warn" data-a="cardel" data-id="${esc(c.id)}">Remove</button>` : ''}</p></div>`;
+}
+// Adding a truck from the registration form: the same boxes, without notes and photo (those can wait). A page never has
+// this and My garage's form at once.
+export function quickTruckHTML() {
+  PICK = pickFrom(null);
+  return `<div class="row wrap"><div class="grow"><label class="f" for="cf_name">Truck name</label><input type="text" id="cf_name" maxlength="40" placeholder="e.g. Blue Bronco"></div><div><label class="f" for="cf_num">Car number</label><input type="text" id="cf_num" maxlength="3" inputmode="numeric" style="width:90px"></div></div>
+    <div id="cf_pick" style="margin-top:10px">${pickHTML()}</div>${buildField(null)}`;
+}
+export async function saveQuickTruck(uid) {
+  const name = $('#cf_name').value.trim(), number = normNumber($('#cf_num').value), pick = pickFields(); if (!name) return {err: 'Give the truck a name.'};
+  if (pick.err) return pick; if (number === null) return {err: numberError($('#cf_num').value)};
+  const id = 'car' + Date.now().toString(36), d = {name: name.slice(0, 40), number, notes: '', ...pick.d, build: readBuild(), ts: Date.now()};
+  await G.db().set(`profiles/${uid}/cars/${id}`, d); return {car: {id, ...d}};
 }
 // Car numbers are 1 to 999 now: older trucks with letters, a 0 or 4 digits are asked to change.
 const badNote = () => { const bad = [...(GAR?.pr && normNumber(GAR.pr.carNumber) === null ? [`your default number (${GAR.pr.carNumber})`] : []), ...(GAR?.cars || []).filter(c => normNumber(c.number) === null).map(c => `${c.name} (${c.number})`)];
