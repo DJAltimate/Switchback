@@ -72,3 +72,16 @@ export async function allDocs(env, budget, keep = () => true) {
   }
   return out;
 }
+// Documents of a collection whose field equals a value (one request, up to `limit`).
+export async function queryEq(env, collection, field, value, limit = 500) {
+  const q = {structuredQuery: {from: [{collectionId: collection}], where: {fieldFilter: {field: {fieldPath: field}, op: 'EQUAL', value: toFS(value)}}, limit}};
+  const rows = await call(env, `${base(env)}:runQuery`, {method: 'POST', body: JSON.stringify(q)});
+  return (rows || []).filter(r => r.document).map(r => ({id: r.document.name.split('/').pop(), _updateTime: r.document.updateTime, ...fromFirestore(r.document)}));
+}
+// Several writes in one request, all or none: [{set: path, data}, {del: path}]. A set replaces the whole document.
+export async function commit(env, ops) {
+  if (!ops.length) return null;
+  const name = p => `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${p}`;
+  const writes = ops.map(o => o.del ? {delete: name(o.del)} : {update: {name: name(o.set), fields: toFS(o.data).mapValue.fields}});
+  return call(env, `${base(env)}:commit`, {method: 'POST', body: JSON.stringify({writes})});
+}

@@ -2,13 +2,14 @@
 //   POST /api/reg-sync {cid}          after any registration change: move waitlisted people into open spots, email them,
 //                                     and refresh the public spots-left numbers.
 //   GET  /api/backups (admin)         list backups;  GET /api/backups/<name> (admin) download one;  POST /api/backups (admin) back up now
-//   cron (every 10 min)              registration timing: see regjobs.js
+//   cron (every 10 min)              registration timing: see regjobs.js; then multi-date registration: see multijobs.js
 //   cron (nightly)                    back up everything to R2, keep 30 days, and sweep every open registration's waitlist.
 import {digestTick} from './sponsorupdate.js';
 import {hasSA, getDoc, listDocs, patchDoc, allDocs} from './gfs.js';
 import {promotions, classUsage} from '../public/lib/waitlist.js';
 import {regState} from '../public/lib/regwindow.js';
 import {regTick} from './regjobs.js';
+import {multiTick} from './multijobs.js';
 import {sponsorTick} from './sponsorjobs.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
@@ -93,7 +94,7 @@ export async function scheduled(event, env, ctx) {
   ctx.waitUntil((async () => {
     if (event.cron === '0 4 * * *') { if (hasSA(env)) { try { await digestTick(env); } catch (e) {} } return; }
     if (event.cron === '0 14 * * *') { if (hasSA(env)) { try { await sponsorTick(env); } catch (e) {} } return; }
-    if (event.cron === '*/10 * * * *') { if (hasSA(env)) { try { await regTick(env); } catch (e) {} } return; }
+    if (event.cron === '*/10 * * * *') { if (hasSA(env)) { const b = {left: 42}; try { await regTick(env, Date.now(), b); } catch (e) {} try { await multiTick(env, Date.now(), b, b.cs); } catch (e) {} } return; }
     if (event.cron === env.CRON_SWEEP || /^30 /.test(event.cron || '')) {
       try { if (hasSA(env)) { const cs = await listDocs(env, 'contests'); for (const c of cs.filter(x => regState(x).open)) await syncContest(env, c.id, env.SITE_URL || 'https://events.minirockrumble.com'); } } catch (e) {}
       return;
