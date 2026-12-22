@@ -801,7 +801,7 @@ async function newEvent(compId) {
   const gate = canAddEvent(PLAN[compId] || null, TIERS, (G.contests() || []).filter(e => e.compId === compId));
   if (!gate.ok && !G.user()?.admin) return G.toast(gate.why);
   const c = compById(compId), last = (G.contests() || []).filter(e => e.compId === compId).sort((a, b) => (eventStart(b) || '').localeCompare(eventStart(a) || ''))[0];
-  const keep = ['tz', 'location', 'about', 'courses', 'classes', 'generalRules', 'timeLimitSec', 'timePenalty', 'pointOut', 'dnfScore', 'timeoutRule', 'scoreButtons', 'scoringSummary', 'ruleset', 'requireTech', 'deckSize', 'judgesPerRun', 'theme', 'accent', 'bannerUrl', 'playlistUrl', 'regForm', 'formLinked'];
+  const keep = ['tz', 'location', 'about', 'courses', 'classes', 'generalRules', 'timeLimitSec', 'timePenalty', 'pointOut', 'dnfScore', 'timeoutRule', 'scoreButtons', 'bonusAfter', 'scoringSummary', 'ruleset', 'requireTech', 'deckSize', 'judgesPerRun', 'theme', 'accent', 'bannerUrl', 'playlistUrl', 'regForm', 'formLinked'];
   const base = last ? Object.fromEntries(keep.filter(k => last[k] !== undefined).map(k => [k, last[k]])) : {};
   const scoring = await defaultScoring(c);   // the competition's default ruleset, if it has one
   await G.newContest({...base, ...(scoring || {}), ...(c?.generalRules !== undefined ? {generalRules: c.generalRules} : {}), compId, theme: c?.theme ?? base.theme ?? '', name: (c?.name || 'New event') + ' – new event'});

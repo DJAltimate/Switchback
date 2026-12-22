@@ -18,9 +18,12 @@ export const RULESETS = [
     scale: 'Tabletop micro crawlers', timeLimitSec: 480, pointOut: 180, dnfScore: 180, timeoutRule: 'penalty', timePenalty: 20,
     scoreButtons: [b('prog', 'Progress (gate cleared)', -3), b('gate', 'Gate touch', 10), b('roll', 'Rollover', 5), b('hoj', 'Hand of Judge', 10), b('lava', 'LAVA!!!', 20), b('bonus', 'BONUS', -5)],
     summary: `Contestants pass through gates in numerical order through the course. Lowest score wins.
+Each gate is either cleared, touched or skipped. Only a cleared gate earns the -3. Once a gate is touched it's done: the contestant takes one gate touch penalty and moves on to the next gate.
 Rollovers are when the bottoms of all 4 wheels leave the ground. If a contestant can recover their vehicle from a rollover by driving skill then that is the only penalty. If the judge needs to pick their car up to reset it, that's a "hand of judge". Contestants are not allowed to touch their vehicle once their run has begun and until it ends.
 LAVA!!! penalties are when any part of the vehicle touches the table below the tiles or falls off the course. A LAVA!!! penalty resulting from a rollover (vehicle rolls over from falling off an obstacle, and into Lava) only results in the LAVA penalty (no additional hand of judge or rollover points are added).
-Bonus points are for bonus gates or bonus obstacles listed on the course, or at the finish line.`,
+Bonus points are for bonus gates or bonus obstacles listed on the course, or at the finish line.
+Where the course splits into two bonus paths, drivers pick one path and can't go back for the other. Missing a bonus gate costs nothing, but touching a bonus gate marker is still a gate touch.
+The timer stops when the front wheels touch the finish line, and the course run is over. If there's a bonus obstacle after the finish, the contestant can then try it. Making it earns the bonus, and penalties don't count there.`,
   },
   {
     id: 'sorrca-2024', name: 'SORRCA', version: 'Living Rules, June 2024 revision', checked: '2026-12-06',
