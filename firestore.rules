@@ -48,6 +48,11 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/sponsorAccess/$(request.auth.token.email.lower() + '__' + compId))
         && get(/databases/$(database)/documents/sponsorAccess/$(request.auth.token.email.lower() + '__' + compId)).data.sid == sid;
     }
+    // Has Sponsor access somewhere in this competition.
+    function anySponsor(compId) {
+      return signedIn() && request.auth.token.email_verified == true && compId != ''
+        && exists(/databases/$(database)/documents/sponsorAccess/$(request.auth.token.email.lower() + '__' + compId));
+    }
     function isJudge(cid) { return signedIn() && exists(/databases/$(database)/documents/contests/$(cid)/judges/$(request.auth.uid)); }
     // Registration window: older events use the regOpen switch; newer ones a mode plus open/close times (ms) worked out
     // from their dates. Auto mode needs the event published. Every mode closes at regUntil (end of the last contest day).
@@ -618,6 +623,26 @@ service cloud.firestore {
       match /commonPrizes/{gid} {
         allow read, write: if isStaff(cid);
       }
+      // A sponsor's product/prize photo waiting for approval (or turned down). Prizes are public, so it stays here, seen
+      // only by that sponsor and the people who approve it, until it's approved. Sponsors never put a photo on a prize themselves.
+      match /prizePhotos/{pid} {
+        function prizeNow() { return get(/databases/$(database)/documents/contests/$(cid)/prizes/$(pid)).data; }
+        allow read: if can(cid, 'prizephotos') || isSponsorFor(compOf(cid), resource.data.sid);
+        // Sponsors stop 24 hours before the first contest day starts (liveWins begins an hour before that start).
+        function photosOpen() { let w = get(/databases/$(database)/documents/contests/$(cid)).data.get('liveWins', null); return w == null || w.size() == 0 || request.time.toMillis() < w[0] - 82800000; }
+        // The sponsor of that prize, until then or until somebody has won it.
+        allow create, update: if exists(/databases/$(database)/documents/contests/$(cid)/prizes/$(pid))
+          && request.resource.data.sid == prizeNow().get('sponsorId', '') && isSponsorFor(compOf(cid), request.resource.data.sid)
+          && prizeNow().get('winner', null) == null && photosOpen()
+          && request.resource.data.keys().hasOnly(['state', 'photo', 'vary', 'ok', 'sid', 'by', 'at'])
+          && request.resource.data.state == 'waiting' && request.resource.data.by == request.auth.uid
+          && request.resource.data.ok == true && request.resource.data.vary is bool && request.resource.data.at is number
+          && request.resource.data.photo is string && request.resource.data.photo.size() < 400000
+          && request.resource.data.photo.matches('data:image/jpeg;base64,.*');
+        allow update: if can(cid, 'prizephotos') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state', 'reason'])
+          && request.resource.data.state == 'declined' && request.resource.data.reason is string && request.resource.data.reason.size() <= 200;
+        allow delete: if can(cid, 'prizephotos') || isSponsorFor(compOf(cid), resource.data.sid);   // the sponsor takes it back
+      }
       match /prizes/{pid} {
         allow read: if true;
         allow delete: if isStaff(cid);
@@ -631,6 +656,17 @@ service cloud.firestore {
           && request.resource.data.make.get('received', null) == resource.data.make.get('received', null);
         // Moderators with the prizes job record who won a prize and when it was handed over.
         allow update: if modCan(cid, 'prizes') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['winner', 'handoff', 'handoffAt']);
+        // A sponsor may take down their own approved photo, until somebody has won the prize.
+        allow update: if isSponsorFor(compOf(cid), resource.data.get('sponsorId', ''))
+          && resource.data.get('photoBy', '') == 'sponsor' && resource.data.get('winner', null) == null
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photo', 'photoBy', 'photoVary'])
+          && request.resource.data.photo == '' && request.resource.data.photoBy == '' && request.resource.data.photoVary == false;
+        // Moderators with the photo job publish exactly the photo the prize's sponsor sent, until somebody has won the prize.
+        allow update: if modCan(cid, 'prizephotos') && resource.data.get('winner', null) == null
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photo', 'photoBy', 'photoVary'])
+          && request.resource.data.photoBy == 'sponsor' && exists(/databases/$(database)/documents/contests/$(cid)/prizePhotos/$(pid))
+          && photoMatches(get(/databases/$(database)/documents/contests/$(cid)/prizePhotos/$(pid)).data, request.resource.data);
+        function photoMatches(w, d) { return w.state == 'waiting' && w.sid == d.get('sponsorId', '') && w.photo == d.photo && w.vary == d.photoVary; }
         allow create, update: if isStaff(cid) && request.resource.data.get('photo', '').size() < 400000
           && request.resource.data.get('title', '') is string && request.resource.data.get('title', '').size() <= 120;
       }
@@ -683,7 +719,8 @@ service cloud.firestore {
       // Activity log: every staff action, by name. Anyone on the team adds their own lines; nobody edits or deletes them.
       match /activity/{id} {
         allow read: if isStaff(cid);
-        allow create: if onTeam(cid) && request.resource.data.by == request.auth.uid
+        // Sponsors add theirs too, only for sending a product/prize photo.
+        allow create: if (onTeam(cid) || (anySponsor(compOf(cid)) && request.resource.data.act == 'prizephoto')) && request.resource.data.by == request.auth.uid
           && request.resource.data.keys().hasOnly(['by', 'byName', 'act', 'what', 'at'])
           && request.resource.data.act is string && request.resource.data.act.size() <= 40
           && request.resource.data.what is string && request.resource.data.what.size() <= 300;
