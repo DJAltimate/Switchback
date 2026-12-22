@@ -191,6 +191,7 @@ body.tv #tabbody{height:100%}
 .toast .tx{background:none;border:0;color:#bfb49c;font-size:16px;cursor:pointer;padding:6px}
 .exrow{align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
 .toast[hidden]{display:none}
+#ssregf[hidden]{display:none}
 /* dashboard */
 .dgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
 .dtile{display:flex;flex-direction:column;gap:2px;padding:14px;border-radius:14px;background:var(--card);border:1.5px solid var(--line);color:var(--ink);text-decoration:none}
