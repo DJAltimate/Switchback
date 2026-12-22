@@ -603,3 +603,4 @@ a.ms-run{display:flex;gap:10px;align-items:center;color:inherit;text-decoration:
 .bdg-at{color:var(--ink)}.bdg-p{height:8px;border-radius:4px;background:var(--line);margin:7px 0 3px;overflow:hidden}.bdg-p i{display:block;height:100%;background:var(--acc)}
 .gs-goal .row{align-items:baseline}.gs-steps{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:6px}.gs-form input,.gs-form select{width:100%}
 .gs-f{display:grid;grid-template-columns:110px 1fr;gap:10px;padding:6px 0;border-top:1px dashed var(--line);margin-top:4px}.gs-res{border-top:1.5px solid var(--ink);margin-top:6px;padding-top:8px;font-size:14px}
+.clstep { justify-content: space-between; padding: 4px 0; } .clfam { padding: 6px 0; border-top: 1px dashed var(--line); } .clfam .clstep { padding-left: 10px; }

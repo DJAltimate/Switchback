@@ -90,7 +90,7 @@ async function click(t) {
   const runs = Object.fromEntries(G.ST().runs.map(x => [x.id, x]));
   const p = moveRuns(r.map, rid, runs, to?.id, to && {classId: to.id, courseId: to.courseId || '', carId: car?.id || '', carName: car?.name || '', carNumber: number || String(e.carNumber || ''), tech: false});
   if (p.busy) return stop(`${p.busy.display || 'A driver on this registration'} was already called or has run, so this can\u2019t be moved without mixing up scores. ${to ? 'Add the new class under Add/Remove Classes instead.' : ''}`);
-  await G.db().batch([{path: `contests/${cid}/entries/${e.id}`, update: r.entry}, ...p.del.map(id => ({path: `contests/${cid}/runs/${id}`, del: true})), ...Object.entries(p.set).map(([id, d]) => ({path: `contests/${cid}/runs/${id}`, set: d}))]);
+  await G.db().batch([{path: `contests/${cid}/entries/${e.id}`, update: r.entry}, ...p.del.map(id => ({path: `contests/${cid}/runs/${id}`, del: true})), ...Object.entries(p.set).map(([id, d]) => ({path: `contests/${cid}/runs/${id}`, set: d}))], true);
   G.log('walkin', to ? `${name}: moved from ${s.k.name} to ${to.name}${M?.notStock ? ' (not box stock)' : ''}` : `${name}: taken out of ${s.k.name}${paid ? `, ${money(s.fee)} to give back` : ''}`);
   close(); G.toast(to ? `${name} is in ${to.name} now. Tick tech when the truck passes.` : `${name} is out of ${s.k.name}.${paid ? ` Give back ${money(s.fee)}.` : ''}`);
 }
