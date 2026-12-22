@@ -671,7 +671,7 @@ a.ms-run{display:flex;gap:10px;align-items:center;color:inherit;text-decoration:
 .gact{display:flex;gap:8px;flex:none;padding:2px 0 4px}
 .judgev .jl .gact .btn{margin:0;min-height:60px;min-width:0}
 .gact .btn{white-space:normal;line-height:1.1;padding-left:6px;padding-right:6px}.gact .gmain{flex:1;font-size:20px}.gact .gskip{flex:0 0 82px;font-size:16px}.gact .gtouch{color:#b3261e;border-color:#b3261e}
-.gact.fix{gap:5px}.gact.fix .btn{padding-left:2px;padding-right:2px}.gact.fix .gmain{font-size:15px}.gact .gback{flex:0 0 44px;font-size:20px}
+.gact.fix{gap:4px}.judgev .jl .gact.fix .btn{padding-left:0;padding-right:0}.gact.fix .gmain{font-size:14px;letter-spacing:-.01em}.gact.fix .gback{flex-basis:38px}.gact .gback{flex:0 0 44px;font-size:20px}
 .gpn{display:flex;justify-content:space-between;gap:8px;flex:none;min-height:17px;font-size:13px;font-weight:600;color:var(--mut)}
 .judgev .jl .gpn .pc{margin:0}
 /* Short phones (iPhone SE in Safari): everything tightens so nothing scrolls; break and void sit under Menu. */
