@@ -45,6 +45,7 @@ import {initJudgeBars, watchJudgeRivals, syncJudgeRivals, saveJudgeBars, isRival
 import {resultChanges, stable} from './lib/driverstats.js';
 import {recapOf} from './lib/recap.js';
 import {initRecapCard} from './recapcard.js';
+import {initFirstTime, asksFirst, earlierDrivers} from './firsttime.js';
 import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile, shrinkPhoto, carNum, buildSaved} from './profile.js';
 import {SLOTS, slotOf, mapsToNotes, parseWav, fromB64} from './lib/sounds.js';
 import {ask} from './lib/ask.js';
@@ -62,6 +63,7 @@ import {initWalkLinks, watchAsks, askNote} from './walklinks.js';
 import {initPay, payCheckinHTML, byMethod, PAY, methodsOf} from './payments.js';
 import {initSounds, soundsPage, watchSets, onSets, visibleSets, setById} from './sounds.js';
 const $ = s => document.querySelector(s), app = $('#app');
+initFirstTime({db: () => db, get esc() { return esc; }, get toast() { return toast; }, ST: () => ST, contests: () => CONTESTS});
 initRecapCard({get esc() { return esc; }, get db() { return db; }, get dateStr() { return dateStr; }});
 initHome({get app() { return app; }, get esc() { return esc; }, get uid8() { return uid8; }, get slug() { return slug; }, get db() { return db; }, get user() { return user; }, get unsubs() { return unsubs; }, get skLines() { return skLines; }, get dateStr() { return dateStr; }, get regPill() { return regPill; }, get browserTz() { return browserTz; }, get toast() { return toast; }});
 initSlots({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get ST() { return ST; }, get disp() { return disp; }, get TEAM() { return TEAM; }, get CAN() { return CAN; }});
@@ -233,8 +235,10 @@ function settleSoon() {
 }
 // The winners card on Home reads contest.recap (lib/recap.js), kept right by the same screens.
 async function settleRecap(cid) {
-  if (cid !== ST.cid || !ST.c || !ST.loaded.classUse || !(STAFF() || CAN('prizes'))) return;
-  const now = recapOf({contest: ST.c, runs: ST.runs, scores: ST.scores, use: ST.classUse}), v = stable(now); if (v === stable(ST.c.recap)) return;
+  if (cid !== ST.cid || !ST.c || !ST.loaded.classUse || !ST.loaded.entries || !(STAFF() || CAN('prizes'))) return;
+  const args = () => ({contest: ST.c, runs: ST.runs, scores: ST.scores, use: ST.classUse}); let now = recapOf(args());
+  if (now && asksFirst(ST.c)) { const earlier = await earlierDrivers({...ST.c, id: cid}).catch(() => null); if (cid !== ST.cid || !ST.c) return; now = recapOf({...args(), entries: earlier && ST.entries, earlier}); }
+  const v = stable(now); if (v === stable(ST.c.recap)) return;
   const was = (ST.settled = ST.settled || {})['~recap'], n = was?.v === v ? was.n + 1 : 1; if (n > 3) return;
   ST.settled['~recap'] = {v, n}; await db.setQuiet('contests/' + cid, {recap: now}).catch(() => {});
 }
@@ -259,7 +263,7 @@ function staffSubs() {
   if (full || CAN('vote')) unsubs.push(db.watch(`contests/${cid}/ballots`, x => { ST.ballots = x; ssRefresh(); }));
   if (full || CAN('disputes')) unsubs.push(db.watch(`contests/${cid}/disputes`, x => { ST.disputes = x.sort((p, q) => q.at - p.at); if (ST.tab === 'scores') draw(ST.tab); }));
   if (full) unsubs.push(db.watch('forms', f => { ST.forms = f.sort((a, b) => a.name.localeCompare(b.name)); }));
-  unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; if (ST.loaded.entries) regChangeAlert(ST.entries || [], e); ST.entries = e; ST.loaded.entries = true; publishClassUse(); draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; if (ST.loaded.entries) regChangeAlert(ST.entries || [], e); ST.entries = e; ST.loaded.entries = true; publishClassUse(); settleSoon(); draw(ST.tab); }));
 }
 // Two-judge data (seats and each judge's scorecard) is only readable by judges and admins, so it is watched once the person is one.
 function judgeWatch(cid) {
@@ -1393,6 +1397,7 @@ document.addEventListener('input', e => {
   if (t.closest('#rf')) { if (t.dataset.q) readAnswer(t, reg.answers); else if (t.name === 'first' || t.name === 'last') { reg[t.name] = t.value; reg.typed = true; } else if (t.dataset.rself) { reg.self = {...(reg.self || {}), [t.dataset.rself]: t.type === 'checkbox' ? (t.checked ? 1 : 0) : Number(t.value)}; }
     else if (t.dataset.rkid) { const k = t.dataset.rkid, j = Number(t.dataset.j), a = [...(reg.kidCounts?.[k] || [])]; while (a.length <= j) a.push(0); a[j] = t.type === 'checkbox' ? (t.checked ? 1 : 0) : Number(t.value); reg.kidCounts = {...(reg.kidCounts || {}), [k]: a}; }
     else if (t.dataset.nick) { const a = [...(reg.kidNames || [])]; a[Number(t.dataset.nick)] = t.value.slice(0, 20); reg.kidNames = a; regRedraw('cls'); }
+    else if (t.dataset.kfirst) { const a = [...(reg.kidFirst || [])]; a[Number(t.dataset.kfirst)] = t.checked; reg.kidFirst = a; }
     else if (t.dataset.rnum) { const k = t.dataset.rnum; reg.numFor = {...(reg.numFor || {}), [k]: {...(reg.numFor?.[k] || {}), [t.dataset.key]: t.value.trim()}}; liveNumbers(); }
     else if (t.dataset.rcar) { const k = t.dataset.rcar; reg.carsFor = {...(reg.carsFor || {}), [k]: {...(reg.carsFor?.[k] || {}), [t.dataset.key]: t.value}}; if (t.dataset.key === 's0') reg.cars = {...(reg.cars || {}), [k]: t.value}; }
     else if (t.dataset.car) { reg.cars = reg.cars || {}; reg.cars[t.dataset.car] = t.value; } else if (t.type === 'checkbox') reg[t.name] = t.checked; else if (t.name) reg[t.name] = t.value; }

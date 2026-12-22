@@ -82,7 +82,8 @@ service cloud.firestore {
         && (!('kidNames' in d) || (d.kidNames is list && d.kidNames.size() <= 6 && kidNameOk(d.kidNames, 0) && kidNameOk(d.kidNames, 1)
             && kidNameOk(d.kidNames, 2) && kidNameOk(d.kidNames, 3) && kidNameOk(d.kidNames, 4) && kidNameOk(d.kidNames, 5)))
         && (!('kidCounts' in d) || d.kidCounts is map) && (!('self' in d) || d.self is map)
-        && (!('kidIds' in d) || (d.kidIds is list && d.kidIds.size() <= 6));
+        && (!('kidIds' in d) || (d.kidIds is list && d.kidIds.size() <= 6))
+        && (!('kidFirst' in d) || (d.kidFirst is list && d.kidFirst.size() <= 6)) && (!('firstTime' in d) || d.firstTime is bool);
     }
 
     function validBug(d) {
@@ -450,8 +451,8 @@ service cloud.firestore {
       // What a moderator may change on a registration, by the jobs they have.
       function modEntryOk(cid) { return onRecord(compOf(cid)) && modEntryJobs(cid, get(myMember(compOf(cid))).data, request.resource.data.diff(resource.data).affectedKeys()); }
       function modEntryJobs(cid, m, k) {
-        return modLive(cid, m) && k.hasOnly(['present', 'perkMailed', 'payments', 'donations', 'free', 'counts', 'self', 'kidCounts', 'cars', 'carsFor', 'kidNames', 'wait'])
-          && (!k.hasAny(['present', 'perkMailed']) || has(m, 'present'))
+        return modLive(cid, m) && k.hasOnly(['present', 'perkMailed', 'payments', 'donations', 'free', 'counts', 'self', 'kidCounts', 'cars', 'carsFor', 'kidNames', 'wait', 'firstTime', 'kidFirst'])
+          && (!k.hasAny(['present', 'perkMailed', 'firstTime', 'kidFirst']) || has(m, 'present'))
           && (!k.hasAny(['free']) || has(m, 'free'))
           && (!k.hasAny(['counts', 'self', 'kidCounts', 'cars', 'carsFor', 'kidNames', 'wait']) || has(m, 'walkin'))
           && (!k.hasAny(['payments']) || has(m, 'undopay') || (has(m, 'pay') && addsOnly('payments')))

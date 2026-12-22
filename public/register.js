@@ -1,5 +1,6 @@
 // Register tab: the registration form, youth and parent details, and saving an entry.
 // Moved out of app.js unchanged; app.js passes in what it owns through G (live getters).
+import {formAsks} from './firsttime.js';
 import {DEMO} from './lib/store.js';
 import {eventOnly, compClassOf} from './lib/classes.js';
 import {normNumber, numberError, numberDocId, wanted, clashes} from './lib/numbers.js';
@@ -28,7 +29,7 @@ function register() {
   if (G.ST.profile === undefined) { G.ST.profile = null; Promise.all([loadProfile(G.user.uid), loadCars(G.user.uid)]).then(([p, cars]) => { G.ST.profile = p || {}; G.ST.cars = cars;
     if (!G.ST.mine && p?.first && reg.cid === G.ST.cid && !reg.typed) { reg.first = p.first; reg.last = p.last || reg.last; } if (G.ST.tab === 'register') register(); }); }
   if (!reg.init || reg.cid !== G.ST.cid) {
-    Object.assign(reg, {init: true, cid: G.ST.cid, cars: {}, first: G.ST.profile?.first || (G.user.name || '').split(' ')[0] || '', last: G.ST.profile?.last || (G.user.name || '').split(' ').slice(1).join(' '), heard: '', prev: '', setup: '', judge: '', adult: '', young: 0, counts: {}, self: {}, kidCounts: {}, carsFor: {}, parent: false, kidNames: [], kidConsent: false, ack: false, age13: false, freeAsk: false, answers: {}}, mine ? mine.form || {} : {});
+    Object.assign(reg, {init: true, cid: G.ST.cid, cars: {}, first: G.ST.profile?.first || (G.user.name || '').split(' ')[0] || '', last: G.ST.profile?.last || (G.user.name || '').split(' ').slice(1).join(' '), heard: '', prev: '', setup: '', judge: '', adult: '', young: 0, counts: {}, self: {}, kidCounts: {}, carsFor: {}, parent: false, kidNames: [], kidFirst: [], kidConsent: false, ack: false, age13: false, freeAsk: false, answers: {}}, mine ? mine.form || {} : {}, mine?.kidFirst ? {kidFirst: mine.kidFirst} : {});
     if (mine && !mine.form?.self) migrateReg(mine);
     // Older entries kept these two answers as their own fields.
     reg.answers = {...(reg.heard ? {heard: reg.heard} : {}), ...(reg.prev ? {prev: reg.prev} : {}), ...(reg.answers || {})};
@@ -81,7 +82,8 @@ function parentBox(F) {
   return `<div id="parentbox"><label class="f ${on ? '' : 'off'}"><input type="checkbox" name="parent" ${on ? '' : 'disabled'} ${on && reg.parent ? 'checked' : ''}> Check here if you are a parent bringing youth drivers (12 and under)</label>
   ${kidsOn() ? `<div class="kidbox"><label class="f">How many youth drivers are you bringing?</label><select name="young">${Array.from({length: maxKids(F)}, (_, i) => `<option ${n === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select>
     <label class="f" style="font-weight:400"><input type="checkbox" name="kidConsent" ${reg.kidConsent ? 'checked' : ''}> I agree my youth drivers\u2019 first names or nicknames may be shown on the event scoreboard, results and score cards.</label>
-    ${reg.kidConsent ? `<p class="sub">First name or nickname only, never a last name. Optional.</p>${Array.from({length: n}, (_, j) => `<div class="row kidnick"><span>Youth Driver ${j + 1}</span><input type="text" data-nick="${j}" maxlength="20" placeholder="e.g. Sam or Turbo" value="${G.esc(reg.kidNames?.[j] || '')}" autocomplete="off"></div>`).join('')}` : '<p class="sub">Without this, they show as Youth Driver 1, 2\u2026 everywhere.</p>'}</div>` : ''}</div>`;
+    ${reg.kidConsent ? '<p class="sub">First name or nickname only, never a last name. Optional.</p>' : '<p class="sub">Without this, they show as Youth Driver 1, 2\u2026 everywhere.</p>'}
+    ${reg.kidConsent || formAsks(F) ? Array.from({length: n}, (_, j) => `<div class="row kidnick"><span>Youth Driver ${j + 1}</span>${reg.kidConsent ? `<input type="text" data-nick="${j}" maxlength="20" placeholder="e.g. Sam or Turbo" value="${G.esc(reg.kidNames?.[j] || '')}" autocomplete="off">` : ''}${formAsks(F) ? `<label class="tick"><input type="checkbox" data-kfirst="${j}" ${reg.kidFirst?.[j] ? 'checked' : ''}> First time competing with us</label>` : ''}</div>`).join('') : ''}</div>` : ''}</div>`;
 }
 const regKid = j => (reg.kidConsent && nick(reg.kidNames?.[j])) || `Youth Driver ${j + 1}`;
 function entryCtl(F, val, attrs, fee) {
@@ -283,10 +285,11 @@ async function prepareEntry(c, r, {mine = null, usage = {}, other = false, kidId
   const locked = !regState(c, G.now()).open && mine && !mine.withdrawn;
   const split = locked ? {fit: mine.counts || {}, wait: mine.wait} : splitRequest(counts, c.classes || [], usage, mine?.withdrawn ? {} : mine?.wait || {}, Date.now(), mine?.withdrawn ? {} : mine?.counts || {});
   const entry = {uid: G.user.uid, name: `${r.first.trim()} ${r.last.trim()}`, email: G.user.email, heard: String(answers.heard || ''), prev: answers.prev === 'Yes',
-    setup: F.setup ? String(r.setup).startsWith('Yes') : false, judge: F.judge ? r.judge : 'no', adult: locked ? !!mine.adult : r.adult.startsWith('Yes'), young: locked ? Number(mine.young || 0) : nk, self: locked ? (mine.self || self) : self, kidCounts: locked ? (mine.kidCounts || kidCounts) : kidCounts, kidConsent: !!(nk && r.kidConsent), kidNames, kidIds, carsFor, counts: split.fit, wait: split.wait, ack: true,
+    setup: F.setup ? String(r.setup).startsWith('Yes') : false, judge: F.judge ? r.judge : 'no', adult: locked ? !!mine.adult : r.adult.startsWith('Yes'), young: locked ? Number(mine.young || 0) : nk, self: locked ? (mine.self || self) : self, kidCounts: locked ? (mine.kidCounts || kidCounts) : kidCounts, kidConsent: !!(nk && r.kidConsent), kidNames, kidIds, ...(nk && formAsks(F) ? {kidFirst: Array.from({length: nk}, (_, j) => !!r.kidFirst?.[j])} : {}), carsFor, counts: split.fit, wait: split.wait, ack: true,
     freeAsk: !!(F.freeAsk && r.freeAsk), answers,
     carNumber: String(G.ST.profile?.carNumber || ''), cars: Object.fromEntries(Object.keys(carsFor).filter(k => carsFor[k].s0).map(k => [k, carsFor[k].s0])),
     ts: Date.now(), present: mine ? !!mine.present : false, free: mine ? mine.free || 0 : 0, ...(mine?.perkMailed ? {perkMailed: mine.perkMailed} : {}),
+    ...(typeof mine?.firstTime === 'boolean' && mine.answers?.prev === answers.prev ? {firstTime: mine.firstTime} : {}),   // what the check-in desk set, until the driver changes their answer
     ...(mine?.payments ? {payments: mine.payments} : {}), ...(mine?.donations ? {donations: mine.donations} : {}),   // organizers' records stay as they are
     form: {cars: r.cars || {}, carsFor: r.carsFor || {}, first: r.first, last: r.last, setup: r.setup, judge: r.judge, adult: r.adult, young: nk, parent: !!nk, self, kidCounts, kidNames, kidConsent: !!(nk && r.kidConsent), counts, ack: true, age13: true, freeAsk: !!r.freeAsk, answers}};
   if (entry.wait === undefined) delete entry.wait;

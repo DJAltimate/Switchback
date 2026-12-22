@@ -302,6 +302,16 @@ test('entries: staff can check people in and record payments', async () => {
     payments: [{ method: 'cash', amount: 10, at: NOW, by: 'mod1' }] }));
 });
 
+test('entries: the first-time answers, from the driver and the check-in desk', async () => {
+  const p = 'contests/open/entries/driver1';
+  await assertSucceeds(updateDoc(d(as(users.desk), p), { firstTime: true }));
+  await assertSucceeds(updateDoc(d(as(users.desk), p), { kidFirst: [true, null] }));
+  await assertFails(updateDoc(d(as(users.driver2), p), { firstTime: true }));
+  await assertSucceeds(setDoc(d(as(users.driver2), 'contests/open/entries/driver2'), entry(users.driver2, { young: 1, kidFirst: [true] })));
+  await assertFails(setDoc(d(as(users.driver2), 'contests/open/entries/driver2'), entry(users.driver2, { kidFirst: [1, 2, 3, 4, 5, 6, 7] })));
+  await assertFails(setDoc(d(as(users.driver2), 'contests/open/entries/driver2'), entry(users.driver2, { firstTime: 'my age is 9' })));
+});
+
 test('entries: a driver cannot add or change payments, donations or the discount-email mark', async () => {
   const db = as(users.driver), p = 'contests/open/entries/driver1';
   await assertFails(updateDoc(d(db, p), { payments: [{ method: 'cash', amount: 50, at: NOW, by: 'driver1' }] }));

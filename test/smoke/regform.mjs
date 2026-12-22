@@ -57,12 +57,12 @@ const radio = (n, v) => page.check(`#rf input[name=${n}][value="${v}"]`), entry 
 await open('feb'); check((await text()).toUpperCase().includes('WHO\u2019S DRIVING') && !(await page.$('#regcls')), 'a newcomer starts with who is driving');
 await page.fill('[name=first]', 'Pat'); await page.fill('[name=last]', 'Lee'); await next(); check((await page.innerText('#rmsg')).includes('18 or older'), 'it says what is missing');
 await radio('adult', 'Yes, 18 or older'); await page.selectOption('[data-q=heard]', 'YouTube'); await page.check('[data-q=prev][value=No]');
-await page.check('[name=parent]'); await page.check('[name=kidConsent]'); await page.fill('[data-nick="0"]', 'Sam'); await shot('1-who', '#rf h2'); await next(); await settle();
+await page.check('[name=parent]'); await page.check('[name=kidConsent]'); await page.fill('[data-nick="0"]', 'Sam'); await page.check('[data-kfirst="0"]'); await shot('1-who', '#rf h2'); await next(); await settle();
 check((await text()).toUpperCase().includes('ADD A TRUCK'), 'then a truck'); await page.fill('#cf_name', 'Blue Bronco'); await page.fill('#cf_num', '12'); await page.selectOption('#cf_brand', 'Axial'); await page.selectOption('#cf_kit', 'SCX30'); await page.selectOption('#cf_build', 'stock'); await shot('2-truck', '.rqwho');
 await next(); await page.waitForSelector('#regcls'); await settle(); check((await text()).includes('#12 Blue Bronco') && (await text()).includes('with Sam'), 'then the classes, with the truck and the youth driver'); await shot('3-classes', '.rqwho');
 await page.check('[data-rself=ksfeb]'); await page.check('[data-rkid=ksfeb]'); await settle(); await radio('judge', 'learn'); await radio('setup', 'No'); await next(); check((await page.innerText('#rmsg')).includes('lunch'), 'the event\u2019s own questions are still asked');
 await page.check('[data-q=qlunch][value=Yes]'); await page.check('[name=ack]'); await next(); await page.waitForSelector('[data-rq=next]');
-let e = await entry('feb'); check(e.counts.ksfeb === 2 && e.self.ksfeb === 1 && e.kidCounts.ksfeb[0] === 1 && e.adult && e.answers.heard === 'YouTube' && e.kidNames[0] === 'Sam' && e.form.first === 'Pat', 'saved like the standard form');
+let e = await entry('feb'); check(e.counts.ksfeb === 2 && e.self.ksfeb === 1 && e.kidCounts.ksfeb[0] === 1 && e.adult && e.answers.heard === 'YouTube' && e.kidNames[0] === 'Sam' && e.form.first === 'Pat', 'saved like the standard form'); check(e.kidFirst?.length === 1 && e.kidFirst[0] === true, 'with the youth driver\u2019s first-time answer');
 check((await page.innerText('#rqnext')).includes('March Rumble') && !(await page.innerText('#rqnext')).includes('January'), 'it offers the other event with the new form'); await shot('4-next', '#rqnext');
 
 // ---- the next event, same answers ----
