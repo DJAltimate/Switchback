@@ -48,19 +48,22 @@ export function tvClock(startedAt, stoppedMs, limitMs, nowMs, pause = {}) {
   const paused = !!pause.pausedAt, rem = limitMs - runElapsed({startedAt, ...pause}, nowMs), sec = Math.max(0, Math.ceil(rem / 1000));
   return {text: rem <= 0 ? 'TIME' : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`, stopped: false, warn: !paused && rem < 15000, paused};
 }
-// When each scored item of a run happened, for driver stats: [{b: button id, t: ms on the run clock}], in time order.
-// Built from judges' taps ({b, d: 1 or -1, t}); a minus undoes that button's latest plus. Never lists more of a button
+// When each scored item of a run happened, for driver stats: [{b: button id, t: ms on the run clock}], in time order,
+// plus g: the gate number, on a run scored gate by gate.
+// Built from judges' taps ({b, d: 1 or -1, t}); a minus undoes that button's latest plus
+// (at the same gate, if it says which). Never lists more of a button
 // than the final counts. With two judges, each button uses the list with the most known times (the lead's on a tie).
 // Items whose time isn't known (typed in, or fixed on the compare screen) are left out, so there can be fewer than counted.
 export function runMarks(counts = {}, ...sources) {
   const timed = (taps, b, n) => {
     const out = [];
-    (taps || []).forEach(x => { if (x.b !== b) return; if (x.d < 0) out.pop(); else out.push(x.t); });
-    return out.slice(0, n).filter(t => t != null);
+    (taps || []).forEach(x => { if (x.b !== b) return; if (!(x.d < 0)) return out.push(x);
+      const at = x.g ? out.findLastIndex(y => y.g === x.g) : -1; out.splice(at < 0 ? out.length - 1 : at, 1); });
+    return out.slice(0, n).filter(x => x.t != null);
   };
   return Object.keys(counts || {}).flatMap(b => {
     const n = Number(counts[b]) || 0; if (n <= 0) return [];
     const best = sources.map(s => timed(s, b, n)).reduce((a, x) => x.length > a.length ? x : a, []);
-    return best.map(t => ({b, t}));
+    return best.map(x => ({b, t: x.t, ...(x.g ? {g: x.g} : {})}));
   }).sort((a, b) => a.t - b.t);
 }

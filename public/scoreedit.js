@@ -2,6 +2,7 @@
 // Moved out of app.js unchanged; app.js passes in what it owns through G (live getters).
 import {fmtTime} from './lib/scoring.js';
 import {paint} from './lib/paint.js';
+import {gateEditHTML, isGateButton} from './gates.js';
 import {historyHTML, disputesHTML} from './scorehist.js';
 let G = {};
 export function initScoreEdit(g) { G = g; }
@@ -11,7 +12,7 @@ function scoresTab() {
   if (G.ST.editing) {
     const e = G.ST.editing, run = runs.find(r => r.id === e.runId) || {}, old = scoreOf(e.runId) || {counts: {}};
     body.innerHTML = `<div class="card"><h3>${G.esc(run.display || old.display)}</h3><div class="sub">${G.esc((c.classes.find(k => k.id === (run.classId || old.classId)) || {}).name || '')}</div>
-    ${(c.scoreButtons || []).map(b => `<div class="row" style="justify-content:space-between;margin-top:8px"><span>${G.esc(b.label)} <span class="sub">(${b.pts} each)</span></span><input type="number" min="0" id="ec_${b.id}" style="width:90px" value="${old.counts?.[b.id] || 0}"></div>`).join('')}
+    ${old.gates ? gateEditHTML(old.gates) : ''}${(c.scoreButtons || []).map(b => `<div class="row" style="justify-content:space-between;margin-top:8px"><span>${G.esc(b.label)} <span class="sub">(${b.pts} each)</span></span><input type="number" min="0" id="ec_${b.id}" ${old.gates && isGateButton(c.scoreButtons, b) ? 'readonly' : ''} style="width:90px" value="${old.counts?.[b.id] || 0}"></div>`).join('')}
     <label class="f">Time (seconds, decimals ok)</label><input type="number" step="0.1" id="et" value="${old.timeMs != null ? (old.timeMs / 1000).toFixed(1) : ''}">
     <label class="f"><input type="checkbox" id="eto" ${old.timedOut ? 'checked' : ''}> Did not finish in time (${G.toLabel(c)})</label>
     <label class="f"><input type="checkbox" id="epo" ${old.pointOut ? 'checked' : ''}> Point out (run was stopped at the point limit)</label>

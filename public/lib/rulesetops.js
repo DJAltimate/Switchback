@@ -7,6 +7,7 @@
 // its scoring came from its ruleset and which the organizer changed by hand.
 // An event keeps its own copy of the scoring plus contest.ruleset = {id: 'b:sorrca-2024', name, version, source, rev, kept}
 // (no rev = 1, from before versions were kept; kept = the rev the organizer chose not to take).
+import {SKIP_ID} from './gates.js';
 const FIELDS = [
   ['scoreButtons', 'scoreButtons'], ['timeLimitSec', 'timeLimitSec'], ['pointOut', 'pointOut'], ['dnfScore', 'dnfScore'],
   ['timeoutRule', 'timeoutRule'], ['timePenalty', 'timePenalty'], ['summary', 'scoringSummary']];   // [ruleset field, event field]
@@ -18,7 +19,8 @@ export const scoringOf = r => ({
   scoreButtons: (r?.scoreButtons || []).map(b => ({id: String(b.id), label: String(b.label || ''), pts: Number(b.pts) || 0})),
   timeLimitSec: Number(r?.timeLimitSec) || 0, pointOut: Number(r?.pointOut) || 0, dnfScore: num(r?.dnfScore),
   timeoutRule: r?.timeoutRule === 'dnf' ? 'dnf' : 'penalty', timePenalty: Number(r?.timePenalty) || 0, summary: String(r?.summary || '')});
-export const eventScoring = e => scoringOf({...e, summary: e?.scoringSummary});
+// The skipped-gate line gate-by-gate scoring adds to an event (lib/gates.js) is the event's own, not a change to its ruleset.
+export const eventScoring = e => scoringOf({...e, scoreButtons: (e?.scoreButtons || []).filter(b => b.id !== SKIP_ID), summary: e?.scoringSummary});
 const text = (f, v) => (f === 'scoreButtons' ? JSON.stringify(v.map(b => [b.id, b.label.trim(), b.pts])) : String(v ?? '').replace(/\r\n?/g, '\n').trim());
 const differs = (f, a, b) => text(f, a[f]) !== text(f, b[f]);
 export const sameScoring = (a, b) => { const x = scoringOf(a), y = scoringOf(b); return FIELDS.every(([f]) => !differs(f, x, y)); };
@@ -88,7 +90,7 @@ export function rulesetChanges(ref, r) {
     label: e => fieldDiff(f, eventScoring(e), now).join(', '),
     from: e => { const b = base(e); return b ? text(f, b[f]) : undefined; },
     get: e => { if (!uses(e) || revOf(e.ruleset) >= revOf(r)) return undefined; const b = base(e); return b && !differs(f, b, now) ? undefined : text(f, eventScoring(e)[f]); },
-    set: () => ({[k]: now[f], ruleset: stampOf(ref, r)})}));
+    set: e => ({[k]: f === 'scoreButtons' ? [...now[f], ...(e?.scoreButtons || []).filter(b => b.id === SKIP_ID)] : now[f], ruleset: stampOf(ref, r)})}));
 }
 // Did the organizer already say no to this version?
 export const declined = (e, r) => Number(e?.ruleset?.kept) === revOf(r);
