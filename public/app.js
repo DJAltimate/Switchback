@@ -18,6 +18,11 @@ import {paint, afterPaint} from './lib/paint.js';
 import {initBoard, exportCSV, exportText, resultsExtras, shareResult, podium, boardHTML} from './board.js';
 import {initPush, isIOS, standalone, pushCard, pushState, pushOn, pushTest, pushOff} from './push.js';
 import {initDevCheck, CHK, checkTab, runChecks, saveCheck, checksHTML, practiceTab, practiceClick} from './devcheck.js';
+import {initScoreHist, audit, historyHTML, disputesHTML, saveScore} from './scorehist.js';
+import {initScoreEdit, scoresTab} from './scoreedit.js';
+import {initQrCheckin, ckCodeHTML, ckTab, ckScan, ckScanStop, myCard, myAlerts} from './qrcheckin.js';
+import {initSchedTable, schedHTML, notReady, rosterStatus, judgeRoster, removeJudge, scheduleTab, nudgeRun, pinJudge} from './schedtable.js';
+import {initPublish, publishSoon, sendPush, schedArrived} from './publish.js';
 import {initAudio, audioState, oscCapture, oscTake, pauseSnd, resumeSnd, sset, saveSnd, audio, unlockAudio, stopPack, followPack, stopPreview, previewSlot, beepLow, beepHigh, clink, warnTick, doubleBeep, buzzerEnd, pointOutSnd, submitChime, undoBloop, dingDong, onDeckChime, deckSnd, reliefAlert, checkTick, presentTick, popNew, sndPanel, runSounds, resultSounds} from './audio.js';
 import {planSchedule, cycleTimes, orderChanged, sameFamily, openSeats} from './lib/schedule.js';
 import {ROSTER, judgeStatus, nextRun, sortRoster} from './lib/roster.js';
@@ -46,6 +51,11 @@ import {initWalkLinks, watchAsks, askNote} from './walklinks.js';
 import {initPay, payCheckinHTML, byMethod, PAY, methodsOf} from './payments.js';
 import {initSounds, soundsPage, watchSets, onSets, visibleSets, setById} from './sounds.js';
 const $ = s => document.querySelector(s), app = $('#app');
+initPublish({get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get TEAM() { return TEAM; }, get draw() { return draw; }, get DEVICE() { return DEVICE; }, get personName() { return personName; }, get isMe() { return isMe; }, get shortName() { return shortName; }, get fmtClock() { return fmtClock; }, get schedRows() { return schedRows; }, get swapBanner() { return swapBanner; }, get now() { return now; }, get toast() { return toast; }});
+initSchedTable({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get STAFF() { return STAFF; }, get CAN() { return CAN; }, get draw() { return draw; }, get logAct() { return logAct; }, get lateSlots() { return lateSlots; }, get dn() { return dn; }, get runsNow() { return runsNow; }, get judgeEdit() { return judgeEdit; }, get personName() { return personName; }, get samePerson() { return samePerson; }, get isMe() { return isMe; }, get shortName() { return shortName; }, get judgeLabel() { return judgeLabel; }, get fmtClock() { return fmtClock; }, get onDutyJudges() { return onDutyJudges; }, get seatsNow() { return seatsNow; }, get freeRunIds() { return freeRunIds; }, get checkStatus() { return checkStatus; }, get PLAN() { return PLAN; }, get schedRows() { return schedRows; }, get dutyMap() { return dutyMap; }, get seatCourse() { return seatCourse; }, get dutyCourse() { return dutyCourse; }, get courseName() { return courseName; }, get courseBusy() { return courseBusy; }, get now() { return now; }, get TWO() { return TWO; }, get seatDoc() { return seatDoc; }, get toast() { return toast; }});
+initQrCheckin({get $() { return $; }, get esc() { return esc; }, get user() { return user; }, get ST() { return ST; }, get CAN() { return CAN; }, get slotsFor() { return slotsFor; }, get entryById() { return entryById; }, get setPresent() { return setPresent; }, get noShowTimer() { return noShowTimer; }, get myRuns() { return myRuns; }, get toast() { return toast; }});
+initScoreEdit({get $() { return $; }, get esc() { return esc; }, get ST() { return ST; }, get queueNow() { return queueNow; }, get toLabel() { return toLabel; }});
+initScoreHist({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get queueNow() { return queueNow; }, get pauseTxt() { return pauseTxt; }, get toast() { return toast; }, get rulesOf() { return rulesOf; }, get scoresTab() { return scoresTab; }});
 initDevCheck({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get DEVICE() { return DEVICE; }, get OFFSET() { return OFFSET; }, get now() { return now; }, get CLOCK_RTT() { return CLOCK_RTT; }, get syncClock() { return syncClock; }, get jName() { return jName; }, get sigPad() { return sigPad; }, get wl() { return wl; }, get wake() { return wake; }, get rulesOf() { return rulesOf; }});
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid8 = () => Math.random().toString(36).slice(2, 8);
@@ -999,62 +1009,6 @@ function schedRank() { const r = schedRows(); return r.length ? Object.fromEntri
 // (unless an organizer placed it by hand).
 function callable() { const m = new Map(schedRows().map(r => [r.id, r])), t = now(); return r => { const x = m.get(r.id); return !!x && (x.pinOrder || !x.restUntil || t >= x.restUntil); }; }
 
-// ---- publishing, and phone alerts ----
-let pubT = null, pubKey = '', pubBusy = false;
-function publishSoon() { if (!ST.c || !TEAM() || pubT) return; pubT = setTimeout(() => { pubT = null; publishSched(); }, 1200); }   // at most once per 1.2 s, however often the screen redraws
-setInterval(() => { if (ST.c && TEAM() && !document.hidden) publishSched(); }, 20e3);
-async function publishSched() {
-  if (pubBusy || !ST.c || !TEAM() || !user || document.hidden || !ST.loaded.runs) return;
-  const L = ST.sched?.pub, t = now();
-  if (L && L.dev !== DEVICE && t - (L.ts || 0) < 50e3) return;   // another organizer's screen is keeping the schedule
-  const rows = schedRows(), names = {};
-  rows.forEach(r => (r.judges || []).forEach(u => { if (u) names[u] = shortName(personName(u)); }));
-  const key = JSON.stringify(rows.map(r => [r.id, r.courseId, r.state, r.present, r.judges, r.flags, Math.round(r.start / 60e3)]));
-  if (key === pubKey && L?.dev === DEVICE && t - (L.ts || 0) < 45e3) return;
-  pubBusy = true;
-  try {
-    const sent = {...(ST.sched?.sent || {})}, msgs = alertsFor(ST.sched?.rows || [], rows, sent);
-    Object.keys(sent).forEach(k => { const id = k.split(':')[0]; if (!k.endsWith(':moved') && !rows.some(r => r.id === id)) delete sent[k]; });
-    pubKey = key;
-    await db.set(`contests/${ST.cid}/live/schedule`, {rows, names, sent, at: t, pub: {dev: DEVICE, ts: t}}, false);
-    if (msgs.length) sendPush(msgs);
-  } catch (e) { blog('schedule publish failed: ' + (e.message || e)); console.warn('schedule publish failed', e); } finally { pubBusy = false; }
-}
-// Who needs a phone alert: their run was called, they're 2 or fewer runs away, or their place in line changed.
-function alertsFor(prev, next, sent) {
-  const msgs = [], t = now(), course = id => (ST.c.courses || []).find(x => x.id === id)?.name || 'the course';
-  next.forEach((r, i) => {
-    if (!r.uid) return;
-    if (r.state === 'called') { if ((ST.runs || []).find(x => x.id === r.id)?.upSent) sent[r.id + ':up'] = sent[r.id + ':up'] || t; if (!sent[r.id + ':up']) { sent[r.id + ':up'] = t; msgs.push({uid: r.uid, ...upAlert(r, course(r.courseId)), tag: 'run-' + r.id}); } return; }
-    if (r.state !== 'waiting') return;
-    const ahead = next.slice(0, i).filter(x => x.courseId === r.courseId).length;
-    if (r.present && ahead <= 2 && !sent[r.id + ':soon']) { sent[r.id + ':soon'] = t; msgs.push({uid: r.uid, ...soonAlert(r, ahead, course(r.courseId)), tag: 'run-' + r.id}); return; }
-    if (prev.length && orderChanged(prev, next, r.id) && t - (sent[r.uid + ':moved'] || 0) > 120e3) {
-      sent[r.uid + ':moved'] = t;
-      msgs.push({uid: r.uid, title: 'Your run order changed', body: `${r.display}: now #${ahead + 1} on ${course(r.courseId)}, about ${fmtClock(r.start)}.`, tag: 'order-' + r.uid});
-    }
-  });
-  return msgs;
-}
-async function sendPush(msgs) {
-  msgs.forEach(m => blog(`phone alert: ${m.title} (${m.uid.slice(-6)})`));
-  if (DEMO) return;
-  try { await fetch('/api/push', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, idToken: await db.idToken(), msgs: msgs.slice(0, 60)})}); } catch (e) {}
-}
-// A new published schedule: redraw, update judges' seat prompts, and tell this driver if their place changed.
-function schedArrived(prev, s) {
-  if (user && prev?.rows && s?.rows && s.pub?.dev !== DEVICE) {
-    const moved = s.rows.filter(r => isMe(r.uid) && r.state === 'waiting' && orderChanged(prev.rows, s.rows, r.id));
-    if (moved.length) {
-      const r = moved[0], ahead = s.rows.slice(0, s.rows.indexOf(r)).filter(x => x.courseId === r.courseId).length;
-      deckSnd(); try { navigator.vibrate?.([200, 100, 200]); } catch (e) {}
-      toast(`Your run order changed: ${r.display} is now #${ahead + 1}, about ${fmtClock(r.start)}. See the Schedule tab.`, null, 9000);
-    }
-  }
-  swapBanner();
-  if (['schedule', 'run'].includes(ST.tab) && !ST.dragging) draw(ST.tab);
-}
-
 // ---- judges: "you're scheduled for the next run" ----
 let swapSeen = new Set();
 function swapBanner() {
@@ -1088,152 +1042,6 @@ function swapBanner() {
   items.forEach(i => swapSeen.add(i.key));
   el.hidden = false; el.innerHTML = items.map(i => `<div class="brkrow"><span>${i.html}</span></div>`).join('');
 }
-
-// ---- the schedule table ----
-function schedHTML(rows, staff) {
-  const c = ST.c, cls = id => (c.classes.find(k => k.id === id) || {}).name || '', course = id => (c.courses.find(x => x.id === id) || {}).name || '';
-  const t = now(), slots = TWO() ? 2 : 1, duty = staff ? onDutyJudges() : [], runOf = id => ST.runs.find(x => x.id === id) || {};
-  const loads = staff ? (PLAN?.loads || {}) : {};
-  const fc = ST.schedCourse || '', mineOnly = !staff && ST.schedMine && user;
-  const list = rows.map((r, i) => ({r, n: i + 1})).filter(({r}) => (!fc || r.courseId === fc) && (!mineOnly || isMe(r.uid)));
-  const when = r => r.state === 'running' ? '<b>Running</b>' : r.state === 'called' ? '<b>At the line</b>' : `${fmtClock(r.start)}<small>${r.start - t < 60e3 ? 'next' : `in ${Math.round((r.start - t) / 60e3)} min`}</small>`;
-  const flag = (r) => [
-    staff && r.flags.includes('tight') ? '<span class="pill w" title="Less time than the setting between this driver’s runs">close to their other run</span>' : '',
-    staff && r.flags.includes('swap-in') ? '<span class="pill" title="The usual judge is family or busy, so someone sits in for this run">swap for this run</span>' : '',
-    staff && r.flags.includes('no-judge') ? '<span class="pill w">no judge available</span>' : '',
-    staff && r.flags.includes('judge-changed') ? '<span class="pill w" title="The judge you picked can’t do this run now">picked judge changed</span>' : ''].join('');
-  const jcell = r => {
-    if (!staff) return '';
-    if (r.state !== 'waiting') return `<div class="sj">${(r.judges || []).map(u => u ? esc(judgeLabel(u)) : '<span class="muted">none</span>').join('<br>')}</div>`;
-    const run = runOf(r.id), pins = run.judgesPinned ? (run.judges || []) : [], who = personName(r.uid);
-    return `<div class="sj">${Array.from({length: slots}, (_, s) => { const auto = r.judges?.[s];
-      return `<span class="sjslot" data-r="${r.id}" data-s="${s}">${slots > 1 ? `<small>${s ? '2nd' : 'Lead'}</small>` : ''}<select data-a="sjudge" data-r="${r.id}" data-s="${s}" aria-label="Judge for ${esc(r.display)}">
-        <option value="">${pins[s] ? 'Auto' : 'Auto: ' + esc(auto ? judgeLabel(auto) : 'none')}</option>
-        ${duty.map(u => { const own = samePerson(u, r.uid), fam = own || sameFamily(personName(u), who); return `<option value="${u}" ${pins[s] === u ? 'selected' : ''} ${fam ? 'disabled' : ''}>${esc(shortName(personName(u)))}${own ? ' (own run)' : fam ? ' (family)' : ` · ${loads[u] || 0}`}</option>`; }).join('')}
-      </select>${r.swap?.[s] ? '<span class="pill" title="Not the judge in this seat right now; they’ll be asked to swap in">swap in</span>' : ''}</span>`; }).join('')}</div>`;
-  };
-  const body = list.map(({r, n}) => `<div class="srow ${isMe(r.uid) ? 'mine' : ''} st-${r.state}" data-r="${r.id}" data-st="${r.state}">
-    ${staff ? (r.state === 'waiting' ? `<span class="sh" data-drag="${r.id}" title="Drag to move" aria-hidden="true">⠇</span>` : '<span></span>') : ''}
-    ${staff ? `<span class="sn">${n}</span>` : ''}<span class="stime">${when(r)}</span>
-    <span class="sname"><b>${esc(dn(r))}</b><small>${esc(cls(r.classId))} · ${esc(course(r.courseId))}</small>${flag(r)}</span>
-    ${jcell(r)}
-    ${staff ? (r.state === 'waiting' ? `<span class="smv"><button class="btn sm" data-a="smove" data-r="${r.id}" data-d="-1" aria-label="Move up">▲</button><button class="btn sm" data-a="smove" data-r="${r.id}" data-d="1" aria-label="Move down">▼</button></span>` : '<span></span>') : ''}
-  </div>`).join('');
-  const filters = `<div class="row schedf"><span class="sub">Course</span><button class="chip ${fc ? '' : 'on'}" data-a="schedc" data-v="">All</button>${(c.courses || []).map(co => `<button class="chip ${fc === co.id ? 'on' : ''}" data-a="schedc" data-v="${co.id}">${esc(co.name)}</button>`).join('')}
-    ${!staff && user && rows.some(r => isMe(r.uid)) ? `<span class="sub" style="margin-left:8px">Show</span><button class="chip ${ST.schedMine ? '' : 'on'}" data-a="schedmine" data-v="" aria-pressed="${ST.schedMine ? 'false' : 'true'}">Everyone</button><button class="chip ${ST.schedMine ? 'on' : ''}" data-a="schedmine" data-v="1" aria-pressed="${ST.schedMine ? 'true' : 'false'}">My runs</button>` : ''}</div>`;
-  const empty = ST.runs.length && ST.runs.every(r => r.state === 'done' || r.state === 'noshow') ? `All runs are finished. <a href="#/c/${ST.cid}/results">See the results</a>.` : 'No runs on the schedule yet. Runs appear once the driver is checked in, teched and paid.';
-  return filters + `<div class="sched ${staff ? 'staff' : ''} slots${slots}">${body || `<div class="muted" style="padding:12px">${empty}</div>`}</div>`;
-}
-function notReady() {
-  const free = freeRunIds(), cls = id => (ST.c.classes.find(k => k.id === id) || {}).name || '';
-  // A class pointing at a course that no longer exists (or none) would drop its runs from the schedule without a word.
-  const onCourse = r => (ST.c.courses || []).some(co => co.id === r.courseId);
-  const list = runsNow().filter(r => r.state === 'waiting').map(r => ({r, miss: [...checkStatus(r, free), ...(onCourse(r) ? [] : ['no course: pick one for this class in Setup'])]})).filter(x => x.miss.length)
-    .concat((ST.entries || []).flatMap(e => lateSlots(e).map(s => ({r: {display: s.label, classId: s.k.id}, miss: ['added after check-in: tick it on Check-in']}))));
-  if (!list.length) return '';
-  return `<details class="card"><summary><b>${list.length} run${list.length > 1 ? 's' : ''} not on the schedule yet</b> <span class="sub">\u00b7 they join when the driver is marked present, teched and paid on Check-in</span></summary>
-    ${list.map(({r, miss}) => `<div class="deck row"><div class="grow"><b>${esc(r.display)}</b> <span class="sub">${esc(cls(r.classId))}</span></div>${miss.map(m => `<span class="pill w">${m}</span>`).join('')}</div>`).join('')}</details>`;
-}
-// Where one judge stands right now: {key, note} for the roster colors (see lib/roster.js).
-function rosterStatus(u, courses) {
-  let seat = '', assigned = '';
-  Object.entries(seatsNow()).forEach(([co, us]) => { const i = us.indexOf(u); if (i >= 0) seat = (TWO() ? (i ? 'Second, ' : 'Lead, ') : '') + courseName(co); });
-  if (!seat) { const co = dutyCourse(u); if (co) assigned = courseName(co); }
-  return judgeStatus({off: (ST.unlocked || []).some(j => j.id === u && j.off), onBreak: (ST.breaks || []).some(b => b.uid === u && b.status === 'open'), seat, assigned, run: nextRun(courses, uid => samePerson(uid, u))});
-}
-// Every judge at the event, color coded. drag: the schedule view, where a judge can be dragged onto a run.
-function judgeRoster(courses, drag) {
-  const ids = new Set([...onDutyJudges(), ...(ST.unlocked || []).map(j => j.id), ...Object.values(dutyMap()).flat()]), loads = PLAN?.loads || {};
-  const list = sortRoster([...ids].map(u => ({u, name: shortName(personName(u)), pinOff: (ST.unlocked || []).some(j => j.id === u && j.off), ...rosterStatus(u, courses)})));
-  return `<div class="card"><b>Judge roster</b> <span class="sub">· number = runs scored or scheduled.${drag ? ' Drag a judge onto a run, or pick from its list.' : ''}</span>
-   ${list.length ? `<div class="row jkey">${ROSTER.map(k => `<span><i class="jdot js-${k.key}"></i>${k.label} <b>${list.filter(x => x.key === k.key).length}</b></span>`).join('')}</div>` : ''}
-   <div class="row jpal">${list.map(x => `<span class="jchip js-${x.key}" ${drag && x.key !== 'off' ? 'draggable="true"' : ''} data-u="${x.u}"><span>${esc(x.name)} <b>${loads[x.u] || 0}</b><small>${esc(x.note)}</small></span>${x.pinOff ? `<button class="jbtn" data-a="jon" data-u="${x.u}">On duty</button>` : `<button class="jbtn" data-a="joff" data-u="${x.u}" title="Off duty" aria-label="Take ${esc(x.name)} off duty">✕</button>`}</span>`).join('') || '<span class="muted">No judges yet. Judges unlock the Judge tab with the PIN.</span>'}</div>${removeJudgesHTML()}</div>`;
-}
-// Organizers and admins can take a judge off the event's PIN list: off duty, out of any seat, and they must enter the PIN again.
-function removeJudgesHTML() {
-  const list = STAFF() ? (ST.unlocked || []) : []; if (!list.length) return '';
-  const st = j => { const co = seatCourse(j.id), k = co && (seatDoc(co).lead?.uid === j.id ? 'lead' : 'second'); return co ? `${k} seat, ${(ST.c.courses || []).find(x => x.id === co)?.name || 'a course'}${courseBusy(co) ? ', mid-run' : ''}` : j.off ? 'off duty' : 'standby'; };
-  return `<details class="jrmlist"><summary class="sub">Remove a judge (${list.length} signed in with the PIN)</summary>
-    ${[...list].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))).map(j => `<div class="deck row"><div class="grow"><b>${esc(j.name || (j.email || 'Judge').split('@')[0])}</b> <span class="sub">${esc(st(j))}</span></div><button class="btn sm warn" data-a="jrm" data-u="${j.id}">Remove</button></div>`).join('')}
-    <p class="sub">Removing takes them off judging and out of any seat. They have to enter the judge PIN again to come back.</p></details>`;
-}
-async function removeJudge(uid) {
-  const j = (ST.unlocked || []).find(x => x.id === uid), name = j?.name || personName(uid) || 'this judge';
-  const co = seatCourse(uid), busy = co && courseBusy(co), cname = (ST.c.courses || []).find(x => x.id === co)?.name || 'their course';
-  const msg = busy
-    ? `${name} is judging a run on ${cname} right now. Removing them drops them out of the seat mid-run: seat another judge to finish it, or use "Back to line" to rerun it.\n\nThey will need to enter the judge PIN again to judge.`
-    : `${name} will be taken off judging${co ? ' and out of their seat on ' + cname : ''}. They will need to enter the judge PIN again to judge.`;
-  if (!await ask({title: busy ? 'Judge is mid-run' : 'Remove judge?', message: msg, ok: busy ? 'Remove anyway' : 'Remove', danger: true, input: false})) return;
-  try {
-    await db.del(`contests/${ST.cid}/judges/${uid}`);
-    for (const s of (ST.seats || [])) for (const k of ['lead', 'second']) if (s[k]?.uid === uid) await db.set(`contests/${ST.cid}/seats/${s.id}`, {[k]: null});
-    if (Object.values(ST.live?.judges || {}).flat().includes(uid)) await judgeEdit(0, m => Object.keys(m).forEach(c => { m[c] = (m[c] || []).filter(x => x !== uid); }));
-    for (const r of ST.runs.filter(r => r.state !== 'done' && r.judgesPinned && (r.judges || []).includes(uid))) {
-      const arr = (r.judges || []).map(x => x === uid ? null : x); await db.set(`contests/${ST.cid}/runs/${r.id}`, {judges: arr, judgesPinned: arr.some(Boolean)});
-    }
-    db.del(`contests/${ST.cid}/pinTries/${uid}`).catch(() => {});   // a fresh set of PIN tries when they come back
-    logAct('judges', `Removed judge ${name}`);
-    toast(`${name} removed from judging. They need the PIN to come back.`);
-  } catch (e) { toast('Could not remove the judge: ' + (e.message || e)); }
-}
-function scheduleTab() {
-  const rows = schedRows(), mine = user ? rows.filter(r => isMe(r.uid)) : [];
-  paint($('#tabbody'), (mine.length || user ? pushCard() : '') + `<p class="sub">Times are estimates and update as the day goes on. Order can change (walk-ins, breaks, schedule fixes).</p>` + schedHTML(rows, false));
-  if (mine.length || user) pushState();
-}
-// Move a run in its course's line and save the new order. Its judges come along with it when they can.
-async function reorderCourse(list, movedId) {
-  const runs = list.map(x => ST.runs.find(r => r.id === x.id)).filter(Boolean), seqs = runs.map(r => Number(r.seq) || 0).sort((a, b) => a - b);
-  for (let i = 1; i < seqs.length; i++) if (seqs[i] <= seqs[i - 1]) seqs[i] = seqs[i - 1] + 1;
-  const row = schedRows().find(x => x.id === movedId), moved = ST.runs.find(r => r.id === movedId);
-  await Promise.all(runs.map((r, i) => {
-    const d = r.seq !== seqs[i] ? {seq: seqs[i]} : {};
-    if (r.id === movedId) { d.pinOrder = true; if (!moved.judgesPinned && row?.judges?.some(Boolean)) { d.judges = row.judges; d.judgesPinned = true; } }
-    return Object.keys(d).length ? db.set(`contests/${ST.cid}/runs/${r.id}`, d) : null;
-  }));
-  ST.drawn = null; draw(ST.tab);
-}
-function moveRun(id, targetId, after) {
-  const rows = schedRows(), r = rows.find(x => x.id === id), tg = rows.find(x => x.id === targetId); if (!r || !tg || r.id === tg.id) return;
-  const L = rows.filter(x => x.courseId === r.courseId && x.state === 'waiting' && x.id !== id);
-  let i = tg.courseId === r.courseId ? L.findIndex(x => x.id === tg.id) + (after ? 1 : 0) : L.findIndex(x => after ? x.start > tg.start : x.start >= tg.start);
-  if (i < 0) i = L.length; L.splice(i, 0, r);
-  return reorderCourse(L, id);
-}
-function nudgeRun(id, d) {
-  const rows = schedRows(), r = rows.find(x => x.id === id); if (!r) return;
-  const L = rows.filter(x => x.courseId === r.courseId && x.state === 'waiting'), i = L.indexOf(r), j = i + d;
-  if (j < 0 || j >= L.length) return;
-  [L[i], L[j]] = [L[j], L[i]]; return reorderCourse(L, id);
-}
-async function pinJudge(rid, s, uid) {
-  const run = ST.runs.find(x => x.id === rid); if (!run) return;
-  if (uid) { const who = personName(run.uid); if (samePerson(uid, run.uid)) return toast(`${shortName(personName(uid))} can’t judge their own run.`); if (sameFamily(personName(uid), who)) return toast(`${shortName(personName(uid))} can’t judge ${run.display}: same family.`); }
-  const arr = Array.from({length: TWO() ? 2 : 1}, (_, k) => (run.judgesPinned ? (run.judges || [])[k] : null) || null);
-  arr[s] = uid || null;
-  if (uid && arr.filter(x => x === uid).length > 1) arr[1 - s] = null;   // one judge can't hold both seats
-  await db.set(`contests/${ST.cid}/runs/${rid}`, {judges: arr, judgesPinned: arr.some(Boolean)});
-}
-// Drag a run by its handle (works with a finger or a mouse).
-document.addEventListener('pointerdown', e => {
-  const h = e.target.closest?.('[data-drag]'); if (!h || !CAN('order')) return;
-  e.preventDefault(); const id = h.dataset.drag, row = h.closest('.srow'); ST.dragging = true; row.classList.add('dragging');
-  let target = null, after = false;
-  const clear = () => document.querySelectorAll('.srow.dropb,.srow.dropa').forEach(x => x.classList.remove('dropb', 'dropa'));
-  const move = ev => {
-    clear(); const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('.srow[data-r]');
-    if (el && el !== row && el.dataset.st === 'waiting') { const b = el.getBoundingClientRect(); after = ev.clientY > b.top + b.height / 2; el.classList.add(after ? 'dropa' : 'dropb'); target = el.dataset.r; } else target = null;
-    if (ev.clientY < 70) scrollBy(0, -14); else if (ev.clientY > innerHeight - 70) scrollBy(0, 14);
-  };
-  const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); clear(); row.classList.remove('dragging'); ST.dragging = false;
-    if (target) moveRun(id, target, after); else draw(ST.tab); };
-  addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
-});
-// Drag a judge chip onto a run's judge box (mouse; on phones use the list in the box).
-document.addEventListener('dragstart', e => { const c = e.target.closest?.('.jchip'); if (c) { e.dataTransfer.setData('text/plain', c.dataset.u); e.dataTransfer.effectAllowed = 'copy'; } });
-document.addEventListener('dragover', e => { const s = e.target.closest?.('.sjslot'); if (s) { e.preventDefault(); s.classList.add('over'); } });
-document.addEventListener('dragleave', e => { e.target.closest?.('.sjslot')?.classList.remove('over'); });
-document.addEventListener('drop', e => { const s = e.target.closest?.('.sjslot'); if (!s) return; e.preventDefault(); s.classList.remove('over'); const u = e.dataTransfer.getData('text/plain'); if (u) pinJudge(s.dataset.r, Number(s.dataset.s), u); });
 
 // ---- home-screen app: everyone on a phone gets a one-time nudge to install it ----
 let installEvt = null;
@@ -1290,55 +1098,6 @@ function myRuns() {
     return {r, lvl, text, cls: cls(r.classId), driver: me && lab !== me.name ? lab : r.k > 0 ? `Driver ${r.k + 1}` : ''};
   });
 }
-// ---------- QR check-in ----------
-// Each registrant's code is a link: /#/c/<event>/ck/<their id>. An organizer who scans it (in the app, or with the
-// phone's camera app, which opens the link) checks that person in. Anyone else opening it just sees the event.
-const ckLink = uid => `${location.origin}/#/c/${ST.cid}/ck/${uid}`;
-function ckCodeHTML(uid) { return `<div class="qrbox">${qrSVG(ckLink(uid), {px: 5})}<div class="sub">Show this at the check-in table</div></div>`; }
-async function ckTab() {
-  const body = $('#tabbody'), id = location.hash.split('/')[4] || '';
-  if (!CAN('present')) { paint(body, user && id === user.uid ? `<div class="card center"><h2>Your check-in code</h2>${ckCodeHTML(user.uid)}</div>` : '<div class="card">This is a check-in code. Show it at the check-in table.</div>'); return; }
-  if (!ST.loaded.entries) { paint(body, '<div class="card">Loading\u2026</div>'); return; }
-  const e = entryById(id);
-  if (!e) { paint(body, '<div class="card"><h2>Code not recognized</h2><p>This code isn\u2019t for someone registered at this event.</p></div>'); return; }
-  if (ST.ckDone !== e.id) { ST.ckDone = e.id; if (!e.present) await setPresent(e); }
-  const ee = entryById(id) || e, ss = slotsFor(ee), owe = ss.filter(s => !s.free && !s.run.paid).reduce((x, s) => x + s.fee, 0), tech = ss.filter(s => !s.run.tech).length;
-  paint(body, `<div class="card ckok"><div class="big">\u2713</div><h2>${esc(ee.name)} is checked in</h2>
-    <p>${ss.length} run${ss.length === 1 ? '' : 's'}${owe ? ` \u00b7 <b>owes $${owe}</b>` : ' \u00b7 paid'}${tech ? ` \u00b7 <b>${tech} need${tech === 1 ? 's' : ''} tech</b>` : ' \u00b7 teched'}</p>
-    <div class="row"><a class="btn pri" href="#/c/${ST.cid}/checkin" data-a="ckopen" data-id="${ee.id}">Open in Check-in</a><button class="btn" data-a="ckscan">Scan the next code</button></div></div>`);
-}
-let scanStream = null;
-async function ckScan() {
-  if (!('BarcodeDetector' in window)) return toast('This browser can\u2019t scan codes. Use the phone\u2019s Camera app: point it at the code and tap the link. It opens Switchback and checks them in.', null, 9000);
-  const ov = document.createElement('div'); ov.className = 'scanov'; ov.innerHTML = '<video playsinline muted></video><div class="scanbox"></div><p>Point at a check-in code</p><button class="btn" data-a="ckscanx">Close</button>'; document.body.appendChild(ov);
-  try {
-    scanStream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment'}}); const v = ov.querySelector('video'); v.srcObject = scanStream; await v.play();
-    const det = new BarcodeDetector({formats: ['qr_code']});
-    const tick = async () => { if (!scanStream) return; try { const r = await det.detect(v), m = r.map(x => /#\/c\/([\w-]+)\/ck\/([\w-]+)/.exec(x.rawValue)).find(Boolean);
-      if (m) { ckScanStop(); if (m[1] !== ST.cid) return toast('That code is for a different event.'); dingDong(); location.hash = `#/c/${m[1]}/ck/${m[2]}`; return; } } catch (e) {} requestAnimationFrame(tick); };
-    tick();
-  } catch (e) { ckScanStop(); toast('Couldn\u2019t open the camera: ' + e.message); }
-}
-function ckScanStop() { scanStream?.getTracks().forEach(t => t.stop()); scanStream = null; document.querySelector('.scanov')?.remove(); }
-function myCard() {
-  const m = myRuns(); if (!m.length) return '';
-  return `<div class="card mine ${m.some(x => x.lvl >= 2) ? 'hot' : ''}"><h3>Your runs</h3>${m.map(x => `<div class="mrow lv${x.lvl}"><b>${esc(x.cls)}${x.driver ? ` <span class="sub">${x.driver}</span>` : ''}</b><span>${esc(x.text)}${x.r.state === 'called' ? noShowTimer(x.r) : ''}</span></div>`).join('')}
-  ${'Notification' in window || navigator.vibrate ? '<p class="sub">Keep this page open: your phone will beep when you\u2019re on deck.</p>' : ''}</div>`;
-}
-function myAlerts() {
-  if (!user || !ST.c || !ST.loaded?.runs) return;
-  const now = {}; myRuns().forEach(x => { now[x.r.id] = x; });
-  if (ST.myPrev) Object.values(now).forEach(x => {
-    const was = ST.myPrev[x.r.id] || 0;
-    if (x.lvl > was && x.lvl >= 2 && x.lvl <= 3) {
-      if (x.lvl === 3) dingDong(); else onDeckChime();
-      try { navigator.vibrate?.(x.lvl === 3 ? [300, 120, 300, 120, 300] : [200, 100, 200]); } catch (e) {}
-      toast(`${x.cls}: ${x.text}`, null, 12000);
-    }
-  });
-  ST.myPrev = Object.fromEntries(Object.values(now).map(x => [x.r.id, x.lvl]));
-}
-
 // ---------- contest-day dashboard (admin) ----------
 // After-event numbers (they fill in as the day goes): pace per course, waits, judges' work, busiest hour.
 function numbersHTML(runs) {
@@ -2165,63 +1924,6 @@ async function pinSubmit() {
     if (db.demo) { const p = await db.get(`contests/${ST.cid}/private/judging`); if (!p || p.pin !== pin) throw new Error('bad pin'); }
     await db.set(`contests/${ST.cid}/judges/${user.uid}`, {pin, name: jName(), email: user.email || '', ts: Date.now()}, false);
   } catch (e) { m.hidden = false; m.textContent = 'That PIN was not accepted.'; }
-}
-
-// ---------- admin score editing ----------
-function scoresTab() {
-  const c = ST.c, body = $('#tabbody'), runs = queueNow().runs, scoreOf = id => ST.scores.find(s => s.id === id);
-  if (ST.editing) {
-    const e = ST.editing, run = runs.find(r => r.id === e.runId) || {}, old = scoreOf(e.runId) || {counts: {}};
-    body.innerHTML = `<div class="card"><h3>${esc(run.display || old.display)}</h3><div class="sub">${esc((c.classes.find(k => k.id === (run.classId || old.classId)) || {}).name || '')}</div>
-    ${(c.scoreButtons || []).map(b => `<div class="row" style="justify-content:space-between;margin-top:8px"><span>${esc(b.label)} <span class="sub">(${b.pts} each)</span></span><input type="number" min="0" id="ec_${b.id}" style="width:90px" value="${old.counts?.[b.id] || 0}"></div>`).join('')}
-    <label class="f">Time (seconds, decimals ok)</label><input type="number" step="0.1" id="et" value="${old.timeMs != null ? (old.timeMs / 1000).toFixed(1) : ''}">
-    <label class="f"><input type="checkbox" id="eto" ${old.timedOut ? 'checked' : ''}> Did not finish in time (${toLabel(c)})</label>
-    <label class="f"><input type="checkbox" id="epo" ${old.pointOut ? 'checked' : ''}> Point out (run was stopped at the point limit)</label>
-    ${old.status === 'final' ? '<label class="f">Why is this score being changed? <span class="req">*</span></label><input id="ereason" maxlength="300" placeholder="e.g. Judges reviewed video: one gate penalty too many">' : ''}
-    <p><button class="btn pri" data-a="savescore">Save score</button> <button class="btn" data-a="cancelscore">Cancel</button> ${scoreOf(e.runId) ? '<button class="btn warn" data-a="delscore">Delete score and re-queue</button>' : ''}</p>
-    <div id="sigshow"></div>
-    ${old.twoJudge ? `<div class="note">Scored by two judges${old.disagreed ? ', who disagreed at first and reconciled' : ', who agreed'}.${(old.judges || []).map(j => `<div class="sub">${esc(j.seat === 'lead' ? 'Lead' : 'Second')} (${esc(j.name)}) at finish: ${(c.scoreButtons || []).map(b => `${esc(b.label)} ${j.atFinish?.[b.id] || 0}`).join(', ')}</div>`).join('')}</div>` : ''}
-    ${(old.history || []).length ? `<div class="sub">Edited ${old.history.length} time(s). Earlier totals: ${old.history.map(h => h.total).join(', ')}</div>` : ''}
-    <h3>Change history</h3>${historyHTML(e.runId)}
-    <h3>Log a dispute</h3><p class="sub">Record a driver's or judge's challenge to this score. It stays in the list until resolved.</p>
-    <textarea id="dtext" rows="2" maxlength="500" placeholder="What is being disputed, and by whom"></textarea><p><button class="btn sm" data-a="dlog" data-r="${e.runId}">Log dispute</button></p></div>`; return;
-  }
-  const missing = runs.filter(r => r.state === 'done' && !scoreOf(r.id));
-  paint(body, disputesHTML() + (missing.length ? `<h2>Finished without a score</h2>${missing.map(r => `<div class="card row"><div class="grow">${esc(r.display)}</div><button class="btn sm" data-a="editscore" data-r="${r.id}">Enter score</button></div>`).join('')}` : '')
-  + (c.classes || []).map(k => { const rows = ST.scores.filter(s => s.classId === k.id).sort((a, b) => a.total - b.total);
-    return `<div class="sec"><b>${esc(k.name)}</b></div><div class="card">${rows.map(r => `<div class="deck row"><div class="grow">${esc(r.display)} ${r.status === 'live' ? '<span class="pill w">in progress</span>' : ''}${r.edited ? '<span class="pill w">edited</span>' : ''}${r.status === 'final' ? (r.signed ? '<span class="pill">signed</span>' : r.signed === false ? '<span class="pill w">unsigned</span>' : '') : ''}${r.twoJudge ? `<span class="pill">2 judges</span>${r.disagreed ? '<span class="pill w">reconciled</span>' : ''}` : ''}</div><b>${r.total}</b><span class="sub" style="width:60px;text-align:right">${fmtTime(r.timeMs)}</span><button class="btn sm" data-a="editscore" data-r="${r.id}">Edit</button></div>`).join('') || '<div class="muted">No scores yet</div>'}</div>`; }).join(''));
-}
-// ---------- score change history ----------
-// Every score that is finalized, entered, edited, voided or deleted leaves a permanent entry: who, when, before, after and why.
-const scoreSnap = s => s ? {total: s.total ?? null, timeMs: s.timeMs ?? null, counts: s.counts || {}, timedOut: !!s.timedOut, pointOut: !!s.pointOut, status: s.status || ''} : null;
-function audit(runId, action, before, after, reason = '') {
-  const run = ST.runs.find(r => r.id === runId) || {};
-  return db.set(`contests/${ST.cid}/audit/${runId}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, {runId, display: run.display || after?.display || before?.display || '', classId: run.classId || after?.classId || before?.classId || '',
-    action, before: scoreSnap(before), after: scoreSnap(after), reason: String(reason || '').slice(0, 300), by: user?.uid || '', byName: user?.name || user?.email || '', at: Date.now()}, false).catch(() => {});
-}
-const AUDIT_WORD = {final: 'Scored', entered: 'Entered by hand', edit: 'Edited', delete: 'Deleted and re-queued', void: 'Run voided', dispute: 'Dispute logged', resolved: 'Dispute resolved'};
-function historyHTML(runId) {
-  const list = (ST.audit || []).filter(x => x.runId === runId); if (!list.length) return '<p class="sub">No changes recorded yet.</p>';
-  const v = s => s ? `${s.total ?? '\u2013'} pts${s.timeMs != null ? ' \u00b7 ' + fmtTime(s.timeMs) : ''}${s.timedOut ? ' \u00b7 timed out' : ''}${pauseTxt(s) ? ' \u00b7 ' + pauseTxt(s) : ''}` : '\u2013';
-  return `<div class="hist">${list.map(x => `<div class="hrow"><b>${esc(AUDIT_WORD[x.action] || x.action)}</b> <span class="sub">${new Date(x.at).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'})} \u00b7 ${esc(x.byName || 'someone')}</span>
-    ${x.before || x.after ? `<div class="sub">${x.before ? esc(v(x.before)) + ' \u2192 ' : ''}${x.after ? esc(v(x.after)) : 'removed'}</div>` : ''}${x.reason ? `<div>\u201c${esc(x.reason)}\u201d</div>` : ''}</div>`).join('')}</div>`;
-}
-function disputesHTML() {
-  const open = (ST.disputes || []).filter(d => d.status === 'open'); if (!open.length) return '';
-  return `<h2>Open disputes</h2>${open.map(d => `<div class="card"><b>${esc(d.display)}</b> <span class="sub">${esc((ST.c.classes.find(k => k.id === d.classId) || {}).name || '')} \u00b7 logged by ${esc(d.byName)} ${new Date(d.at).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})}</span><div>${esc(d.text)}</div>
-    <div class="row"><input id="res_${d.id}" placeholder="How it was resolved" style="flex:1"><button class="btn sm pri" data-a="dresolve" data-id="${d.id}">Resolve</button><button class="btn sm" data-a="editscore" data-r="${d.runId}">Open score</button></div></div>`).join('')}`;
-}
-async function saveScore() {
-  const c = ST.c, e = ST.editing, runs = queueNow().runs, run = runs.find(r => r.id === e.runId) || {}, old = ST.scores.find(s => s.id === e.runId);
-  const counts = {}; (c.scoreButtons || []).forEach(b => { counts[b.id] = Math.max(0, Number($('#ec_' + b.id).value) || 0); });
-  const timedOut = $('#eto').checked, secs = $('#et').value, t = calcTotal({...rulesOf(), buttons: c.scoreButtons || [], counts: counts, timedOut: timedOut, pointOut: $('#epo').checked});
-  const reason = ($('#ereason')?.value || '').trim();
-  if (old?.status === 'final' && !reason) { $('#ereason')?.focus(); return toast('Please say why the score is being changed.'); }
-  const hist = old ? [...(old.history || []), {total: old.total, timeMs: old.timeMs, counts: old.counts, timedOut: old.timedOut, at: Date.now(), by: user.email}] : [];
-  await db.set(`contests/${ST.cid}/scores/${e.runId}`, {runId: e.runId, classId: run.classId || old?.classId, courseId: run.courseId || old?.courseId, display: run.display || old?.display, counts, marks: runMarks(counts, old?.marks), base: t.base, penalty: t.penalty, total: t.total, timedOut, pointOut: $('#epo').checked, timeMs: secs === '' ? null : Math.round(Number(secs) * 1000), status: 'final', edited: !!old, editedBy: user.email, editedAt: Date.now(), history: hist, ts: old?.ts || Date.now()}, true);
-  if (run.state !== 'done') await db.set(`contests/${ST.cid}/runs/${e.runId}`, {state: 'done', finishedAt: Date.now()});
-  audit(e.runId, old?.status === 'final' ? 'edit' : 'entered', old?.status === 'final' ? old : null, {total: t.total, timeMs: secs === '' ? null : Math.round(Number(secs) * 1000), counts, timedOut, pointOut: $('#epo').checked, status: 'final', display: run.display || old?.display, classId: run.classId || old?.classId}, reason);
-  ST.editing = null; scoresTab();
 }
 
 // ---------- events ----------
