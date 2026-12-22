@@ -37,7 +37,7 @@ export function announceEmail(list, person, site, compName = '', now = Date.now(
 export async function regTick(env, now = Date.now(), budget = {left: 42}) {
   const site = env.SITE_URL || 'https://events.minirockrumble.com', out = {closed: [], announced: []};
   const use = n => { budget.left -= n; return budget.left >= 0; };
-  use(2); const cs = await listDocs(env, 'contests');   // the sign-in token and the list
+  use(2); const cs = await listDocs(env, 'contests'); budget.cs = cs;   // the sign-in token and the list (multijobs.js reuses it)
   // Older events: their switch goes off after the contest days.
   for (const c of cs) if (!c.regMode && c.regOpen && regState(c, now).why === 'ended' && use(1)) { await patchDoc(env, `contests/${c.id}`, {regOpen: false}); out.closed.push(c.id); }
   const due = cs.filter(c => c.regMode && c.published && c.compId && Number(c.regFrom) && now >= c.regFrom - AHEAD && now - c.regFrom < LATE

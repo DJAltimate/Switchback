@@ -45,12 +45,16 @@ export function regWindow(c) {
   const from = okDate(o.date) ? localMs(o.date, okTime(o.time) ? o.time : '00:00', tz) : 0;
   const early = okDate(cl.date) ? (okTime(cl.time) ? localMs(cl.date, cl.time, tz) : localMs(nextDay(cl.date), '00:00', tz)) : 0;
   const until = early && endMs ? Math.min(early, endMs) : (early || endMs);
-  return {from, until, tz};
+  // Returning drivers' early window (auto mode only): opens before everyone else's.
+  const ea = c?.regEarlyAt || {}, earlyFrom = okDate(ea.date) ? localMs(ea.date, okTime(ea.time) ? ea.time : '00:00', tz) : 0;
+  return {from, until, tz, earlyFrom: earlyFrom && (!from || earlyFrom < from) ? earlyFrom : 0};
 }
 
 // Where registration stands right now. why: open, before (not open yet), ended (contest over or closed early),
 // closed (organizer closed it), draft (auto mode, event not published).
-export function regState(c, now = Date.now()) {
+// returning: this person counts as a returning driver of the competition, so the early window applies to them
+// (why 'early': open for them, not for everyone yet).
+export function regState(c, now = Date.now(), {returning = false} = {}) {
   if (!c) return {open: false, why: 'closed', from: 0, until: 0, tz: DEFAULT_TZ};
   const w = regWindow(c);
   if (!c.regMode) {   // older event: the switch, closed automatically once its contest days are over
@@ -62,11 +66,12 @@ export function regState(c, now = Date.now()) {
   if (c.regMode === 'closed') return {...r, open: false, why: 'closed'};
   if (c.regMode === 'open') return {...r, open: true, why: 'open'};
   if (!c.published) return {...r, open: false, why: 'draft'};
-  if (from && now < from) return {...r, open: false, why: 'before'};
+  const ef = Number(c.regEarlyFrom ?? w.earlyFrom) || 0;
+  if (from && now < from) return returning && ef && now >= ef ? {...r, earlyFrom: ef, open: true, why: 'early'} : {...r, earlyFrom: ef, open: false, why: 'before'};
   return {...r, open: true, why: 'open'};
 }
 // The fields saved with the event so the rules and the server can check the window without time zone maths.
-export function regFields(c) { const w = regWindow(c); return {regFrom: w.from, regUntil: w.until}; }
+export function regFields(c) { const w = regWindow(c); return {regFrom: w.from, regUntil: w.until, regEarlyFrom: c?.regMode === 'auto' ? w.earlyFrom : 0}; }
 
 export function fmtWhen(ms, tz, opt = {}) {
   if (!ms) return '';
@@ -83,7 +88,8 @@ export const closeShown = (ms, tz) => (((ms + tzOffsetMs(ms, tz)) % 86400000) + 
 // A one-line status for pages and lists.
 export function regLine(s) {
   if (s.why === 'open') return s.until ? `Registration open until ${fmtWhen(closeShown(s.until, s.tz), s.tz)}` : 'Registration open';
-  if (s.why === 'before') return `Registration opens ${fmtWhen(s.from, s.tz)}`;
+  if (s.why === 'early') return `Early registration for returning drivers is open. Everyone else from ${fmtWhen(s.from, s.tz)}`;
+  if (s.why === 'before') return `Registration opens ${fmtWhen(s.from, s.tz)}${s.earlyFrom ? ` (returning drivers: ${fmtWhen(s.earlyFrom, s.tz)})` : ''}`;
   if (s.why === 'ended') return 'Registration closed';
   if (s.why === 'draft') return 'Registration opens when the event is published';
   return 'Registration closed';
