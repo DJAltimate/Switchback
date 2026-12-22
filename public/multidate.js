@@ -7,6 +7,7 @@ import {formOf} from './forms.js';
 import {regState, eventStart, fmtDays, fmtWhen} from './lib/regwindow.js';
 import {contestSeasonId, contestSeriesId, seriesById} from './orgs.js';
 import {regFor} from './early.js';
+import {saveWithEmail} from './contacts.js';
 import {dateChoices, mapChoices, startPicked, subId} from './lib/multidate.js';
 let G = {}, H = {};
 let D = {};   // {cid, list: null while loading, have: {cid: 'entry' | 'request'}, picked: Set, whole, wasWhole}
@@ -84,7 +85,7 @@ export async function moreDatesSave(more) {
   for (const it of more.items) {
     const {entry, nums, classNums, split} = it.p;
     if (it.kind === 'open') {
-      await G.db.set(`contests/${it.c.id}/entries/${uid}`, entry, false); entered.push(it.c.id); D.have[it.c.id] = 'entry';
+      await saveWithEmail(G.db, it.c.id, uid, G.user.email, `contests/${it.c.id}/entries/${uid}`, entry, true); entered.push(it.c.id); D.have[it.c.id] = 'entry';
       H.claimNumbers(it.c, nums).catch(() => {}); H.saveTruckNumbers(classNums);
       const w = Object.keys(split.wait || {}).map(k => it.c.classes.find(x => x.id === k)?.name).filter(Boolean);
       lines.push(`<li><b>${esc(it.c.name)}</b>: you\u2019re in${w.length ? `, waitlisted in ${esc(w.join(', '))}` : ''}.`);

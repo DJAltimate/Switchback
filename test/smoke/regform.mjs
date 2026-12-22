@@ -51,7 +51,7 @@ await edit({'competitions/pr': {name: 'Reg Cup', status: 'active', classesMigrat
   ...event('jan', 'January Rumble', 0), ...event('feb', 'February Rumble', 28, {regNew: true}), ...event('mar', 'March Rumble', 60, {regNew: true})});
 await settle();
 const open = async id => { await page.goto(base + `#/c/${id}/register`); await page.waitForSelector('#rf', {timeout: 12000}); await settle(); }, text = () => page.innerText('#tabbody'), next = () => page.click('#rf button[type=submit]');
-const radio = (n, v) => page.check(`#rf input[name=${n}][value="${v}"]`), entry = id => doc(`contests/${id}/entries/${me}`);
+const radio = (n, v) => page.check(`#rf input[name=${n}][value="${v}"]`), entry = id => doc(`contests/${id}/entries/${me}`), answers = async id => (await doc(`contests/${id}/contacts/${me}`))?.answers || {};
 
 // ---- someone new ----
 await open('feb'); check((await text()).toUpperCase().includes('WHO\u2019S DRIVING') && !(await page.$('#regcls')), 'a newcomer starts with who is driving');
@@ -62,7 +62,7 @@ check((await text()).toUpperCase().includes('ADD A TRUCK'), 'then a truck'); awa
 await next(); await page.waitForSelector('#regcls'); await settle(); check((await text()).includes('#12 Blue Bronco') && (await text()).includes('with Sam'), 'then the classes, with the truck and the youth driver'); await shot('3-classes', '.rqwho');
 await page.check('[data-rself=ksfeb]'); await page.check('[data-rkid=ksfeb]'); await settle(); await radio('judge', 'learn'); await radio('setup', 'No'); await next(); check((await page.innerText('#rmsg')).includes('lunch'), 'the event\u2019s own questions are still asked');
 await page.check('[data-q=qlunch][value=Yes]'); await page.check('[name=ack]'); await next(); await page.waitForSelector('[data-rq=next]');
-let e = await entry('feb'); check(e.counts.ksfeb === 2 && e.self.ksfeb === 1 && e.kidCounts.ksfeb[0] === 1 && e.adult && e.answers.heard === 'YouTube' && e.kidNames[0] === 'Sam' && e.form.first === 'Pat', 'saved like the standard form'); check(e.kidFirst?.length === 1 && e.kidFirst[0] === true, 'with the youth driver\u2019s first-time answer');
+let e = await entry('feb'); check(e.counts.ksfeb === 2 && e.self.ksfeb === 1 && e.kidCounts.ksfeb[0] === 1 && e.adult && e.answers.prev && !e.answers.heard && (await answers('feb')).heard === 'YouTube' && e.kidNames[0] === 'Sam' && e.form.first === 'Pat', 'saved like the standard form'); check(e.kidFirst?.length === 1 && e.kidFirst[0] === true, 'with the youth driver\u2019s first-time answer');
 check((await page.innerText('#rqnext')).includes('March Rumble') && !(await page.innerText('#rqnext')).includes('January'), 'it offers the other event with the new form'); await shot('4-next', '#rqnext');
 
 // ---- the next event, same answers ----
@@ -78,7 +78,7 @@ check(!(await page.$('.rq')) && await page.inputValue('[name=first]') === 'Pat' 
 
 // ---- someone who registered for January on the standard form ----
 await edit({[`contests/feb/entries/${me}`]: null, [`contests/mar/entries/${me}`]: null, 'contests/feb': {regNew: true}}); await settle(); await page.goto(base + '#/'); await settle();
-await edit({[`contests/jan/entries/${me}`]: {...e, counts: {ksjan: 2}, self: {ksjan: 1}, kidCounts: {ksjan: [1]}, carsFor: {ksjan: {s0: Object.values(e.carsFor.ksfeb)[0]}}, cars: {}, present: true, ts: Date.now()}}); await settle();
+await edit({[`contests/jan/entries/${me}`]: {...e, counts: {ksjan: 2}, self: {ksjan: 1}, kidCounts: {ksjan: [1]}, carsFor: {ksjan: {s0: Object.values(e.carsFor.ksfeb)[0]}}, cars: {}, present: true, ts: Date.now()}, [`contests/jan/contacts/${me}`]: {email: 'x@x', at: 1, answers: await answers('mar')}}); await settle();
 await open('jan'); await page.goto(base + '#/'); await settle(); await open('feb'); check(!!(await page.$('#regcls')) && (await text()).includes('Pat Lee') && !(await page.isChecked('[data-rself=ksfeb]')), 'their details are carried over; no class is picked for them'); await shot('6-returning', '.rqwho');
 await page.click('[data-rq=same]'); await settle(); check(await page.isChecked('[data-rself=ksfeb]') && await page.isChecked('[data-rkid=ksfeb]') && !!(await page.inputValue('[data-rcar=ksfeb][data-key=s0]')), 'Same as last time fills in the classes and truck');
 await radio('judge', 'no'); await radio('setup', 'No'); await page.check('[data-q=qlunch][value=No]'); await page.check('[name=ack]'); await next(); await page.waitForFunction(() => document.querySelector('#rmsg')?.innerText.toLowerCase().includes('in!'));

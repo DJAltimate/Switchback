@@ -2,6 +2,7 @@
 // Reports are saved to Firestore (collection "bugs", create-only for the public, read/manage for admins)
 // and, when the Worker has BUG_EMAIL set, also emailed to you through /api/bug.
 import {BUILD} from './build.js';
+import {emailsBox} from './contacts.js';
 const errs = [];
 const keep = m => { errs.push(String(m).slice(0, 300)); if (errs.length > 10) errs.shift(); };
 addEventListener('error', e => keep(`${e.message} @ ${(e.filename || '').split('/').pop()}:${e.lineno}`));
@@ -97,6 +98,7 @@ function onClick(e) {
   else if (a === 'test') testEmail();
   else if (a === 'pushkeys') pushSetup();
   else if (a === 'backups') backups();
+  else if (a === 'emails') emailsBox(document.getElementById('bgtest')).catch(x => G.toast('Could not load: ' + (x.message || x)));
   else if (a === 'bknow') backups(true);
   else if (a === 'bkget') bkGet(t.dataset.name);
   else if (a === 'copy') copyReport(t.dataset.id);
@@ -163,7 +165,7 @@ async function copyReport(id) {
 }
 export function bugsPage(app, unsubs) {
   const user = G.user(); if (!user?.admin) { location.hash = '#/'; return; }
-  app.innerHTML = '<h1>Bug reports</h1><div class="row"><button class="btn sm" data-bug="test">Send test email</button><button class="btn sm" data-bug="pushkeys">Phone alerts setup</button><button class="btn sm" data-bug="backups">Backups</button></div><div id="bgtest" class="note" hidden></div><div class="row"><select id="bgf"><option value="open">New and seen</option><option value="new">New only</option><option value="all">All</option></select></div><div id="bglist"><p class="muted">Loading…</p></div>';
+  app.innerHTML = '<h1>Bug reports</h1><div class="row"><button class="btn sm" data-bug="test">Send test email</button><button class="btn sm" data-bug="pushkeys">Phone alerts setup</button><button class="btn sm" data-bug="backups">Backups</button><button class="btn sm" data-bug="emails">Driver emails</button></div><div id="bgtest" class="note" hidden></div><div class="row"><select id="bgf"><option value="open">New and seen</option><option value="new">New only</option><option value="all">All</option></select></div><div id="bglist"><p class="muted">Loading…</p></div>';
   let rows = [];
   const draw = () => {
     const f = $('#bgf').value, v = rows.filter(r => f === 'all' || (f === 'new' ? r.status === 'new' : r.status !== 'fixed')).sort((a, b) => b.ts - a.ts);

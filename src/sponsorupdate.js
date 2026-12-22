@@ -41,7 +41,7 @@ export async function onSponsorUpdate({request, env}) {
   const email = u.email.toLowerCase(), now = Date.now(), byCid = {};
   for (const it of items) {
     const p = await getDoc(env, `contests/${it.cid}/prizes/${it.pid}`);
-    if (!p?.make || String(p.make.who || '').toLowerCase() !== email || now - (Number(p.make.at) || 0) > 15 * 60e3) continue;
+    if (!p?.make || !(p.make.whoUid ? p.make.whoUid === u.localId : String(p.make.who || '').toLowerCase() === email) || now - (Number(p.make.at) || 0) > 15 * 60e3) continue;
     const d = p.make.status === 'delivered' ? await getDoc(env, `contests/${it.cid}/prizeDelivery/${it.pid}`) : null;
     (byCid[it.cid] = byCid[it.cid] || []).push({pid: it.pid, p, title: p.title, sponsor: p.sponsor || '', status: p.make.status || 'todo', how: p.make.how || d?.how || '', courier: d?.courier || '', tracking: d?.tracking || '', who: d?.who || '', note: d?.note || ''});
   }

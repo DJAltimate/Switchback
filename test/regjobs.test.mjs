@@ -54,7 +54,7 @@ const opens = localMs('2026-11-01', '19:00', 'America/Chicago');
 let r = await regTick(env, opens - 864e5 - 60e3);
 assert.ok(!r.announced.some(a => a.id === 'dec')); assert.deepEqual(r.closed, ['sep']); assert.ok(r.announced.find(a => a.id === 'other').done, 'no past drivers: done at once'); assert.equal(db['contests/sep'].regOpen, false);
 // After opening, with a tight budget: emails go out, phone alerts only partly; the next run finishes.
-r = await regTick(env, opens + 60e3, {left: 15});
+r = await regTick(env, opens + 60e3, {left: 18});
 const D = () => r.announced.find(a => a.id === 'dec');
 assert.equal(r.announced.length, 1); assert.equal(D().people, 3, 'Amy, Bo, Cy (Di opted out, Ed already in)');
 assert.deepEqual(mails.map(m => m.to[0]).sort(), ['amy@x', 'bo@x', 'cy@x']);
@@ -81,7 +81,7 @@ const wipe = () => { mails.length = 0; pushes.length = 0; }, T = (d, t) => local
 const later = d => ({...dec, regOpenAt: {date: '2027-01-09', time: '14:00'}, ...d}), apr = later({name: 'April', start: '2027-04-03', end: '2027-04-03'}), may = later({name: 'May', start: '2027-05-01', end: '2027-05-01'});
 put('contests/apr', {...apr, ...regFields(apr)}); put('contests/may', {...may, ...regFields(may)}); wipe();
 await regTick(env, T('2027-01-08', '13:55')); assert.equal(mails.length, 0, 'not before the day-before mark');
-await regTick(env, T('2027-01-08', '14:00'), {left: 21}); assert.ok(real().length && !db['contests/apr'].regAnnounced, 'a tight run is not finished'); await regTick(env, T('2027-01-08', '14:10'));
+await regTick(env, T('2027-01-08', '14:00'), {left: 26}); assert.ok(real().length && !db['contests/apr'].regAnnounced, 'a tight run is not finished'); await regTick(env, T('2027-01-08', '14:10'));
 assert.equal(new Set(real().map(m => m.to[0])).size, real().length); assert.ok(real().every(m => m.subject === 'Registration opens tomorrow at 2 PM CST: April and May'));
 assert.ok(real()[0].html.includes('opens tomorrow at 2 PM CST') && real()[0].html.includes('https://site/#/c/apr"') && !real()[0].html.includes('Register now')); assert.equal(new Set(pushes).size, pushes.length);
 assert.equal(db['contests/apr'].regAnnounced, db['contests/apr'].regFrom); wipe();
