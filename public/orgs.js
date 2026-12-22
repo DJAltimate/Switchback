@@ -8,7 +8,8 @@ import {seasonStandings, titleOf, driverOf, DEFAULT_POINTS} from './lib/season.j
 import {seedClaims, lapsed} from './lib/numbers.js';
 import {prizePlaces, seasonPrizeRecord, holdKey} from './lib/seasonprizes.js';
 import {KINDS, kindName} from './lib/prizes.js';
-import {SCALES, oneName, classCounts, compClassesFrom, compClassList, normName} from './lib/classes.js';
+import {fitFields, readFit, classFitText} from './classfit.js';
+import {oneName, classCounts, compClassesFrom, compClassList, normName} from './lib/classes.js';
 import {roleAt, can as canRole, isOrganizer, memberId, memberRecord, validEmail, PERM_GROUPS, PRESETS, presetOf, permLabel, untilAfter, modActive} from './lib/roles.js';
 import {betaPlan, DEFAULT_TIERS, LIMIT_KEYS, limitsOf, canAddEvent, eventUsage, usageLevel} from './lib/plans.js';
 // Competitions (series of events), their teams, organizer applications and the admin page.
@@ -509,10 +510,10 @@ function classesCard(c) {
   const list = CLDRAFT?.[0] === c.id ? CLDRAFT[1] : c.classes || [], editing = CLDRAFT?.[0] === c.id;
   return `<div class="card" id="classesadmin"><h3>Classes</h3><p class="sub">Every class this competition runs, with its default fees and rules. Each season can switch classes off, and each event picks its classes on its Setup (and sets its own course, driver limit and fee changes). A class an event adds that isn\u2019t on this list, or that its season has off, is event-only: it doesn\u2019t count toward standings unless you tick that on the event.</p>
     ${editing ? list.map((k, i) => `<div class="card clrow"><div class="row"><input type="text" class="grow cl-name" data-i="${i}" maxlength="60" value="${esc(k.name)}" placeholder="Class name"><button class="rm" data-o="cldel" data-i="${i}">remove</button></div>
-      <div class="row wrap"><label class="f2">Scale<select class="cl-scale" data-i="${i}"><option value="">\u2013</option>${SCALES.map(x => `<option ${k.scale === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
-      <label class="f2">18+ $<input type="number" min="0" class="cl-fa" data-i="${i}" value="${Number(k.feeAdult) || 0}"></label><label class="f2">17 &amp; under $<input type="number" min="0" class="cl-fy" data-i="${i}" value="${Number(k.feeYoung) || 0}"></label></div>
+      <div class="row wrap"><label class="f2">18+ $<input type="number" min="0" class="cl-fa" data-i="${i}" value="${Number(k.feeAdult) || 0}"></label><label class="f2">17 &amp; under $<input type="number" min="0" class="cl-fy" data-i="${i}" value="${Number(k.feeYoung) || 0}"></label></div>
+      ${fitFields(k, i)}
       <label class="f">Rules</label><textarea class="cl-rules" data-i="${i}" rows="2">${esc(k.rules || '')}</textarea></div>`).join('') + `<div class="row"><button class="btn sm" data-o="cladd">+ Add class</button></div><div class="row" style="margin-top:8px"><button class="btn pri" data-o="clsave" data-c="${esc(c.id)}">Save classes</button><button class="btn" data-o="clcancel">Cancel</button></div>`
-      : `${list.length ? `<div class="cllist">${list.map(k => `<div class="row seasonrow"><div class="grow"><b>${esc(k.name)}</b>${k.scale ? ` <span class="pill">${esc(k.scale)}</span>` : ''}<div class="sub">$${Number(k.feeAdult) || 0} (18+) \u00b7 $${Number(k.feeYoung) || 0} (17 and under)</div></div></div>`).join('')}</div>` : '<p class="muted">No classes yet.</p>'}<p><button class="btn" data-o="cledit" data-c="${esc(c.id)}">Edit classes</button>${list.length ? ` <button class="btn" data-o="pushcmp" data-c="${esc(c.id)}" data-k="classes">Compare with events</button>` : ''}</p>`}</div>`;
+      : `${list.length ? `<div class="cllist">${list.map(k => `<div class="row seasonrow"><div class="grow"><b>${esc(k.name)}</b><div class="sub">${classFitText(k)}</div><div class="sub">$${Number(k.feeAdult) || 0} (18+) \u00b7 $${Number(k.feeYoung) || 0} (17 and under)</div></div></div>`).join('')}</div>` : '<p class="muted">No classes yet.</p>'}<p><button class="btn" data-o="cledit" data-c="${esc(c.id)}">Edit classes</button>${list.length ? ` <button class="btn" data-o="pushcmp" data-c="${esc(c.id)}" data-k="classes">Compare with events</button>` : ''}</p>`}</div>`;
 }
 // ---- Manage > General rules (organizers) ----
 // competition.generalRules: the rules for every class at every event. Each event keeps its own copy (contest.generalRules),
@@ -562,7 +563,7 @@ async function applyPush() {
 document.addEventListener('change', e => { const t = e.target; if (!PUSH || !t.dataset?.push) return; PUSH.on[t.dataset.push] = t.checked; compRedraw?.(); });
 // Reads the class form back into the draft (so adding or removing a row keeps what was typed).
 const readClassForm = () => { if (!CLDRAFT) return; const v = (cls, i) => document.querySelector(`.${cls}[data-i="${i}"]`)?.value ?? '';
-  CLDRAFT[1] = CLDRAFT[1].map((k, i) => ({...k, name: v('cl-name', i), scale: v('cl-scale', i), feeAdult: Number(v('cl-fa', i)) || 0, feeYoung: Number(v('cl-fy', i)) || 0, rules: v('cl-rules', i)})); };
+  CLDRAFT[1] = CLDRAFT[1].map((k, i) => ({...k, name: v('cl-name', i), fit: readFit(k, i), feeAdult: Number(v('cl-fa', i)) || 0, feeYoung: Number(v('cl-fy', i)) || 0, rules: v('cl-rules', i)})); };
 
 // ---- car numbers (organizers) ----
 // The first claims come from past results (first driver with each number in each class); after that drivers claim

@@ -622,6 +622,8 @@ test('garage: profile and truck fields are limited', async () => {
   await assertFails(setDoc(d(me, 'profiles/driver1/cars/t2'), { ...listed, kit: 'x'.repeat(61) }));
   await assertFails(setDoc(d(me, 'profiles/driver1/cars/t2'), { ...listed, body: 'x'.repeat(61) }));
   await assertFails(setDoc(d(me, 'profiles/driver1/cars/t2'), { ...listed, typed: 'no' }));
+  for (const build of ['', 'stock', 'modified', 'unsure']) await assertSucceeds(setDoc(d(me, 'profiles/driver1/cars/t2'), { ...listed, build }));
+  await assertFails(setDoc(d(me, 'profiles/driver1/cars/t2'), { ...listed, build: 'fast' }));
   await assertFails(setDoc(d(me, 'profiles/driver1/cars/t3'), { ...car, photo: 'x'.repeat(300001) }));
 });
 
@@ -691,6 +693,14 @@ test('team: check-in desk marks present, ticks tech, takes payments and adds wal
   await assertFails(updateDoc(d(m, 'contests/open/runs/r3'), { state: 'called' }), 'moving runs along is not check-in');
   await assertSucceeds(setDoc(d(m, 'contests/open/runs/r9'), { uid: 'driver1', classId: 'c18', k: 1, display: 'Pat D.', present: true, tech: false, paid: false, state: 'waiting', seq: NOW }));
   await assertFails(setDoc(d(m, 'contests/open/runs/r8'), { uid: 'driver1', classId: 'c18', k: 2, display: 'Pat D.', present: true, tech: false, paid: false, state: 'done', seq: NOW }));
+  // The run the app writes when someone is marked present, with the youth driver's id.
+  await assertSucceeds(setDoc(d(m, 'contests/open/runs/r10'), { uid: 'driver1', classId: 'c18', courseId: 'c1', k: 2, kid: 0, kidId: 'yabc', young: true, display: 'Mia (Pat D.)', carNumber: '7', carId: 't1', carName: 'Red', present: true, tech: false, paid: false, state: 'waiting', seq: NOW }));
+  // Moving an entry to another class: whose entry it is, its truck and its run change together.
+  const mv = writeBatch(m);
+  mv.update(d(m, e), { counts: { m18: 1 }, self: { m18: 1 }, kidCounts: {}, cars: {}, carsFor: { m18: { s0: { id: 't1', name: 'Red', number: '7', build: 'modified', scale: '1/18', moved: true } } } });
+  mv.delete(d(m, 'contests/open/runs/r10'));
+  mv.set(d(m, 'contests/open/runs/r11'), { uid: 'driver1', classId: 'm18', courseId: 'c1', k: 0, kid: null, kidId: '', young: false, display: 'Pat D.', carNumber: '7', carId: 't1', carName: 'Red', present: true, tech: false, paid: true, state: 'waiting', seq: NOW });
+  await assertSucceeds(mv.commit());
   const walk = { uid: 'walk-abc123', name: 'Jamie Smith', email: '', heard: 'Walk-in', judge: 'no', adult: true, young: 0, counts: {}, ack: true, ts: NOW, present: false, free: 0 };
   await assertSucceeds(setDoc(d(m, 'contests/open/entries/walk-abc123'), walk));
   await assertFails(setDoc(d(m, 'contests/open/entries/driver2'), walk), 'only walk-up ids');

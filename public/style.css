@@ -567,7 +567,7 @@ tr.inelig td{color:var(--mut)}.warnline{color:var(--warn)}
 .carrow .numin { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; }
 .carrow .numin input { width: 4.5em; }
 .numnote { font-size: .85em; margin: 2px 0 6px; }
-.numnote .good { color: var(--ok, #2e7d32); }
+.numnote .good { background: none; padding: 0; color: var(--ok, #2e7d32); }
 .numnote .bad { color: var(--bad, #b3261e); font-weight: 600; }
 .carsort{gap:8px 14px;margin:6px 0 10px;font-size:14px}.carsort label{display:flex;align-items:center;gap:6px;font-weight:600}.carsort select{width:auto;padding:6px 10px}.scalehd{margin:16px 0 6px}.carmatch .row{margin-top:6px}.scaleset{flex:1;min-width:140px;font-size:14px}.scaleset>div{padding:9px 0;font-size:16px}
 
@@ -586,3 +586,12 @@ a.ms-run{display:flex;gap:10px;align-items:center;color:inherit;text-decoration:
 .ms-vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .pushcard{border-color:var(--acc)}.pushrow{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line);font-weight:400}.pushrow input{width:22px;height:22px;flex:none;margin:0}.pushrow .sub{display:block;margin-top:2px}.pushrow.off{color:var(--mut)}
 .ms-own{width:100%;border-collapse:collapse}.ms-own th,.ms-own td{padding:7px 4px;text-align:right;border-top:1px dashed var(--line)}.ms-own thead th,.ms-own thead td{border-top:0;font:400 13px var(--body);color:var(--mut)}.ms-own tbody th{text-align:left;font-weight:400}
+
+/* Which trucks fit a class, and moving an entry at check-in */
+.tick { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 0; font-weight: 400; }
+.tick input { width: 20px; height: 20px; margin: 0; }
+.fitset { border: 1px solid var(--line); border-radius: 10px; margin: 10px 0 0; padding: 6px 12px 12px; min-width: 0; }
+.fitset legend { font-weight: 600; padding: 0 6px; }
+.fitnote .row { margin-top: 6px; }
+.fitck { margin-top: 4px; } .fitck .linkbtn { padding: 6px 0; display: block; }
+.mvbtns { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; } .mvbtns .btn { white-space: normal; }
