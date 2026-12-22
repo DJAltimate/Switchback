@@ -10,18 +10,19 @@ let X = null;
 export async function renderMyPrizes(el, ctx) {
   X = {...ctx, el, won: []};
   const {db, uid, esc} = ctx;
-  const out = [];
-  for (const c of (ctx.contests() || [])) {
+  const savedRead = db.get(`profiles/${uid}/private/address`).catch(() => null);
+  const out = (await Promise.all((ctx.contests() || []).map(async c => {
+    const perksRead = db.list(`contests/${c.id}/perks`).catch(() => []);
     let ps = []; try { ps = (await db.list(`contests/${c.id}/prizes`)).filter(p => p.winner?.uid === uid); } catch (e) {}
     // Discount codes: readable only once this driver checked in at that event.
-    let perks = []; { try { perks = await db.list(`contests/${c.id}/perks`); } catch (e) {} }
-    if (!ps.length && !perks.length) continue;
+    const perks = await perksRead;
+    if (!ps.length && !perks.length) return null;
     for (const p of ps.filter(p => p.kind === 'egift')) { try { p._code = await db.get(`contests/${c.id}/prizeCodes/${p.id}`); } catch (e) { p._code = null; } }
     let ship = null; if (ps.some(p => ['ship', 'owed', 'shipped'].includes(p.handoff))) { try { ship = await db.get(`contests/${c.id}/shipping/${uid}`); } catch (e) {} }
-    out.push({c, ps, ship, perks});
-  }
+    return {c, ps, ship, perks};
+  }))).filter(Boolean);
   X.won = out;
-  let saved = null; try { saved = await db.get(`profiles/${uid}/private/address`); } catch (e) {}
+  const saved = await savedRead;
   X.saved = saved;
   if (!el.isConnected) return;
   if (!out.length) { el.innerHTML = '<p class="muted">No prizes or discount codes yet. Good luck at the next event!</p>'; return; }
