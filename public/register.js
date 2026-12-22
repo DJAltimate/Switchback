@@ -15,6 +15,7 @@ import {tzOf, eventDays, regState, regLine, fmtWhen, closeShown} from './lib/reg
 import {ssRegInit, ssRegHTML, ssCheck, ssSnapshot, ssSaveFromForm} from './showshine.js';
 import {truckOptions, truckNote, onlyTruck, fitLine} from './classfit.js';
 import {initQuick, quickOn, quickStart, quickHTML, quickSubmit, quickNext} from './regquick.js';
+import {syncReg} from './regsync.js';
 import {initDates, moreDatesCheck, moreDatesSave} from './multidate.js';
 import {regFor} from './early.js';
 import {saveWithEmail} from './contacts.js';
@@ -235,6 +236,7 @@ async function submitReg(form) {
     saveTruckNumbers(classNums);
     if (G.ST.newKids?.length) { const kids = [...(G.ST.profile?.kids || []), ...G.ST.newKids].slice(-12); G.ST.newKids = []; saveProfile(G.user.uid, {kids}).catch(() => {}); G.ST.profile = {...(G.ST.profile || {}), kids}; }
     if (!G.ST.profile?.first || G.ST.profile.first !== r.first.trim() || G.ST.profile.last !== r.last.trim()) { saveProfile(G.user.uid, {first: r.first.trim(), last: r.last.trim()}).catch(() => {}); G.ST.profile = {...(G.ST.profile || {}), first: r.first.trim(), last: r.last.trim()}; }
+    syncReg(G, G.ST.cid, G.user.uid);   // already checked in: runs follow the change, and the check-in desk hears about it
     // Other dates ticked on the new form: each gets its own entry (or a request, for a date that isn't open yet).
     const others = more ? await moreDatesSave(more) : null;
     let emailed = false;

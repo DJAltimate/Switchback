@@ -12,12 +12,15 @@ const standalone = () => matchMedia('(display-mode: standalone)').matches || nav
 const pushOK = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 function pushCard() {
-  let inner;
+  let inner; const desk = G.ST().tab === 'checkin';
+  // The check-in desk only sees the offer: nothing once alerts are on, or on a computer that can't show them.
+  if (desk && (G.ST().pushOn || (!pushOK() && !isIOS))) return '<div id="pushcard"></div>';
   if (!G.user()) inner = 'Sign in to get a phone alert when your run moves or you’re up.';
   else if (!pushOK() && isIOS && !standalone()) inner = '<b>Get alerts on iPhone:</b> tap the Share button, then <b>Add to Home Screen</b>. Open Switchback from your home screen, come back to this tab and tap <b>Turn on phone alerts</b>.';
   else if (!pushOK()) inner = 'This browser can’t show phone alerts. Keep this page open and it will chime instead.';
   else if (Notification.permission === 'denied') inner = 'Alerts are blocked for this site. Allow notifications for it in your phone’s settings, then come back here.';
   else if (G.ST().pushOn) inner = '✓ Phone alerts are on for this device. <button class="btn sm" data-a="pushtest">Send me a test alert</button> <button class="btn sm" data-a="pushoff">Turn off</button><div id="pushres" class="sub" role="status"></div>';
+  else if (desk) inner = 'Get a phone alert when a checked-in driver changes their registration during the contest. <button class="btn pri sm" data-a="pushon">Turn on phone alerts</button>';
   else inner = 'Get a phone alert when your run order changes, when you’re 2 runs away, and when you’re up. <button class="btn pri sm" data-a="pushon">Turn on phone alerts</button>';
   return `<div class="card pushcard" id="pushcard">${inner}</div>`;
 }
@@ -38,7 +41,7 @@ async function pushOn() {
     if (!key) return G.toast('Phone alerts aren’t set up for this site yet. Ask the organizer.');
     const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64u(key)}), j = sub.toJSON();
     await G.db().set(`contests/${G.ST().cid}/push/${G.user().uid}`, {subs: {[await hashOf(j.endpoint)]: {endpoint: j.endpoint, keys: j.keys, ts: Date.now()}}, ...(G.ST().staffOn && G.user().email ? {email: G.user().email} : {})}, true);
-    G.ST().pushOn = true; G.toast('Phone alerts are on. You’ll get one when your run moves or you’re up.');
+    G.ST().pushOn = true; G.toast(G.ST().tab === 'checkin' ? 'Phone alerts are on for this event.' : 'Phone alerts are on. You’ll get one when your run moves or you’re up.');
   } catch (e) { G.toast('Couldn’t turn on alerts: ' + (e.message || e)); }
   const el = $('#pushcard'); if (el) el.outerHTML = pushCard();
 }

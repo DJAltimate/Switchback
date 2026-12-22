@@ -34,8 +34,9 @@ export function cycleTimes(runs, courses, timeLimitSec = 480) {
 
 const overlaps = (list, s, e) => (list || []).some(([a, b]) => a < e && s < b);
 
-// Who is driving a run: the registrant, or one of the youth drivers on their registration (run.kid).
-export const driverKey = r => r.kid == null ? r.uid : `${r.uid}#k${r.kid}`;
+// Who is driving a run: the registrant, or one of the youth drivers on their registration (run.kid). A named youth driver is
+// known by their saved id, because their place on the registration can change during the day.
+export const driverKey = r => r.kid == null ? r.uid : `${r.uid}#k${r.kidId || r.kid}`;
 
 export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle = {}, nameOf = () => '', personOf = u => u, onDuty = [], seats = {}, loads = {}, balance = 4, barred = () => false}) {
   const cyc = id => cycle[id] || 360e3, rows = [], lastEnd = {}, T = {}, lists = {};

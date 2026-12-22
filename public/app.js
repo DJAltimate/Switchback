@@ -50,7 +50,9 @@ import {initFirstTime, asksFirst, earlierDrivers} from './firsttime.js';
 import {initProfile, profilePage, profileClick, loadProfile, loadCars, saveProfile, shrinkPhoto, carNum, buildSaved} from './profile.js';
 import {SLOTS, slotOf, mapsToNotes, parseWav, fromB64} from './lib/sounds.js';
 import {ask} from './lib/ask.js';
-import {totals, slotWho, kidName, slotLabel, nick, carKey, slotCar, regChange, upAlert, soonAlert} from './lib/youth.js';
+import {leftoverIds, matchClass} from './lib/runmatch.js';
+import {syncReg} from './regsync.js';
+import {disp, totals, slotWho, kidName, slotLabel, nick, carKey, slotCar, regChange, upAlert, soonAlert, runKid} from './lib/youth.js';
 import {calEvents, icsText, googleLinks} from './lib/ics.js';
 import {TZS, DEFAULT_TZ, tzOf, eventDays, eventStart, regState, regFields, regLine, fmtWhen, fmtDays, closeShown, liveWins} from './lib/regwindow.js';
 import {initEarly, regFor, isReturning} from './early.js';
@@ -91,7 +93,6 @@ let db, user = null, unsubs = [], ST = {}, tmr = null, wt = null, tvt = null, tv
 
 // Leaving a contest also hides its judge banners: a left-over "Take the lead seat" button would write to no contest.
 function clearSubs() { stopPack(); unsubs.forEach(u => u()); unsubs = []; ST = {}; for (const id of ['#brk', '#swp']) { const el = $(id); if (el) { el.hidden = true; el.innerHTML = ''; } } clearInterval(tmr); clearTimeout(wt); clearInterval(tvt); tvt = null; }
-function disp(name) { const p = String(name).trim().split(/\s+/); return p.length > 1 ? p[0] + ' ' + p[p.length - 1][0] + '.' : p[0]; }
 
 async function main() {
   db = await init();
@@ -273,7 +274,7 @@ function staffSubs() {
   if (full || CAN('vote')) unsubs.push(db.watch(`contests/${cid}/ballots`, x => { ST.ballots = x; ssRefresh(); }));
   if (full || CAN('disputes')) unsubs.push(db.watch(`contests/${cid}/disputes`, x => { ST.disputes = x.sort((p, q) => q.at - p.at); if (ST.tab === 'scores') draw(ST.tab); }));
   if (full) unsubs.push(db.watch('forms', f => { ST.forms = f.sort((a, b) => a.name.localeCompare(b.name)); }));
-  unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; if (ST.loaded.entries) regChangeAlert(ST.entries || [], e); ST.entries = e; ST.loaded.entries = true; publishClassUse(); settleSoon(); draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; if (ST.loaded.entries) regChangeAlert(ST.entries || [], e); ST.entries = e; ST.loaded.entries = true; shownRuns(); publishClassUse(); settleSoon(); draw(ST.tab); }));
 }
 // Two-judge data (seats and each judge's scorecard) is only readable by judges and admins, so it is watched once the person is one.
 function judgeWatch(cid) {
@@ -286,10 +287,10 @@ function judgeWatch(cid) {
  if (ST.c && J.runId) { if (ST.tab === 'judge' && !J.finishing) paintPartner(); } draw(ST.tab); }));
 }
 function contestPage(cid, tab) {
-  clearSubs(); ST = {cid, tab, runs: [], entries: [], scores: [], live: null, c: null, loaded: {}};
+  clearSubs(); ST = {cid, tab, runs: [], allRuns: [], entries: [], scores: [], live: null, c: null, loaded: {}};
   unsubs.push(db.watch('contests/' + cid, c => { ST.c = c; if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } settleSoon(); liveSync(cid, c); followPack(c.compId || '', c.soundSet || ''); if ((c.compId || '') !== ST.spComp) { ST.spUn?.(); ST.spComp = c.compId || ''; ST.spUn = watchSponsors(ST.spComp); } staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/ssEntries`, x => { ST.ssEntries = x; ssRefresh(); }));
-  unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.runs = r; ST.loaded.runs = true; settleSoon(); syncJudgeRivals(); resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.allRuns = r; shownRuns(); ST.loaded.runs = true; settleSoon(); syncJudgeRivals(); resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/classes`, u => { ST.classUse = u?.use || null; ST.loaded.classUse = true; settleSoon(); if (ST.tab === 'register') document.querySelectorAll('.spots[data-k]').forEach(el => { const k = (ST.c.classes || []).find(x => x.id === el.dataset.k); if (k) el.innerHTML = spotsPill(k); }); }));
   unsubs.push(db.watch(`contests/${cid}/live/schedule`, s => { const prev = ST.sched; ST.sched = s; schedArrived(prev, s); }));
@@ -297,6 +298,9 @@ function contestPage(cid, tab) {
   if (user) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { if (ST.judgeDoc && !j && !STAFF()) { J = {}; toast('An organizer removed you from judging. Enter the judge PIN to judge again.', null, 12000); } ST.judgeDoc = j; if (j) { judgeWatch(cid); syncJudgeRivals(); } swapBanner(); draw(ST.tab); }));
   if (user) unsubs.push(db.watch(`contests/${cid}/entries/${user.uid}`, e => { ST.mine = e; draw(ST.tab); }));
 }
+// ST.runs = the runs every screen works with. A driver can drop a class or a youth driver after check-in: on the team's
+// screens (which know the registrations) that waiting run goes at once, and the Worker then deletes it (regsync.js).
+function shownRuns() { const gone = TEAM() && ST.loaded.entries ? leftoverIds(ST.entries, ST.c?.classes, ST.allRuns) : new Set(); ST.runs = gone.size ? ST.allRuns.filter(r => !gone.has(r.id)) : ST.allRuns; }
 let drawLock = false;
 function draw(tab) {
   const c = ST.c; if (!c) { if (!app.querySelector('.sk-hero')) app.innerHTML = skPage(); return; }
@@ -558,7 +562,7 @@ function myRuns() {
     else if (pos < 0 && !r.paid) text = 'Pay your entry fee at the check-in table to join the schedule.';
     else if (pos >= 0) { lvl = 1; text = `In line on ${course(r.courseId)}: ${pos + 1}${pos ? ` (${pos} ahead of you)` : ''}.`; }
     else text = 'Waiting to be placed in line.';
-    const me = ST.mine, lab = me ? slotLabel(me, r.classId, r.k || 0) : '';
+    const me = ST.mine, slot = me ? matchClass(me, r.classId, ST.allRuns).slots.find(s => s.run?.id === r.id) : null, lab = slot ? slotLabel(me, r.classId, slot.i) : runKid(r) || me?.name || '';
     return {r, lvl, text, cls: cls(r.classId), driver: me && lab !== me.name ? lab : r.k > 0 ? `Driver ${r.k + 1}` : ''};
   });
 }
@@ -1262,7 +1266,7 @@ function toast(msg, undo, ms = 7000) {
 }
 const snapSeat = co => { const {id, ...r} = seatDoc(co); return {lead: r.lead || null, second: r.second || null}; };
 const strip = d => { const {id, ...rest} = d || {}; return rest; };
-const snapDocs = paths => paths.map(p => { const id = p.split('/').pop(), col = p.split('/').slice(-2, -1)[0], d = (col === 'runs' ? ST.runs : col === 'scores' ? ST.scores : col === 'contacts' ? ST.contacts || [] : ST.entries).find(x => x.id === id); return [p, d ? strip(d) : null]; });
+const snapDocs = paths => paths.map(p => { const id = p.split('/').pop(), col = p.split('/').slice(-2, -1)[0], d = (col === 'runs' ? ST.allRuns : col === 'scores' ? ST.scores : col === 'contacts' ? ST.contacts || [] : ST.entries).find(x => x.id === id); return [p, d ? strip(d) : null]; });
 const restoreDocs = snap => Promise.all(snap.map(([p, d]) => d ? db.set(p, d, false) : db.del(p)));
 
 // ---------- keep the screen on (judge and TV) ----------
@@ -1503,7 +1507,7 @@ document.addEventListener('click', async e => {
     const cid = ST.cid, comp = ST.c.compId, paths = [];
     toast('Deleting…', null, 30000);
     for (const col of ['entries', 'runs', 'scores', 'cards', 'seats', 'breaks', 'sigs', 'judges', 'live', 'private', 'disputes', 'prizes', 'prizePhotos', 'commonPrizes', 'prizeCodes', 'prizeCosts', 'shipping', 'ssEntries', 'ballots', 'perks', 'results', 'judgeRivals', 'judgeBars', 'contacts', 'links']) {
-      const docs = col === 'entries' ? ST.entries : col === 'runs' ? ST.runs : col === 'scores' ? ST.scores : col === 'cards' ? ST.cards : col === 'seats' ? ST.seats : col === 'breaks' ? ST.breaks : await db.list(`contests/${cid}/${col}`).catch(() => []);
+      const docs = col === 'entries' ? ST.entries : col === 'runs' ? ST.allRuns : col === 'scores' ? ST.scores : col === 'cards' ? ST.cards : col === 'seats' ? ST.seats : col === 'breaks' ? ST.breaks : await db.list(`contests/${cid}/${col}`).catch(() => []);
       (docs || []).forEach(d => paths.push(`contests/${cid}/${col}/${d.id}`));
     }
     // The event's own record first, waiting for the database's real answer: if it's refused, nothing else is touched.
@@ -1515,7 +1519,7 @@ document.addEventListener('click', async e => {
     location.hash = comp ? '#/k/' + comp : '#/'; toast(`Deleted "${name}".`);
   }
   else if (a === 'delentry') { const mail = (ST.contacts || []).some(x => x.id === id) && !(ST.unlocked || []).some(j => j.id === id) ? [`contests/${ST.cid}/contacts/${id}`] : [];   // a judge's stays
-    const snap = snapDocs([`contests/${ST.cid}/entries/${id}`, ...mail, ...slotsFor(en).map(s => `contests/${ST.cid}/runs/${s.id}`)]); for (const s of slotsFor(en)) await db.del(`contests/${ST.cid}/runs/${s.id}`); await db.del(`contests/${ST.cid}/entries/${id}`); for (const p of mail) await db.del(p); toast(`Deleted ${en.name}\u2019s registration.`, () => restoreDocs(snap), 10000); }
+    const ids = [...new Set([...slotsFor(en).filter(s => s.run.uid).map(s => s.id), ...leftoverIds([en], ST.c.classes, ST.allRuns)])], snap = snapDocs([`contests/${ST.cid}/entries/${id}`, ...mail, ...ids.map(r => `contests/${ST.cid}/runs/${r}`)]); for (const r of ids) await db.del(`contests/${ST.cid}/runs/${r}`); await db.del(`contests/${ST.cid}/entries/${id}`); for (const p of mail) await db.del(p); toast(`Deleted ${en.name}\u2019s registration.`, () => restoreDocs(snap), 10000); }
   else if (a === 'walkin') walkIn();
   else if (a === 'st' && t.dataset.v === 'called') callRun(t);
   else if (a === 'st') { const rid = t.dataset.r, v = t.dataset.v, was = runsNow().find(x => x.id === rid), snap = snapDocs([`contests/${ST.cid}/runs/${rid}`]); await setState(rid, v); if (v === 'called') pushCalled(rid);
@@ -1624,7 +1628,7 @@ document.addEventListener('click', async e => {
     const m = ST.mine; if (!m || m.present) return;
     if (!confirm(`Withdraw from ${ST.c.name}? Your spots go to the next people on any waitlist.${regState(ST.c, now()).open ? ' You can register again while registration is open.' : ' Registration is closed, so you can\u2019t re-enter online.'}`)) return;
     const {id: _i, ...rest} = m;
-    try { await saveWithEmail(db, ST.cid, user.uid, user.email, `contests/${ST.cid}/entries/${user.uid}`, {...rest, counts: {}, wait: {}, withdrawn: true, ts: Date.now()}); }
+    try { await saveWithEmail(db, ST.cid, user.uid, user.email, `contests/${ST.cid}/entries/${user.uid}`, {...rest, counts: {}, wait: {}, withdrawn: true, ts: Date.now()}); syncReg({db}, ST.cid, user.uid); }
     catch (x) { return toast('Could not withdraw: ' + x.message); }
     if (!DEMO) fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid})}).catch(() => {});
     if (!DEMO) db.idToken().then(t => fetch('/api/calendar', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, idToken: t, mode: 'cancel'})})).catch(() => {});

@@ -52,12 +52,27 @@ export async function patchDoc(env, path, data, {updateTime, exists, remove = []
   const pre = updateTime ? '&currentDocument.updateTime=' + encodeURIComponent(updateTime)  : exists === false ? '&currentDocument.exists=false' : '';
   return call(env, `${base(env)}/${path}?${mask}${pre}`, {method: 'PATCH', body: JSON.stringify({fields: toFS(data).mapValue.fields})});
 }
-// A competition's organizers' emails, from their team records (members/{email}__{compId}, role 'organizer').
-export async function organizerEmails(env, compId, max = 20) {
+// Several changes that all happen or none do, each only if its document hasn't changed since it was read:
+// [{path, set: fields, updateTime} | {path, del: true, updateTime}]; updateTime '' = the document must not exist yet.
+// Returns false when something changed meanwhile (nothing is saved then).
+export async function commitDocs(env, ops) {
+  const root = base(env).split('/v1/')[1], writes = ops.map(o => ({
+    ...(o.del ? {delete: `${root}/${o.path}`} : {update: {name: `${root}/${o.path}`, fields: toFS(o.set).mapValue.fields}, updateMask: {fieldPaths: Object.keys(o.set)}}),
+    currentDocument: o.updateTime ? {updateTime: o.updateTime} : {exists: false}}));
+  const r = await fetch(`${base(env)}:commit`, {method: 'POST', headers: {authorization: 'Bearer ' + await gToken(env), 'content-type': 'application/json'}, body: JSON.stringify({writes})});
+  if (r.ok) return true;
+  const t = await r.text(); if (/FAILED_PRECONDITION|ALREADY_EXISTS|NOT_FOUND|ABORTED/.test(t)) return false;
+  throw new Error(`Firestore ${r.status}: ${t.slice(0, 200)}`);
+}
+// A competition's team records (members/{email}__{compId}), and its organizers' emails from them.
+export async function teamMembers(env, compId) {
   if (!compId) return [];
   const q = {structuredQuery: {from: [{collectionId: 'members'}], where: {fieldFilter: {field: {fieldPath: 'compId'}, op: 'EQUAL', value: {stringValue: compId}}}, limit: 100}};
   const rows = await call(env, `${base(env)}:runQuery`, {method: 'POST', body: JSON.stringify(q)});
-  return (rows || []).filter(r => r.document).map(r => fromFirestore(r.document)).filter(m => m.role === 'organizer' && m.email).map(m => String(m.email).toLowerCase()).slice(0, max);
+  return (rows || []).filter(r => r.document).map(r => fromFirestore(r.document)).filter(m => m.email);
+}
+export async function organizerEmails(env, compId, max = 20) {
+  return (await teamMembers(env, compId)).filter(m => m.role === 'organizer').map(m => String(m.email).toLowerCase()).slice(0, max);
 }
 // Every document in the database whose path passes keep (one request per 500). The query names no collection, which
 // Firestore reads as all of them.

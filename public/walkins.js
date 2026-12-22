@@ -61,11 +61,11 @@ export function classSteps(e, classes) {
 }
 export async function addDriver(e, k, d, w) {
   const kid = kidOf(w), cid = G.ST().cid, i = d < 0 ? lastEntry(e, k, kid) : 0; if (i < 0) return;
-  const r = d > 0 ? addEntry(e, k, kid) : moveEntry(e, k, i, null), rid = (c, n) => `${e.id}_${c}_${n}`;
-  const p = moveRuns(r.map, rid, Object.fromEntries(G.ST().runs.map(x => [x.id, x])), null, {});
-  if (p.busy) return G.toast(`${p.busy.display || 'A driver on this registration'} was already called or has run, so this class can\u2019t be changed for them.`);
+  const r = d > 0 ? addEntry(e, k, kid) : moveEntry(e, k, i, null), all = G.slotsFor(e);
+  const p = moveRuns(r.map, (c, n) => all.find(x => x.k.id === c && x.i === n)?.id, null, Object.fromEntries(G.ST().allRuns.map(x => [x.id, x])));
+  if (p.busy) return G.toast(`${p.busy.display || 'This driver'} was already called or has run in this class, so they can\u2019t be taken out of it.`);
   const ee = {...e, ...r.entry}, at = r.map.find(m => !m.from)?.to;
   // Someone who is already here goes straight onto the list for tech and payment.
-  if (at && e.present) { const s = G.slotsFor(ee).find(x => x.k.id === at.k && x.i === at.i); if (s) p.set[s.id] = G.baseRun(ee, {...s, run: {}, young: s.kid !== null || !e.adult}); }
+  if (at && e.present) { const s = G.slotsFor(ee).find(x => x.k.id === at.k && x.kid === kid && !x.run.uid); if (s) p.set[s.id] = G.baseRun(ee, {...s, run: {}, young: s.kid !== null || !e.adult}); }
   await G.db().batch([{path: `contests/${cid}/entries/${e.id}`, update: r.entry}, ...p.del.filter(id => !p.set[id]).map(id => ({path: `contests/${cid}/runs/${id}`, del: true})), ...Object.entries(p.set).map(([id, x]) => ({path: `contests/${cid}/runs/${id}`, set: x}))]);
 }
