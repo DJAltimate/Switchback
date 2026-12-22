@@ -1,5 +1,5 @@
-// Browser test for "rivals can't judge each other" (demo mode, no Firebase): the schedule, the judge picker, taking a
-// seat and starting the clock, with two judges and with one. Run: node test/smoke/judgerivals.mjs [folder for screenshots]
+// Browser test for who can't judge whom (rivals, own runs, family) (demo mode, no Firebase): the schedule, the judge picker, taking a
+// seat and starting the clock, with two judges and with one. Run: node test/smoke/judgebars.mjs [folder for screenshots]
 import {createRequire} from 'module';
 import {createServer} from 'http';
 import {readFile} from 'fs/promises';
@@ -84,6 +84,25 @@ await page.waitForFunction(() => /are rivals/.test(document.querySelector('#tabb
 // They stop being rivals: the judge can start.
 await edit({'rivals/riv~demo-admin': null}); await page.waitForSelector('[data-a=jstart]'); await until(async () => !(await get(E + '/judgeRivals/demo-admin')).uids.length && !(await get(E + '/seats/c1')).lead.cant.length, 'stopping the rivalry clears it everywhere');
 await page.click('[data-a=jstart]'); await until(async () => (await get(E + '/runs/r1')).state === 'running', 'and the run starts');
+
+// Own runs and family. The organizer's screen saves who can't judge what; the judge's screen and the start button use it.
+await page.goto(base + '#/c/jr/info'); const at = {state: 'called', calledAt: Date.now()}, off = {state: 'done'};
+await edit({[E]: {judgesPerRun: 2}, [E + '/runs/r1']: off, [E + '/runs/r2']: off, [E + '/runs/r3']: off,
+  [E + '/entries/demo-admin']: {uid: 'demo-admin', name: 'Demo Admin', email: 'admin@example.com', counts: {k: 1}, present: true}, [E + '/entries/sis']: {uid: 'sis', name: 'Ann Admin', counts: {k: 1}, present: true}, [E + '/entries/lee']: {uid: 'lee', name: 'Pat Lee', counts: {k: 1}, present: true},
+  [E + '/runs/o1']: run('demo-admin', 'Demo A.', 4), [E + '/runs/o2']: run('demo-admin', 'Mia (Demo A.)', 5, {kid: 0, kidId: 'k2'}), [E + '/runs/f1']: run('sis', 'Ann A.', 6), [E + '/runs/f2']: run('lee', 'Pat L.', 7),
+  [E + '/seats/c1']: {lead: {...seat('demo-admin', 'Demo Admin'), cant: []}, second: seat('j2', 'Kim Lee')}});
+await page.goto(base + '#/c/jr/run');
+await until(async () => { const j = (await get(E + '/judgeBars/all'))?.j; return j?.['demo-admin']?.o1 === 'own' && j['demo-admin'].o2 === 'kid' && j['demo-admin'].f1 === 'family' && j.j2?.f2 === 'family' && !j.j3; }, 'an organizer\u2019s screen works out own and family runs');
+await page.goto(base + '#/c/jr/judge');
+for (const [id, want, msg] of [['o1', /This is your own run/, 'their own run'], ['o2', /Mia \(Demo A\.\) is on your registration/, 'their youth driver\u2019s run'], ['f1', /Ann A\. has your last name/, 'a run by family'], ['f2', /Kim Lee can.t judge Pat L/, 'a run by the other judge\u2019s family']]) {
+  await edit({[`${E}/runs/${id}`]: at}); await page.waitForFunction(re => new RegExp(re).test(document.querySelector('#tabbody').innerText) && /At the line/.test(document.querySelector('#tabbody').innerText), want.source);
+  check(!(await page.$('[data-a=jstart]')), 'a judge can\u2019t start ' + msg); if (id === 'f1') await shot('family');
+  if (id === 'f2') { await page.goto(base + '#/c/jr/run'); await page.click('[data-a=rcview][data-v=courses]'); await page.waitForFunction(() => /Kim Lee can.t judge Pat L/.test(document.querySelector('#tabbody').innerText)); check(true, 'Run control says which judge has to be replaced'); await shot('runcontrol'); }
+  else await edit({[`${E}/runs/${id}`]: off});
+}
+await edit({[E + '/seats/c1']: {second: seat('j3', 'Lou Park')}}); await page.goto(base + '#/c/jr/judge'); await page.waitForSelector('[data-a=jstart]'); check(true, 'once another judge has the seat, the run can start');
+await edit({[E + '/seats/c1']: {lead: null}, [E + '/runs/f2']: off, [E + '/runs/f1']: at}); await page.waitForSelector('[data-a=seat][data-s=lead]'); await page.click('[data-a=seat][data-s=lead]'); await page.waitForTimeout(300);
+check(!(await get(E + '/seats/c1')).lead && /has your last name/.test(await page.innerText('#toast')), 'a seat can\u2019t be taken for a family member\u2019s run');
 check(!errors.length, 'no errors' + (errors.length ? ': ' + errors.join('; ') : ''));
 await browser.close(); server.close();
 console.log(fails ? `${fails} failed` : 'all passed');

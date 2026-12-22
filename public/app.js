@@ -39,7 +39,7 @@ import {qrSVG} from './lib/qr.js';
 import {initMyStats, statsPage} from './mystats.js';
 import {initDriverCard, publicCard} from './drivercard.js';
 import {initRivals} from './rivals.js';
-import {initJudgeRivals, watchJudgeRivals, syncJudgeRivals, isRival, isMyRival, rivalAtLine, rivalSeat, rivalMsg} from './judgerivals.js';
+import {initJudgeBars, watchJudgeRivals, syncJudgeRivals, saveJudgeBars, isRival, myBar, barAtLine, barredSeat, barReason, barMsg} from './judgebars.js';
 import {resultChanges, stable} from './lib/driverstats.js';
 import {recapOf} from './lib/recap.js';
 import {initRecapCard} from './recapcard.js';
@@ -67,8 +67,8 @@ initInfoTab({get $() { return $; }, get esc() { return esc; }, get db() { return
 initRunControl({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get disp() { return disp; }, get draw() { return draw; }, get slotsFor() { return slotsFor; }, get runCar() { return runCar; }, get patchRun() { return patchRun; }, get schedRows() { return schedRows; }, get schedRank() { return schedRank; }, get callable() { return callable; }, get dutyMap() { return dutyMap; }, get seatCourse() { return seatCourse; }, get now() { return now; }, get TWO() { return TWO; }, get seatDoc() { return seatDoc; }, get leadFirst() { return leadFirst; }, get toast() { return toast; }, get snapDocs() { return snapDocs; }});
 initCheckin({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get ST() { return ST; }, get TEAM() { return TEAM; }, get slotsFor() { return slotsFor; }, get baseRun() { return baseRun; }, get lateSlots() { return lateSlots; }, get joinLine() { return joinLine; }, get truckPick() { return truckPick; }, get kidNamesHTML() { return kidNamesHTML; }, get collectedOf() { return collectedOf; }});
 initRegister({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get shortDay() { return shortDay; }, get regTimer() { return regTimer; }, get youthIds() { return youthIds; }, get now() { return now; }, get toast() { return toast; }});
-initPublish({get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get TEAM() { return TEAM; }, get draw() { return draw; }, get DEVICE() { return DEVICE; }, get personName() { return personName; }, get isMe() { return isMe; }, get shortName() { return shortName; }, get fmtClock() { return fmtClock; }, get schedRows() { return schedRows; }, get swapBanner() { return swapBanner; }, get now() { return now; }, get toast() { return toast; }});
-initJudgeRivals({get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get draw() { return draw; }, get runsNow() { return runsNow; }, get samePerson() { return samePerson; }, get swapBanner() { return swapBanner; }});
+initPublish({get saveJudgeBars() { return saveJudgeBars; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get TEAM() { return TEAM; }, get draw() { return draw; }, get DEVICE() { return DEVICE; }, get personName() { return personName; }, get isMe() { return isMe; }, get shortName() { return shortName; }, get fmtClock() { return fmtClock; }, get schedRows() { return schedRows; }, get swapBanner() { return swapBanner; }, get now() { return now; }, get toast() { return toast; }});
+initJudgeBars({get personName() { return personName; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get draw() { return draw; }, get runsNow() { return runsNow; }, get samePerson() { return samePerson; }, get swapBanner() { return swapBanner; }});
 initSchedTable({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get STAFF() { return STAFF; }, get CAN() { return CAN; }, get draw() { return draw; }, get logAct() { return logAct; }, get lateSlots() { return lateSlots; }, get dn() { return dn; }, get runsNow() { return runsNow; }, get judgeEdit() { return judgeEdit; }, get personName() { return personName; }, get samePerson() { return samePerson; }, get isMe() { return isMe; }, get shortName() { return shortName; }, get judgeLabel() { return judgeLabel; }, get fmtClock() { return fmtClock; }, get onDutyJudges() { return onDutyJudges; }, get seatsNow() { return seatsNow; }, get freeRunIds() { return freeRunIds; }, get checkStatus() { return checkStatus; }, get PLAN() { return PLAN; }, get schedRows() { return schedRows; }, get dutyMap() { return dutyMap; }, get seatCourse() { return seatCourse; }, get dutyCourse() { return dutyCourse; }, get courseName() { return courseName; }, get courseBusy() { return courseBusy; }, get now() { return now; }, get TWO() { return TWO; }, get seatDoc() { return seatDoc; }, get toast() { return toast; }});
 initQrCheckin({get $() { return $; }, get esc() { return esc; }, get user() { return user; }, get ST() { return ST; }, get CAN() { return CAN; }, get slotsFor() { return slotsFor; }, get entryById() { return entryById; }, get setPresent() { return setPresent; }, get noShowTimer() { return noShowTimer; }, get myRuns() { return myRuns; }, get toast() { return toast; }});
 initScoreEdit({get $() { return $; }, get esc() { return esc; }, get ST() { return ST; }, get queueNow() { return queueNow; }, get toLabel() { return toLabel; }});
@@ -243,6 +243,7 @@ function staffSubs() {
     unsubs.push(watchStandards(fresh), watchOwn(ST.c?.compId || '', fresh));
   }
   unsubs.push(db.watch(`contests/${cid}/judges`, j => { ST.unlocked = j; if (ST.tab === 'run') draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/judgeBars/all`, b => { ST.judgeBars = b; swapBanner(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/judgeRivals`, l => { ST.judgeRivals = l; if (ST.tab === 'run') draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/checks`, x => { ST.checks = x; if (['run', 'dash'].includes(ST.tab) && !ST.dragging) draw(ST.tab); }));
   if (full || CAN('prizes') || CAN('editscore')) unsubs.push(() => { clearTimeout(settleT); settleT = null; }, db.watch(`contests/${cid}/results`, x => { ST.results = x; settleSoon(); }));
@@ -260,6 +261,7 @@ function staffSubs() {
 function judgeWatch(cid) {
   if (ST.jw) return; ST.jw = true;
   watchJudgeRivals(cid, unsubs);
+  if (!TEAM()) unsubs.push(db.watch(`contests/${cid}/judgeBars/all`, b => { ST.judgeBars = b; swapBanner(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/seats`, s => { ST.seats = s; syncJudgeRivals(); breakBanner(); swapBanner(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/breaks`, b => { ST.breaks = b; breakAlerts(b); breakBanner(); applyCovers(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/cards`, c => { const old = new Map((ST.cards || []).map(k => [k.id, k])); ST.cards = c.map(k => { const o = old.get(k.id); return o && (o.ts || 0) > (k.ts || 0) && o.uid !== user?.uid ? o : k; });   // never step back to an older copy than a server fetch gave us
@@ -475,7 +477,7 @@ function swapBanner() {
     openSeats({courses: ST.c.courses || [], seats: seatsNow(), slots: TWO() ? 2 : 1, runs: ST.runs || []}).forEach(({courseId, seat}) => {
       if (items.some(i => i.take && i.c === courseId && i.k === seat)) return;   // already asked by name above
       const nx = (rows || []).find(r => r.courseId === courseId && r.state === 'waiting' && r.present);
-      if (rivalAtLine(courseId) || isMyRival(nx && ST.runs.find(r => r.id === nx.id))) return;   // the seat's next run is my rival's
+      if (barAtLine(courseId) || myBar(nx && ST.runs.find(r => r.id === nx.id))) return;   // I can't judge the seat's next run
       const co = ST.c.courses.find(x => x.id === courseId), label = TWO() ? seat + ' seat' : 'judge seat';
       items.push({key: 'open' + courseId + seat, take: true, c: courseId, k: seat, html: `The <b>${label}</b> on ${esc(co.name)} is empty. <button class="btn pri sm" data-a="swtake" data-cid="${ST.cid}" data-c="${courseId}" data-k="${seat}" data-open="1">Take the ${label}</button>`});
     });
@@ -933,7 +935,7 @@ function breakAlerts(list) {
 // The covering judge's phone does the swap, once the course is between runs.
 async function applyCovers() {
   for (const b of (ST.breaks || []).filter(x => x.status === 'covered' && x.coverUid === user?.uid)) {
-    if (courseBusy(b.courseId) || rivalAtLine(b.courseId) || ST.swapping === b.id) continue;
+    if (courseBusy(b.courseId) || barAtLine(b.courseId) || ST.swapping === b.id) continue;
     ST.swapping = b.id;
     const s = seatDoc(b.courseId); if (s[b.seat]?.uid && s[b.seat].uid !== b.uid && s[b.seat].uid !== user.uid) { await db.set(`contests/${ST.cid}/breaks/${b.id}`, {status: 'cancelled'}); continue; }
     await takeSeat(b.courseId, b.seat, true);
@@ -1017,7 +1019,7 @@ function cardSave(run, extra = {}, _now = false) {
 }
 async function takeSeat(co, seat, force = false) {
   const s = seatDoc(co); if (!force && s[seat]?.uid && s[seat].uid !== user.uid) return toast('That seat was just taken.');
-  const rv = rivalAtLine(co); if (rv) { toast(`You and ${rv.display} are rivals, so you can\u2019t judge this run. Take the seat after it.`); return false; }
+  const rv = barAtLine(co); if (rv) { toast(`${barReason(myBar(rv), rv)} Take the seat after it.`); return false; }
   jPick = null;
   for (const d of ST.seats || []) for (const k of ['lead', 'second']) if (d[k]?.uid === user.uid && !(d.id === co && k === seat)) await db.set(`contests/${ST.cid}/seats/${d.id}`, {[k]: null});
   await db.set(`contests/${ST.cid}/seats/${co}`, {[seat]: {uid: user.uid, name: jName(), cant: []}});
@@ -1151,12 +1153,12 @@ function judge() {
     if (!seatsFull(J.courseId) && (!run || run.state === 'called')) { paint(body, head + `<div class="course"><p class="note">Waiting for a second judge to take a seat on this course. Runs can\u2019t start until both seats are filled.</p></div>`); return; }
   }
   if (!run) {
-    const nx = o.onDeck[0], bar = nx && rivalSeat(nx, seatDoc(J.courseId), two);
-    paint(body, head + `<div class="course"><div class="muted">No one is at the line.</div>${bar ? `<p class="note">${esc(rivalMsg(bar, nx))}</p>` : ''}${nx ? `<p>Next up: <b>${esc(nx.display)}</b> <span class="sub">${esc(cls(nx.classId))}</span></p><button class="btn pri big" data-a="st" data-j="1" data-r="${nx.id}" data-v="called">Call ${esc(nx.display)}</button>` : '<p class="muted">Nobody is ready. Check-in and tech must be done first.</p>'}</div>`); return;
+    const nx = o.onDeck[0], bar = nx && barredSeat(nx, seatDoc(J.courseId), two);
+    paint(body, head + `<div class="course"><div class="muted">No one is at the line.</div>${bar ? `<p class="note">${esc(barMsg(bar, nx))}</p>` : ''}${nx ? `<p>Next up: <b>${esc(nx.display)}</b> <span class="sub">${esc(cls(nx.classId))}</span></p><button class="btn pri big" data-a="st" data-j="1" data-r="${nx.id}" data-v="called">Call ${esc(nx.display)}</button>` : '<p class="muted">Nobody is ready. Check-in and tech must be done first.</p>'}</div>`); return;
   }
   if (run.state === 'called') {
-    const bar = rivalSeat(run, seatDoc(run.courseId), two);
-    paint(body, head + `<div class="course"><div class="sub">At the line</div><div class="now">${esc(run.display)}</div><div class="sub">${esc(cls(run.classId))}</div>${bar ? `<p class="note">${esc(rivalMsg(bar, run))}</p>` : ''}${canRunClock(run.courseId) ? `<p>${bar ? '' : `<button class="btn ok big" data-a="jstart" data-r="${run.id}">Start run and timer</button> `}<button class="btn warn" data-a="st" data-j="1" data-r="${run.id}" data-v="back">No-show</button></p>` : bar ? '' : `<p class="note">Waiting on ${esc(leadFirst(run.courseId))} to start the run. Your screen will count down with theirs.</p>`}</div>`); return;
+    const bar = barredSeat(run, seatDoc(run.courseId), two);
+    paint(body, head + `<div class="course"><div class="sub">At the line</div><div class="now">${esc(run.display)}</div><div class="sub">${esc(cls(run.classId))}</div>${bar ? `<p class="note">${esc(barMsg(bar, run))}</p>` : ''}${canRunClock(run.courseId) ? `<p>${bar ? '' : `<button class="btn ok big" data-a="jstart" data-r="${run.id}">Start run and timer</button> `}<button class="btn warn" data-a="st" data-j="1" data-r="${run.id}" data-v="back">No-show</button></p>` : bar ? '' : `<p class="note">Waiting on ${esc(leadFirst(run.courseId))} to start the run. Your screen will count down with theirs.</p>`}</div>`); return;
   }
   if (run.state === 'running' && run.startedAt > now()) { J = {courseId: J.courseId}; return countdownView(run, head); }
   if (CD.t) { clearInterval(CD.t); CD = {}; }
@@ -1290,11 +1292,11 @@ async function startCountdown(rid) {
       if (!run) return 'gone';
       if (run.state !== 'called') return 'already';
       if (two && seats?.lead?.uid !== user.uid && !(staff && !seats?.lead?.uid)) return 'notlead';
-      bar = rivalSeat({...run, id: rid}, seats, two); if (bar) return 'rival';
+      bar = barredSeat({...run, id: rid}, seats, two); if (bar) return 'barred';
       return {state: 'running', startedAt: now() + 3000, stoppedMs: null, pausedAt: null, pausedMs: 0, pauseLog: [], startedBy: user.uid};
     });
   } catch (e) { res = 'error'; } finally { J.counting = false; }
-  if (res !== true) toast({rival: bar && rivalMsg(bar, rr), already: 'This run was already started.', notlead: `Only ${leadFirst(co)}, the lead judge, can start this run.`, gone: 'That run is no longer at the line.', error: 'Could not start the run. Check the connection and try again.'}[res] || 'Could not start the run.');
+  if (res !== true) toast({barred: bar && barMsg(bar, rr), already: 'This run was already started.', notlead: `Only ${leadFirst(co)}, the lead judge, can start this run.`, gone: 'That run is no longer at the line.', error: 'Could not start the run. Check the connection and try again.'}[res] || 'Could not start the run.');
   ST.drawn = null; if (ST.tab === 'judge') judge(); else draw(ST.tab);
 }
 let CD = {};
@@ -1475,7 +1477,7 @@ document.addEventListener('click', async e => {
     if (typed === null) return;
     const cid = ST.cid, comp = ST.c.compId, paths = [];
     toast('Deleting…', null, 30000);
-    for (const col of ['entries', 'runs', 'scores', 'cards', 'seats', 'breaks', 'sigs', 'judges', 'live', 'private', 'disputes', 'prizes', 'commonPrizes', 'prizeCodes', 'prizeCosts', 'shipping', 'ssEntries', 'ballots', 'perks', 'results', 'judgeRivals']) {
+    for (const col of ['entries', 'runs', 'scores', 'cards', 'seats', 'breaks', 'sigs', 'judges', 'live', 'private', 'disputes', 'prizes', 'commonPrizes', 'prizeCodes', 'prizeCosts', 'shipping', 'ssEntries', 'ballots', 'perks', 'results', 'judgeRivals', 'judgeBars']) {
       const docs = col === 'entries' ? ST.entries : col === 'runs' ? ST.runs : col === 'scores' ? ST.scores : col === 'cards' ? ST.cards : col === 'seats' ? ST.seats : col === 'breaks' ? ST.breaks : await db.list(`contests/${cid}/${col}`).catch(() => []);
       (docs || []).forEach(d => paths.push(`contests/${cid}/${col}/${d.id}`));
     }
@@ -1515,7 +1517,7 @@ document.addEventListener('click', async e => {
   else if (a === 'seat') takeSeat(J.courseId, t.dataset.s);
   else if (a === 'brkreq') { const m = mySeat(J.courseId); if (m && confirm('Ask a standby judge to take over your seat for a while?')) { await db.add(`contests/${ST.cid}/breaks`, {courseId: J.courseId, seat: m, uid: user.uid, name: jName(), status: 'open', ts: Date.now()}); toast('Break requested. Standby judges have been alerted.'); if (ST.tab === 'judge') judge(); } }
   else if (a === 'brkcancel') db.set(`contests/${ST.cid}/breaks/${t.dataset.id}`, {status: 'cancelled'});
-  else if (a === 'brkcover') { const b = (ST.breaks || []).find(x => x.id === t.dataset.id); const rv = b && rivalAtLine(b.courseId); if (rv) return toast(`You and ${rv.display} are rivals, so another judge has to cover this run.`); if (b?.status === 'open') { await db.set(`contests/${ST.cid}/breaks/${b.id}`, {status: 'covered', coverUid: user.uid, coverName: jName(), coveredAt: Date.now()}); applyCovers(); } else toast('Someone else is already covering that.'); }
+  else if (a === 'brkcover') { const b = (ST.breaks || []).find(x => x.id === t.dataset.id); const rv = b && barAtLine(b.courseId); if (rv) return toast(`${barReason(myBar(rv), rv)} Another judge has to cover it.`); if (b?.status === 'open') { await db.set(`contests/${ST.cid}/breaks/${b.id}`, {status: 'covered', coverUid: user.uid, coverName: jName(), coveredAt: Date.now()}); applyCovers(); } else toast('Someone else is already covering that.'); }
   else if (a === 'unseat') { const m = mySeat(J.courseId); if (m) db.set(`contests/${ST.cid}/seats/${J.courseId}`, {[m]: null}); }
   else if (a === 'clearseat') { const snap = snapSeat(t.dataset.c); await db.set(`contests/${ST.cid}/seats/${t.dataset.c}`, {lead: null, second: null}); toast('Judge seats cleared.', () => db.set(`contests/${ST.cid}/seats/${t.dataset.c}`, snap)); }
   else if (a === 'cp' || a === 'cm') { const b = t.dataset.b, n = Math.max(0, (J.counts[b] || 0) + (a === 'cp' ? 1 : -1)); if (n !== (J.counts[b] || 0)) logTap(b, a === 'cp' ? 1 : -1, false); J.counts[b] = n; clink((ST.c.scoreButtons || []).findIndex(x => x.id === b), a === 'cm'); const r = curRun(); if (r) liveSave(r); judge(); }
