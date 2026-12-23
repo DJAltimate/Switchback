@@ -1730,7 +1730,7 @@ document.addEventListener('click', async e => {
     const i = Number(t.dataset.i), link = ($('#cg_' + i)?.value || '').trim(); if (!link) return toast('Paste the course\u2019s share link from the Crawlagon builder first.');
     t.disabled = true; t.textContent = 'Importing\u2026';
     try { const r = await fetch('/api/crawlagon', {method: 'POST', body: link}), j = await r.json(); if (!r.ok) throw new Error(j.error || 'error ' + r.status);
-      D.courses[i].crawlagon = j.link; D.courses[i].map = {gates: j.gates, line: j.line, bounds: j.bounds, counts: j.counts}; toast('Course imported. Save setup to keep it.'); }
+      D.courses[i].crawlagon = j.link; D.courses[i].map = {gates: j.gates, line: j.line, forks: j.forks, bounds: j.bounds, counts: j.counts}; toast('Course imported. Save setup to keep it.'); }
     catch (e) { toast('Couldn\u2019t import: ' + (DEMO ? 'demo mode can\u2019t reach Crawlagon' : e.message)); }
     setup();
   }

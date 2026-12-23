@@ -12,7 +12,7 @@ export async function decodeShare(code) {
 }
 // Gate markers have two sets of names. The first sets: ...crawlagon-gate-start-stl, -bonus-stl, -number-3-stl (1 to 6 only).
 // Since 2026-12-22, "gate markers by Altimate RC": ...gate-markers-by-altimate-rc-gate-s-stl, -gate-01-stl and up, -gate-f-stl,
-// two markers to a gate. b for bonus in that set is a guess: no course with one has been seen yet.
+// -gate-b-stl for bonus, two markers to a gate. A course can mix both sets.
 const KINDS = {s: 'start', f: 'finish', b: 'bonus'};
 export function gateOf(id) {
   const old = /crawlagon-gate-(?!.*crawlagon-gate-)(.+?)(?:-stl)?$/.exec(id);
@@ -24,10 +24,13 @@ export function gateOf(id) {
 }
 export function summarize(j) {
   const gates = (j.pieces || []).filter(p => p.pos).map(p => ({p, g: gateOf(p.id || '')})).filter(x => x.g).map(({p, g}) => ({...g, x: Math.round(p.pos[0]), y: Math.round(p.pos[1])}));
-  const dl = (j.dline || []).map(p => [Math.round(p[0]), Math.round(p[1])]), step = Math.max(1, Math.ceil(dl.length / 160)), line = dl.filter((_, i) => i % step === 0);
-  const pts = [...gates.map(g => [g.x, g.y]), ...line];
+  const path = (l, most) => { const p = (l || []).map(q => [Math.round(q[0]), Math.round(q[1])]), step = Math.max(1, Math.ceil(p.length / most)); return p.filter((_, i) => i % step === 0 || i === p.length - 1); };
+  // forks = the other way round at each fork; line takes the first way. Firestore refuses a list directly inside a list, so a path is
+  // saved flat: x, y, x, y.
+  const line = path(j.dline, 160), forks = (j.dforks || []).slice(0, 10).map(f => path(f, 60)).filter(f => f.length > 1);
+  const pts = [...gates.map(g => [g.x, g.y]), ...line, ...forks.flat()];
   const counts = {}; gates.forEach(g => { const k = g.kind === 'number' ? g.label : g.kind; counts[k] = (counts[k] || 0) + 1; });
-  return {format: j.format, brand: j.brand || '', pieces: (j.pieces || []).length, gates, line, counts,
+  return {format: j.format, brand: j.brand || '', pieces: (j.pieces || []).length, gates, line: line.flat(), forks: forks.map(f => ({pts: f.flat()})), counts,
     bounds: pts.length ? [Math.min(...pts.map(p => p[0])), Math.min(...pts.map(p => p[1])), Math.max(...pts.map(p => p[0])), Math.max(...pts.map(p => p[1]))] : [0, 0, 1, 1]};
 }
 export async function onCrawlagon({request}) {
