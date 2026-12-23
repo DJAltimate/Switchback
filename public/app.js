@@ -18,6 +18,7 @@ import {initGates, isGateButton, tapGate, gateBarHTML, showGate, paintGatePartne
 import {bonusAfter, bonusButton, fitAfter, setAfter, madeAfter, nudgeAfter, finishLabel} from './lib/finish.js';
 import {initFinish, afterHTML, afterSetupHTML} from './finish.js';
 import {BUILD} from './build.js';
+import {setupBase, mergeSetup} from './lib/setupmerge.js';
 import {paint, afterPaint} from './lib/paint.js';
 import {initResultsMail} from './resultsmail.js';
 import {initContacts, saveWithEmail, watchMine as watchMyEntry} from './contacts.js';
@@ -64,7 +65,7 @@ import {initSponsors, sponsorsPage, sponsorWork, watchSponsors, onSponsors, spon
 import {dropSponsorPhoto} from './lib/prizephoto.js';
 import {photosWaiting} from './prizephoto.js';
 import {initPrizes, prizesTab, prizeInfoHTML, prizeLine, applyPlan, setBisWinners, addPrize} from './prizes.js';
-import {initSS, ssRegInit, ssRegHTML, ssCheck, ssSnapshot, ssSaveFromForm, ssCheckinBit, shineTab, voteTvHTML, votePage, bisWinnersHTML} from './showshine.js';
+import {initSS, ssRegSync, ssRegInit, ssRegHTML, ssCheck, ssSnapshot, ssSaveFromForm, ssCheckinBit, shineTab, voteTvHTML, votePage, bisWinnersHTML} from './showshine.js';
 import {initRaffle, perksDriverHTML} from './raffle.js';
 import {initFit, truckOptions, truckNote, onlyTruck, fitLine} from './classfit.js';
 import {initMove, moveBit} from './movedesk.js';
@@ -79,7 +80,7 @@ initHome({get app() { return app; }, get esc() { return esc; }, get uid8() { ret
 initSlots({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get ST() { return ST; }, get disp() { return disp; }, get TEAM() { return TEAM; }, get CAN() { return CAN; }});
 initInfoTab({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get unsubs() { return unsubs; }, get ST() { return ST; }, get STAFF() { return STAFF; }, get draw() { return draw; }, get dateStr() { return dateStr; }, get regTimer() { return regTimer; }, get now() { return now; }});
 initRunControl({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get disp() { return disp; }, get draw() { return draw; }, get slotsFor() { return slotsFor; }, get runCar() { return runCar; }, get patchRun() { return patchRun; }, get schedRows() { return schedRows; }, get schedRank() { return schedRank; }, get callable() { return callable; }, get dutyMap() { return dutyMap; }, get seatCourse() { return seatCourse; }, get now() { return now; }, get TWO() { return TWO; }, get seatDoc() { return seatDoc; }, get leadFirst() { return leadFirst; }, get toast() { return toast; }, get snapDocs() { return snapDocs; }});
-initCheckin({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get ST() { return ST; }, get TEAM() { return TEAM; }, get slotsFor() { return slotsFor; }, get baseRun() { return baseRun; }, get lateSlots() { return lateSlots; }, get joinLine() { return joinLine; }, get truckPick() { return truckPick; }, get kidNamesHTML() { return kidNamesHTML; }, get collectedOf() { return collectedOf; }});
+initCheckin({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get ST() { return ST; }, get TEAM() { return TEAM; }, get slotsFor() { return slotsFor; }, get baseRun() { return baseRun; }, get lateSlots() { return lateSlots; }, get patchRun() { return patchRun; }, get truckPick() { return truckPick; }, get kidNamesHTML() { return kidNamesHTML; }, get collectedOf() { return collectedOf; }});
 initRegister({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get shortDay() { return shortDay; }, get regTimer() { return regTimer; }, get youthIds() { return youthIds; }, get now() { return now; }, get toast() { return toast; }, contests: () => CONTESTS});
 initGates({get esc() { return esc; }});
 initFinish({get esc() { return esc; }});
@@ -113,7 +114,7 @@ async function main() {
   initDriverCard({db: () => db, user: () => user, esc, toast, ask, sk: skLines, seasons: () => allSeasons().filter(s => s.published), contestsReady: () => !!CONTESTS, onContests});
   initRivals({db: () => db, user: () => user, esc, toast, contestsReady: () => !!CONTESTS, onContests});
   initMyStats({db: () => db, user: () => user, esc, toast, seasons: () => allSeasons().filter(s => s.published), seasonsNow: () => allSeasons().filter(s => s.published && !s.final && seasonStatus(s, todayDate()) !== 'past').sort((a, b) => String(a.start).localeCompare(String(b.start))), contests: () => CONTESTS || [], contestsReady: () => !!CONTESTS, onContests, onComps, seasonKey: c => contestSeasonId(c), seasonName: id => seasonById(id)?.name || '', titles: titlesOf, onTeam: onTeamOf, today: todayDate, seasonOver: id => { const s = seasonById(id); return !!s && (!!s.final || seasonStatus(s, todayDate()) === 'past'); }});
-  initProfile({db: () => db, user: () => user, hello: (f, l) => setHelloName(f, l), esc, toast, contests: () => CONTESTS || [], rankClass, fmtTime, state: ST, isOrg: () => !!user?.admin || myComps().length > 0});
+  initProfile({db: () => db, user: () => user, hello: (f, l) => setHelloName(f, l), esc, toast, contests: () => CONTESTS || [], contestsReady: () => !!CONTESTS, onContests, onComps, rankClass, fmtTime, state: ST, isOrg: () => !!user?.admin || myComps().length > 0});
   document.addEventListener('click', e => { const t = e.target.closest?.('[data-a],[data-bug],button,a.tab'); if (t) blog('tap ' + (t.dataset.a || t.dataset.bug || '') + ' "' + (t.textContent || '').trim().slice(0, 30) + '"'); }, true);
   initOrgs({db: () => db, user: () => user, esc, toast, idToken: () => db.idToken(), sk: n => skLines(n), setApps: n => { const b = $('#appn'); if (b) { b.textContent = n || ''; b.hidden = !n; } },
     addUnsub: f => unsubs.push(f), theme: t => applyTheme(t), titleHtml: c => titleHtml(c), themes: () => THEMES, dateStr: c => dateStr(c).replace(/&amp;/g, '&'), contests: () => CONTESTS, onContests,
@@ -295,7 +296,7 @@ function judgeWatch(cid) {
 function contestPage(cid, tab) {
   clearSubs(); ST = {cid, tab, runs: [], allRuns: [], entries: [], scores: [], live: null, c: null, loaded: {}};
   unsubs.push(db.watch('contests/' + cid, c => { ST.c = c = withSkipButton(c); if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } settleSoon(); liveSync(cid, c); followPack(c.compId || '', c.soundSet || ''); if ((c.compId || '') !== ST.spComp) { ST.spUn?.(); ST.spComp = c.compId || ''; ST.spUn = watchSponsors(ST.spComp); } staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
-  unsubs.push(db.watch(`contests/${cid}/ssEntries`, x => { ST.ssEntries = x; ssRefresh(); }));
+  unsubs.push(db.watch(`contests/${cid}/ssEntries`, x => { ST.ssEntries = x; ssRegSync(); ssRefresh(); }));
   unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.allRuns = r; shownRuns(); ST.loaded.runs = true; settleSoon(); syncJudgeRivals(); resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/classes`, u => { ST.classUse = u?.use || null; ST.loaded.classUse = true; settleSoon(); if (ST.tab === 'register') document.querySelectorAll('.spots[data-k]').forEach(el => { const k = (ST.c.classes || []).find(x => x.id === el.dataset.k); if (k) el.innerHTML = spotsPill(k); }); }));
@@ -848,9 +849,10 @@ function ssRefresh() {
   if (t === 'vote') { if (!document.activeElement?.matches?.('#ss_kid')) draw(t); return; }
   if (['prizes', 'info', 'checkin'].includes(t)) { ST.drawn = null; draw(t); }
 }
+let setBase = null;   // the event as it was when the Setup form opened
 function setup() {
   if (!STAFF()) return modSetup();
-  if (!D || ST.cid !== D._cid) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.regForm = JSON.parse(JSON.stringify(formOf(D))); D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; D.pointOut = D.pointOut ?? 0; migrateDates(D); db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
+  if (!D || ST.cid !== D._cid) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.regForm = JSON.parse(JSON.stringify(formOf(D))); D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; D.pointOut = D.pointOut ?? 0; migrateDates(D); setBase = setupBase(ST.c, D); db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
   const t = (path, label, type = 'text') => `<label class="f">${label}</label><input type="${type}" data-p="${path}" value="${esc(get(D, path))}">`;
   $('#tabbody').innerHTML = `${user?.admin || isOrgOf(D.compId || '') ? '' : '<!--'}<div class="card dupbar"><div><b>Running this event again?</b><div class="sub">Copy its setup (classes, courses, scoring, registration form, theme, sounds) to a new date.</div></div><button class="btn" data-a="dupe">Duplicate event\u2026</button></div>${user?.admin || isOrgOf(D.compId || '') ? '' : '-->'}<div class="card"><h3>Basics</h3>${t('name', 'Contest name')}${t('location', 'Location')}${t('bannerUrl', 'Banner image link (optional, https://)', 'url')}<label class="f">Theme</label><select data-p="theme">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}" ${(D.theme || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select><label class="f">Accent color <span class="muted">(${D.accent ? 'custom' : 'using the theme\u2019s color'})</span></label><div class="row"><input type="color" data-p="accent" value="${esc(D.accent || (D.theme === 'rumble' ? '#44d62c' : '#c4501b'))}">${D.accent ? '<button class="btn sm" data-a="accreset">Use theme color</button>' : ''}</div>
   <label class="f">About</label><textarea data-p="about">${esc(D.about)}</textarea>
@@ -1062,9 +1064,10 @@ const atGates = keep => { if (J.gates == null) return {}; if (!keep || !J.atGate
 const runFields = () => { const g = J.gates != null, a = J.after != null || !!bonusAfter(ST.c); return {...(g ? {gates: J.gates} : {}), ...(g || a ? {fin: !!J.fin} : {}), ...(a ? {after: J.after || ''} : {})}; };
 function cardSave(run, extra = {}, _now = false) {
   if (!run || !mySeat(run.courseId)) return;
-  const write = () => db.set(`contests/${ST.cid}/cards/${run.id}_${user.uid}`, {runId: run.id, uid: user.uid, name: jName(), seat: mySeat(run.courseId), counts: {...J.counts}, ...runFields(), taps: (J.taps || []).slice(-300), timedOut: !!J.timedOut, pointOut: !!J.pointOut, ts: Date.now(), confirmed: false, ...extra});
+  const id = `${run.id}_${user.uid}`, card = {runId: run.id, uid: user.uid, name: jName(), seat: mySeat(run.courseId), counts: {...J.counts}, ...runFields(), taps: (J.taps || []).slice(-300), timedOut: !!J.timedOut, pointOut: !!J.pointOut, ts: Date.now(), confirmed: false, ...extra};
+  keepCard(id, card);
   // Written on every tap, not delayed: a background or locked phone may never run a delayed save.
-  return write();
+  return db.set(`contests/${ST.cid}/cards/${id}`, card);
 }
 async function takeSeat(co, seat, force = false) {
   const s = seatDoc(co); if (!force && s[seat]?.uid && s[seat].uid !== user.uid) return toast('That seat was just taken.');
@@ -1183,6 +1186,26 @@ async function tryFinalize(run, sign = {}) {
   await db.setQuiet(`contests/${ST.cid}/runs/${run.id}`, {state: 'done', finishedAt: Date.now()});
   audit(run.id, 'final', null, {total: t.total, timeMs: L.timeMs, counts: L.counts, timedOut: !!L.timedOut, pointOut: !!(L.pointOut || S2.pointOut), status: 'final', display: run.display, classId: run.classId});
 }
+// The app reopened in the middle of a run: Firestore's saved copy of the judge's card can be missing the last taps, and
+// scoring on from it would save over them. So every save also leaves a copy in localStorage (written at once, even as
+// the app is closing), and the newest of that copy, the server's (4 s at most) and the live feed's is used.
+const keptCard = () => { try { return JSON.parse(localStorage.getItem('sb_card') || '{}'); } catch (e) { return {}; } };
+const keepCard = (id, d) => { try { const k = keptCard(), key = ST.cid + '/' + id; localStorage.setItem('sb_card', JSON.stringify({key, d: {...(k.key === key ? k.d : {}), ...d}})); } catch (e) {} };
+let back = {};
+function cardBack(run, two) {
+  if (back.st === ST && back.id === run.id) return back.ok;
+  const me = back = {st: ST, id: run.id, ok: true}, list = two ? 'cards' : 'scores', id = two ? `${run.id}_${user.uid}` : run.id;
+  if (CD.saw === run.id && (two ? ST.cards : ST.loaded.scores)) return true;   // this screen was here for the start
+  me.ok = false;
+  const go = got => {
+    if (me.ok) return; me.ok = true; if (back !== me || ST !== me.st) return;
+    const k = keptCard(), at = x => x?.ts || 0, have = (ST[list] || []).find(x => x.id === id), best = [got, k.key === `${ST.cid}/${id}` && at(k.d) + OFFSET > run.startedAt && {id, ...k.d}].reduce((a, b) => (at(b) > at(a) ? b : a), have);
+    if (best && best !== have) ST[list] = [...(ST[list] || []).filter(x => x.id !== id), best];
+    if (ST.tab === 'judge') { ST.drawn = null; judge(); }
+  };
+  db.fresh(`contests/${ST.cid}/${list}/${id}`).then(go, () => go()); setTimeout(go, 4000);
+  return false;
+}
 function judge() {
   const c = ST.c, body = $('#tabbody'); clearInterval(tmr); body.classList.add('judgev');
   if (!(STAFF() || ST.judgeDoc)) {
@@ -1213,7 +1236,8 @@ function judge() {
     paint(body, head + `<div class="course"><div class="sub">At the line</div><div class="now">${esc(run.display)}</div><div class="sub">${esc(cls(run.classId))}</div>${bar ? `<p class="note">${esc(barMsg(bar, run))}</p>` : ''}${canRunClock(run.courseId) ? `<p>${bar ? '' : `<button class="btn ok big" data-a="jstart" data-r="${run.id}">Start run and timer</button> `}<button class="btn warn" data-a="st" data-j="1" data-r="${run.id}" data-v="back">No-show</button></p>` : bar ? '' : `<p class="note">Waiting on ${esc(leadFirst(run.courseId))} to start the run. Your screen will count down with theirs.</p>`}</div>`); return;
   }
   if (run.state === 'running' && run.startedAt > now()) { J = {courseId: J.courseId}; return countdownView(run, head); }
-  if (CD.t) { clearInterval(CD.t); CD = {}; }
+  if (CD.t) { clearInterval(CD.t); CD = {saw: run.id}; }
+  if (J.runId !== run.id && !cardBack(run, two)) { paint(body, head + '<div class="course"><p class="note">Getting your scorecard\u2026</p></div>'); return; }
   if (J.runId !== run.id) { const ex = ST.scores.find(s => s.id === run.id), mc = two && cardOf(run.id, user.uid);
     J = mc ? {courseId: J.courseId, runId: run.id, counts: {...mc.counts}, taps: [...(mc.taps || [])], timedOut: !!mc.timedOut, pointOut: !!mc.pointOut, timeMs: mc.timeMs ?? null, finishing: !!mc.atFinish, atGates: mc.atGates || null}
       : {courseId: J.courseId, runId: run.id, counts: ex?.status === 'live' && !two ? {...ex.counts} : {}, taps: ex?.status === 'live' && !two ? (ex.marks || []).map(m => ({...m, d: 1})) : [], timedOut: !two && !!(ex?.timedOut), finishing: false};
@@ -1484,7 +1508,7 @@ function clockPause(on) {
   if (on) db.set(p, {pausedAt: t, pauseLog: [...(r.pauseLog || []), {at: Math.round(runElapsed(r, t)), by: user.uid}]});
   else db.set(p, endPause(r, t));
 }
-function liveSave(run) { if (TWO()) { cardSave(run); paintPartner(); if (mySeat(run.courseId) !== 'lead') return; } db.set(`contests/${ST.cid}/scores/${run.id}`, scoreDoc(run, 'live')).catch(() => {}); }
+function liveSave(run) { if (TWO()) { cardSave(run); paintPartner(); if (mySeat(run.courseId) !== 'lead') return; } const d = scoreDoc(run, 'live'); if (!TWO()) keepCard(run.id, d); db.set(`contests/${ST.cid}/scores/${run.id}`, d).catch(() => {}); }
 async function pinSubmit() {
   const pin = ($('#pinin').value || '').trim(), m = $('#pinmsg'); if (!pin) return;
   try {
@@ -1646,7 +1670,8 @@ document.addEventListener('click', async e => {
   else if (a === 'jfinish' && !J.fin && J.gates == null && bonusAfter(ST.c)) { const r = curRun(); if (r) finishLine(r); }
   else if (a === 'jfinish') { const r = curRun(), lead = !TWO() || mySeat(r.courseId) === 'lead'; J.timeMs = lead && J.fin && J.timeMs != null ? J.timeMs : lead ? Math.min(runElapsed(r, now()), (ST.c.timeLimitSec || 180) * 1000) : null; J.finishing = true;
     if (lead) db.set(`contests/${ST.cid}/runs/${r.id}`, {stoppedMs: J.timeMs, ...endPause(r, now())});
-    if (TWO()) await cardSave(r, {atFinish: {...J.counts}, ...atGates(), ...(lead ? {timeMs: J.timeMs} : {})}, true); if (TWO() && lead) liveSave(r); judge(); }
+    // Not one after the other: on a slow signal the second save came after the judge's Confirm and took it back.
+    if (TWO()) cardSave(r, {atFinish: {...J.counts}, ...atGates(), ...(lead ? {timeMs: J.timeMs} : {})}, true); if (TWO() && lead) db.set(`contests/${ST.cid}/scores/${r.id}`, scoreDoc(r, 'live')).catch(() => {}); judge(); }
   else if (a === 'jback') backToScoring();
   else if (a === 'jpause' || a === 'jresume') clockPause(a === 'jpause');
   else if (a === 'seat') takeSeat(J.courseId, t.dataset.s);
@@ -1674,7 +1699,7 @@ document.addEventListener('click', async e => {
     await db.set(`contests/${ST.cid}/disputes/${d.id}`, {status: 'resolved', resolution: how.slice(0, 300), resolvedBy: jName(), resolvedAt: Date.now()}); audit(d.runId, 'resolved', null, null, how); }
   else if (a === 'wlin') { const e = entryById(t.dataset.id), k = t.dataset.k, w = e?.wait?.[k]; if (!w) return;
     await db.set(`contests/${ST.cid}/entries/${e.id}`, {counts: {...(e.counts || {}), [k]: (e.counts?.[k] || 0) + w.n}, wait: {...e.wait, [k]: null}}); toast(`${e.name} moved into ${(ST.c.classes.find(x => x.id === k) || {}).name}.`);
-    if (!DEMO) fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, moved: [{entryId: e.id, classId: k}]})}).catch(() => {}); }
+    if (!DEMO) fetch('/api/reg-sync', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: ST.cid, idToken: await db.idToken(), moved: [{entryId: e.id, classId: k}]})}).catch(() => {}); }
   else if (a === 'tvpod') { ST.tvPodium = !ST.tvPodium; const r = $('#tabbody .tvroot'); if (r) r.remove(); ST.drawn = null; draw('tv'); }
   else if (a === 'shareres') shareResult(t.dataset.r);
   else if (location.hash.includes('/practice') && practiceClick(a, t)) return;
@@ -1704,7 +1729,7 @@ document.addEventListener('click', async e => {
   else if (D && a === 'cgimport') {
     const i = Number(t.dataset.i), link = ($('#cg_' + i)?.value || '').trim(); if (!link) return toast('Paste the course\u2019s share link from the Crawlagon builder first.');
     t.disabled = true; t.textContent = 'Importing\u2026';
-    try { const r = await fetch('/api/crawlagon?link=' + encodeURIComponent(link)), j = await r.json(); if (!r.ok) throw new Error(j.error || 'error ' + r.status);
+    try { const r = await fetch('/api/crawlagon', {method: 'POST', body: link}), j = await r.json(); if (!r.ok) throw new Error(j.error || 'error ' + r.status);
       D.courses[i].crawlagon = j.link; D.courses[i].map = {gates: j.gates, line: j.line, bounds: j.bounds, counts: j.counts}; toast('Course imported. Save setup to keep it.'); }
     catch (e) { toast('Couldn\u2019t import: ' + (DEMO ? 'demo mode can\u2019t reach Crawlagon' : e.message)); }
     setup();
@@ -1740,7 +1765,7 @@ document.addEventListener('click', async e => {
     if ((ST.ssEntries || []).some(x => x.id === user.uid)) db.del(`contests/${ST.cid}/ssEntries/${user.uid}`).catch(() => {});
     ST.regMsg = null; Object.assign(reg, {init: false}); toast('You have withdrawn from this event.'); ST.drawn = null; draw(ST.tab);
   }
-  else if (a === 'savesetup') { const {_cid, id: _i, _pin, ...rest} = D; if (rest.end && rest.start && rest.end < rest.start) rest.end = rest.start; if (rest.start && !rest.end) rest.end = rest.start; Object.assign(rest, regFields(rest), {regOpen: rest.regMode !== 'closed'}); { const lw = liveWins(rest); if (lw) rest.liveWins = lw; else delete rest.liveWins; } LIVE_KEYS.forEach(k => { if (ST.c && ST.c[k] !== undefined) rest[k] = ST.c[k]; else delete rest[k]; }); const calChanged = ST.c && ST.c.published && calKey(ST.c) !== calKey(rest); rest.calSeq = (ST.c?.calSeq || 0) + (calChanged ? 1 : 0); try { const before = ST.c; await db.set('contests/' + ST.cid, rest, false); if (calChanged) calUpdate(); afterSetupSave(ST.cid, rest, before).catch(x => toast('Linked dates not updated: ' + x.message)); if (_pin) await db.set(`contests/${ST.cid}/private/judging`, {pin: String(_pin)}, false); $('#ssm').textContent = 'Saved.'; } catch (x) { $('#ssm').textContent = 'Could not save: ' + x.message; } }
+  else if (a === 'savesetup') { const {_cid, id: _i, _pin, ...rest} = mergeSetup(D, setBase, ST.c); if (rest.end && rest.start && rest.end < rest.start) rest.end = rest.start; if (rest.start && !rest.end) rest.end = rest.start; Object.assign(rest, regFields(rest), {regOpen: rest.regMode !== 'closed'}); { const lw = liveWins(rest); if (lw) rest.liveWins = lw; else delete rest.liveWins; } LIVE_KEYS.forEach(k => { if (ST.c && ST.c[k] !== undefined) rest[k] = ST.c[k]; else delete rest[k]; }); const calChanged = ST.c && ST.c.published && calKey(ST.c) !== calKey(rest); rest.calSeq = (ST.c?.calSeq || 0) + (calChanged ? 1 : 0); try { const before = ST.c; await db.set('contests/' + ST.cid, rest, false); D = {...JSON.parse(JSON.stringify(rest)), _cid, _pin}; setBase = setupBase(rest, D); if (calChanged) calUpdate(); afterSetupSave(ST.cid, rest, before).catch(x => toast('Linked dates not updated: ' + x.message)); if (_pin) await db.set(`contests/${ST.cid}/private/judging`, {pin: String(_pin)}, false); $('#ssm').textContent = 'Saved.'; } catch (x) { $('#ssm').textContent = 'Could not save: ' + x.message; } }
 });
 
 // ---------- demo seed ----------

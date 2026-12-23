@@ -13,7 +13,7 @@ export function initInfoTab(g) { G = g; }
 // ---------- course maps (from the Crawlagon builder) ----------
 // Gate markers exactly as placed in the builder (start, numbered, bonus) and the driving line, drawn from above.
 function gateCountText(m) { const c = m.counts || {}, nums = Object.keys(c).filter(k => /^\d+$/.test(k)).sort((a, b) => a - b);
-  return [c.start ? `${c.start} start` : '', nums.length ? `numbered ${nums.map(n => `${n}\u00d7${c[n]}`).join(', ')}` : '', c.bonus ? `${c.bonus} bonus` : ''].filter(Boolean).join(' \u00b7 ') + ' markers'; }
+  return [c.start ? `${c.start} start` : '', nums.length ? `numbered ${nums.map(n => `${n}\u00d7${c[n]}`).join(', ')}` : '', c.finish ? `${c.finish} finish` : '', c.bonus ? `${c.bonus} bonus` : ''].filter(Boolean).join(' \u00b7 ') + ' markers'; }
 function courseMapSVG(m) {
   if (!m?.bounds) return '';
   const [x0, y0, x1, y1] = m.bounds, pad = 60, w = x1 - x0 + 2 * pad, h = y1 - y0 + 2 * pad, r = Math.max(w, h) / 45;
@@ -21,7 +21,7 @@ function courseMapSVG(m) {
   return `<svg class="cmap" viewBox="${x0 - pad} ${y0 - pad} ${w} ${h}" role="img" aria-label="Course map with gate markers">
     ${m.line?.length ? `<polyline points="${m.line.map(p => p.join(',')).join(' ')}" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="${r / 2.5}" stroke-dasharray="${r} ${r / 1.5}" stroke-linecap="round" stroke-linejoin="round"/>` : ''}
     ${(m.gates || []).map(g => `<g><circle cx="${g.x}" cy="${g.y}" r="${r}" fill="${col[g.kind] || '#888'}"/><text x="${g.x}" y="${g.y}" dy=".35em" text-anchor="middle" font-size="${r * 1.15}" font-weight="700" fill="#fff">${g.kind === 'number' ? G.esc(g.label) : g.kind === 'start' ? 'S' : g.kind === 'bonus' ? 'B' : g.kind === 'finish' ? 'F' : '?'}</text></g>`).join('')}
-  </svg><div class="cmkey"><span style="--k:#1f7a14">Start</span><span style="--k:#d9480f">Numbered gate</span><span style="--k:#1c7ed6">Bonus</span><span class="sub">dashes: driving line</span></div>`;
+  </svg><div class="cmkey"><span style="--k:#1f7a14">Start</span><span style="--k:#d9480f">Numbered gate</span><span style="--k:#1c7ed6">Bonus</span>${m.counts?.finish ? '<span style="--k:#111">Finish</span>' : ''}<span class="sub">dashes: driving line</span></div>`;
 }
 function regBlock(c) {
   const r = regFor(c, G.now()); G.regTimer(c);

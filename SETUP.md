@@ -219,7 +219,7 @@ Results tab (organizers): **Send me a sample**, then **Email everyone their resu
 
 ## Courses from Crawlagon
 
-Setup → Courses: paste a course's Crawlagon share link and tap **Import**. The course map (start, numbered and bonus gate markers as placed, and the driving line) shows on the Info tab and on the judge screen, with a link to open the course in 3D.
+Setup → Courses: paste a course's Crawlagon share link and tap **Import**. Both kinds of link work: the short one (`/c/6KFk08yT`) and the long one that holds the whole course (`#course=z1…`). The course map (start, numbered, finish and bonus gate markers as placed, and the driving line) shows on the Info tab and on the judge screen, with a link to open the course in 3D.
 
 ## Gate-by-gate scoring
 

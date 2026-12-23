@@ -20,7 +20,8 @@ async function firebase() {
   // Counts writes the server hasn't confirmed yet, so screens can show "Saving..." vs "Synced".
   let pending = 0; const ping = () => dispatchEvent(new CustomEvent('sb-sync', {detail: pending}));
   const wlog = (p, phase, e) => dispatchEvent(new CustomEvent('sb-write', {detail: {p, phase, err: e?.code || e?.message}}));
-  const soft = (pr, p = '') => { pending++; ping(); wlog(p, 'sent'); pr.then(() => wlog(p, 'saved'), e => { wlog(p, 'failed', e); dispatchEvent(new CustomEvent('sb-write-error', {detail: e})); }).finally(() => { pending--; ping(); }); return Promise.race([pr, new Promise(r => setTimeout(r, 1500))]); };
+  const track = (pr, p = '') => { pending++; ping(); wlog(p, 'sent'); pr.then(() => wlog(p, 'saved'), e => { wlog(p, 'failed', e); dispatchEvent(new CustomEvent('sb-write-error', {detail: e})); }).finally(() => { pending--; ping(); }); return pr; };
+  const soft = (pr, p) => Promise.race([track(pr, p), new Promise(r => setTimeout(r, 1500))]);
   const ref = p => { const s = p.split('/'); return s.length % 2 ? F.collection(db, p) : F.doc(db, p); };
   return {
     demo: false,
@@ -31,9 +32,11 @@ async function firebase() {
       }
       A.onAuthStateChanged(auth, async u => {
         if (!u) return cb(null);
-        let admin = false;
-        try { admin = (await F.getDoc(F.doc(db, 'admins', u.uid))).exists(); } catch (e) {}
-        cb({uid: u.uid, email: u.email, verified: u.emailVerified, name: u.displayName || '', admin});
+        // The app opens with the answer saved on this device, or after 4 s without one, and corrects itself if the server disagrees.
+        const ref = F.doc(db, 'admins', u.uid), tell = admin => cb({uid: u.uid, email: u.email, verified: u.emailVerified, name: u.displayName || '', admin});
+        const asked = F.getDoc(ref).then(s => s.exists()), known = F.getDocFromCache(ref).then(s => s.exists());
+        const first = await Promise.race([known.catch(() => asked).catch(() => false), new Promise(r => setTimeout(r, 4000, false))]); tell(first);
+        asked.then(a => { if (a !== first && auth.currentUser?.uid === u.uid) tell(a); }, () => {});
       });
     },
     signInGoogle: () => A.signInWithPopup(auth, new A.GoogleAuthProvider()),
@@ -68,6 +71,11 @@ async function firebase() {
       return F.onSnapshot(F.query(F.collection(db, p), F.where(field, '==', value)), s => cb(s.docs.map(d => ({id: d.id, ...d.data()}))), e => console.warn(p, e.code));
     },
     async get(p) { const s = await F.getDoc(F.doc(db, p)); return s.exists() ? {id: s.id, ...s.data()} : null; },
+    // Only what this device has saved, without asking the server: a document (null = not saved here) or a collection.
+    async peek(p) { try { const s = await F.getDocFromCache(F.doc(db, p)); return s.exists() ? {id: s.id, ...s.data()} : null; } catch (e) { return null; } },
+    async peekList(p) { const s = await F.getDocsFromCache(F.collection(db, p)); return s.docs.map(d => ({id: d.id, ...d.data()})); },
+    // Start a new connection, for when the phone holds on to one that no longer answers. Unsaved changes are kept and sent.
+    reconnect: () => F.disableNetwork(db).then(() => F.enableNetwork(db)),
     pending: () => pending,
     // Straight from the server, skipping the live feed (which iPhones can leave stalled after the screen locks).
     async fresh(p) { const d = await F.getDocFromServer(F.doc(db, p)); return d.exists() ? {id: d.id, ...d.data()} : null; },
@@ -115,10 +123,12 @@ async function firebase() {
     del: p => soft(F.deleteDoc(F.doc(db, p)), p),
     // Waits for the server's answer (no 1.5 s shortcut) and throws if it refuses: for deletes that must be confirmed.
     // Several writes that all happen or none do: [{path, update: whole fields}, {path, set: whole document}, {path, fields: whole fields, making the document if needed}, {path, del: true}].
-    // Like set, it doesn't hang without a signal; wait = true waits for the server's answer and throws without one.
+    // Like set, it doesn't hang without a signal; wait = true waits for the server's answer and throws without one;
+    // wait = 'patient' waits for as long as it takes (registering: nobody is told they're in before they are).
     async batch(ops, wait = false) {
       const b = F.writeBatch(db); ops.forEach(o => { const r = F.doc(db, o.path); if (o.del) b.delete(r); else if (o.set) b.set(r, o.set); else if (o.fields) b.set(r, o.fields, {mergeFields: Object.keys(o.fields)}); else b.update(r, o.update); });
       if (!wait) return soft(b.commit(), ops[0].path);
+      if (wait === 'patient') return track(b.commit(), ops[0].path);
       wlog(ops[0].path, 'sent');
       try { await Promise.race([b.commit(), new Promise((_, rej) => setTimeout(() => rej(new Error('no answer yet. It saves by itself when the connection is back, so check before trying again')), 15000))]); wlog(ops[0].path, 'saved'); } catch (e) { wlog(ops[0].path, 'failed', e); throw e; }
     },
@@ -151,7 +161,8 @@ function demo() {
     watch(p, cb) { const f = () => cb(isCol(p) ? kids(p) : (data[p] ? {id: p.split('/').pop(), ...data[p]} : null)); subs.add(f); f(); return () => subs.delete(f); },
     async get(p) { return data[p] ? {id: p.split('/').pop(), ...data[p]} : null; },
     async listFresh(p) { return api.list(p); },
-    async listWhere(p, field, value) { return (await api.list(p)).filter(x => x[field] === value); },
+    async listWhere(p, field, value) { return (await api.list(p)).filter(x => field.split('.').reduce((o, k) => o?.[k], x) === value); },
+    async peek() { return null; }, async peekList() { return []; }, async reconnect() {},
     async fresh(p) { return data[p] ? {id: p.split('/').pop(), ...data[p]} : null; },
     async guarded(paths, fn) { const r = fn(paths.map(p => data[p] ? {id: p.split('/').pop(), ...data[p]} : null)); if (typeof r === 'string' || !r) return r || 'refused'; data[paths[0]] = {...(data[paths[0]] || {}), ...r}; save(); return true; },
     async set(p, d, merge = true) { data[p] = merge ? deepMerge(data[p] || {}, d) : d; save(); },

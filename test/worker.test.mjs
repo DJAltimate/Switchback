@@ -57,6 +57,14 @@ assert.deepEqual(s.counts, {start: 1, 3: 1, bonus: 1}); assert.equal(s.pieces, 4
 globalThis.fetch = async u => String(u).includes('crawlagon-sync') ? new Response(JSON.stringify({code: z}), {status: 200}) : new Response('', {status: 404});
 const cr = await (await onCrawlagon({request: new Request('https://x/api/crawlagon?link=' + encodeURIComponent('https://builder.crawlagon3d.com/c/6KFk08yT?sca_ref=1'))})).json();
 assert.equal(cr.code, '6KFk08yT'); assert.equal(cr.gates.length, 3);
+// The numbered markers added 2026-12-22 (two to a gate), in a link that holds the whole course, sent as a body.
+const mk = (t, x, y) => ({id: `t-gate-markers-by-altimate-rc-gate-${t}-stl`, pos: [x, y], comp: 1});
+const deflate = async o => 'z1.' + Buffer.from(await new Response(new Blob([JSON.stringify(o)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()).toString('base64url');
+const whole = 'https://builder.crawlagon3d.com/#course=' + await deflate({...course, pieces: ['s', '01', '02', '09', '10', 'f'].flatMap((t, i) => [mk(t, i * 10, 0), mk(t, i * 10, 8)]).concat({id: 't-easter-2026-xl-2-easter-2026-stl', pos: [5, 5]})});
+const send = async body => { const r = await onCrawlagon({request: new Request('https://x/api/crawlagon', {method: 'POST', body})}); return {status: r.status, ...await r.json()}; };
+const wr = await send(whole + '\n');
+assert.deepEqual(wr.counts, {start: 2, 1: 2, 2: 2, 9: 2, 10: 2, finish: 2}); assert.equal(wr.link, whole); assert.equal(wr.gates.find(g => g.kind === 'number').label, '1');
+assert.match((await send(whole.slice(0, 90))).error, /cut short/); assert.match((await send('https://builder.crawlagon3d.com/')).error, /share link/); assert.match((await send('#course=z1.' + 'a'.repeat(70000))).error, /too long/);
 
 assert.equal(typeof worker.scheduled, 'function');
 // Backups: the whole database in pages of 500, whatever the collections are called, gzipped JSON into R2, older than 30 days removed

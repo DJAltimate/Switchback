@@ -39,7 +39,7 @@ export default {
     if (url.pathname === '/api/sponsor-update' && request.method === 'POST') return onSponsorUpdate({request, env});
     if (url.pathname === '/api/sponsor-nudge' && request.method === 'POST') return onSponsorNudge({request, env});
     if (url.pathname === '/api/qr.png' && request.method === 'GET') return onQR({request, env});
-    if (url.pathname === '/api/crawlagon' && request.method === 'GET') return onCrawlagon({request, env});
+    if (url.pathname === '/api/crawlagon' && ['GET', 'POST'].includes(request.method)) return onCrawlagon({request, env});
     if (url.pathname.startsWith('/s/')) return onShare({request, env});
     if (url.pathname.startsWith('/api/')) return new Response('Not found', {status: 404});
     return env.ASSETS.fetch(request);

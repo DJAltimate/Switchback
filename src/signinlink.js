@@ -7,7 +7,7 @@
 import {gToken, getDoc, patchDoc, hasSA, customToken} from './gfs.js';
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-const hash = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].slice(0, 12).map(b => b.toString(16).padStart(2, '0')).join('');
+export const hash = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].slice(0, 12).map(b => b.toString(16).padStart(2, '0')).join('');
 export const okEmail = e => typeof e === 'string' && e.length <= 254 && /^[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}$/i.test(e);
 
 export function signinEmail(link, site, code) {
@@ -20,7 +20,7 @@ export function signinEmail(link, site, code) {
   <p style="color:#666;font-size:13px">On a phone, open it in the same browser you asked for the link from. If it asks, type your email again.</p>
   <p style="color:#666;font-size:12px">Didn't ask to sign in? Ignore this email; nothing happens without the link.<br>${esc(site.replace(/^https?:\/\//, ''))}</p></div>`;
 }
-async function limited(env, key, max, windowMs) {
+export async function limited(env, key, max, windowMs) {
   const path = 'signinLimits/' + key, d = await getDoc(env, path), now = Date.now();
   const hits = (d?.hits || []).filter(t => now - t < windowMs);
   if (hits.length >= max) return true;

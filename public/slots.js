@@ -43,6 +43,13 @@ function regChangeAlert(before, after) {
   el.hidden = false;
 }
 function joinLine(s, before, after) { return !ready(before, s.free) && ready(after, s.free) && (after.state || 'waiting') === 'waiting' ? {seq: Date.now() + s.i} : {}; }
-async function patchRun(e, s, patch) { const base = s.run.uid ? s.run : baseRun(e, s); await G.db.set(`contests/${G.ST.cid}/runs/${s.id}`, {...(s.run.uid ? {} : base), ...patch, ...joinLine(s, base, {...base, ...patch})}); }
+// What this screen just wrote to each run. On a slow phone a second tick can come before the live feed shows the first
+// one; building on this keeps it from writing the first tick back to unticked.
+const wrote = new Map();
+async function patchRun(e, s, patch) {
+  const path = `contests/${G.ST.cid}/runs/${s.id}`, w = wrote.get(path), mine = w && Date.now() - w.at < 3000 ? w.doc : {}, base = {...(s.run.uid ? s.run : baseRun(e, s)), ...mine};
+  const p = {...patch, ...joinLine(s, base, {...base, ...patch})}; wrote.set(path, {at: Date.now(), doc: {...mine, ...p}});
+  await G.db.set(path, {...(s.run.uid ? {} : base), ...p});
+}
 
 export {slotsFor, runCar, baseRun, lateSlots, regChangeAlert, joinLine, patchRun};

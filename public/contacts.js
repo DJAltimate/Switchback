@@ -26,17 +26,18 @@ export function watchMine(db, cid, uid, cb) {
 
 // Both records are saved together or not at all.
 // full = doc has every form answer (so a cleared one is cleared); otherwise saved answers it doesn't mention are kept.
-export async function saveWithEmail(db, cid, uid, email, path, doc, full = false) {
+// wait = 'patient': only returns once the server has saved it (see store.js batch).
+export async function saveWithEmail(db, cid, uid, email, path, doc, full = false, wait = false) {
   const {email: _e, ...rest} = doc;
   if (!email) return db.set(path, rest, false);
   const {entry, answers} = splitAnswers(rest), at = Date.now(), key = `${cid}/${uid}`, ans = full || hasAnswers(rest) ? {answers} : {};
   if (ans.answers) JUST.set(key, {answers, at});
-  try { await db.batch([{path, set: entry}, {path: `contests/${cid}/contacts/${uid}`, fields: {email, at, ...ans}}]); }
+  try { await db.batch([{path, set: entry}, {path: `contests/${cid}/contacts/${uid}`, fields: {email, at, ...ans}}], wait); }
   catch (e) {
     JUST.delete(key);
     if (!/permission/i.test(`${e?.code} ${e?.message}`)) throw e;
     // The database rules are published a few minutes after the app itself: until then, save the way they expect. The server moves them later.
-    await db.set(path, {...rest, email}, false);
+    await (wait ? db.batch([{path, set: {...rest, email}}], wait) : db.set(path, {...rest, email}, false));
   }
 }
 
