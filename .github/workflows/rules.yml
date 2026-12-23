@@ -1,5 +1,5 @@
 # Runs the tests on every push and pull request.
-# On a push to main, after the tests pass, publishes firestore.rules to Firebase
+# On a push to main, after the rules tests pass, publishes firestore.rules to Firebase
 # (the same thing as Firebase console > Firestore > Rules > Publish).
 # Setup (one time): see SETUP.md "Automatic rules publishing".
 name: Tests and Firestore rules
@@ -12,11 +12,6 @@ on:
 
 permissions:
   contents: read
-
-# Never run two rules publishes at once; a newer push waits for the older one.
-concurrency:
-  group: rules-${{ github.ref }}
-  cancel-in-progress: false
 
 env:
   FIREBASE_TOOLS: firebase-tools@16
@@ -59,6 +54,15 @@ jobs:
           done
           exit $fail
 
+  # The rules have their own job, so publishing them (which the app's deploy waits for) doesn't wait for the browser tests.
+  test-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
       - name: Look for rules tests
         id: rules
         run: |
@@ -85,7 +89,11 @@ jobs:
         run: npx --prefix test/rules firebase emulators:exec --only firestore --project demo-switchback "node --test 'test/rules/*.test.mjs'"
 
   deploy-rules:
-    needs: test
+    needs: test-rules
+    # Never run two rules publishes at once; a newer push waits for the older one.
+    concurrency:
+      group: publish-rules
+      cancel-in-progress: false
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     env:
@@ -111,6 +119,11 @@ jobs:
         if: steps.key.outputs.ok == 'true'
         with:
           credentials_json: ${{ secrets.FIREBASE_RULES_SA_KEY }}
+
+      # Marks the published copy, so Cloudflare can tell these rules are live before it updates the app.
+      - name: Mark this version of the rules
+        if: steps.key.outputs.ok == 'true'
+        run: node scripts/rules-live.mjs stamp
 
       - name: Publish firestore.rules
         if: steps.key.outputs.ok == 'true'

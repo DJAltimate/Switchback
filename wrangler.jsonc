@@ -2,8 +2,8 @@
   "name": "switchback",
   "main": "src/worker.js",
   "compatibility_date": "2025-09-01",
-  // Runs before every deploy and preview: writes the version into public/build.js (never edit that file by hand).
-  "build": { "command": "node scripts/stamp-build.mjs" },
+  // Runs before every deploy and preview: on main, waits until this version's database rules are live; then writes the version into public/build.js (never edit that file by hand).
+  "build": { "command": "node scripts/rules-live.mjs wait && node scripts/stamp-build.mjs" },
   // After minirockrumble.com is active on Cloudflare (see SETUP.md), the domain can be added here instead of in the dashboard:
   // "routes": [{ "pattern": "events.minirockrumble.com", "custom_domain": true }],
   // Non-secret settings live here so every deploy from GitHub keeps them.

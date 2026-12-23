@@ -26,5 +26,5 @@ for (const f of ['public/app.js', 'public/devcheck.js']) assert.ok(read(f).inclu
 
 // Editing the version by hand is what made pull requests conflict
 assert.equal(RE.exec(read('public/build.js'))[1], 'dev', 'Leave public/build.js alone: the version sets itself on deploy. Take the copy from main.');
-assert.ok(/"build":\s*\{\s*"command":\s*"node scripts\/stamp-build\.mjs"/.test(read('wrangler.jsonc')), 'wrangler.jsonc runs the stamp on deploy');
+assert.ok(/"build":\s*\{\s*"command":\s*"[^"]*node scripts\/stamp-build\.mjs"/.test(read('wrangler.jsonc')), 'wrangler.jsonc runs the stamp on deploy');
 console.log('build: all tests passed');
