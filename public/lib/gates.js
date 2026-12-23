@@ -84,6 +84,10 @@ export const currentGate = g => numbered(g).search(/\.*$/);
 // Marks gate i. Gates run in order, so any earlier gate still blank was passed over: it becomes skipped.
 export const markGate = (g, i, v) => passStops(g.slice(0, i).replace(/\./g, 's') + v + g.slice(i + 1), i);
 export const finishGates = g => passStops(numbered(g).replace(/\./g, 's') + g.slice(numbered(g).length), MAX_GATES);
+// The gates to go back to when a finish is taken back (from), after a gate or bonus stop was fixed since: the fixes stay,
+// and any blank gate before a fixed one was passed over.
+export const keepFixes = (from, was, now) => { const a = numbered(was), b = numbered(now), W = stops(was), N = stops(now), same = (x, y) => x?.side === y?.side && x?.marks === y?.marks;
+  return join([...numbered(from)].map((v, i) => (a[i] === b[i] ? v : b[i])).join('').replace(/\.(?=.*[cts])/g, 's'), stops(from).map((f, k) => (same(W[k], N[k]) ? f : N[k]))); };
 const bonusTally = (g, v) => stops(g).reduce((n, f) => n + [...f.marks].filter(x => x === v).length, 0);
 export const tally = all => { const g = numbered(all); return {made: bonusTally(all, 'm'), cleared: (g.match(/c/g) || []).length, touched: (g.match(/t/g) || []).length + bonusTally(all, 't'), skipped: (g.match(/s/g) || []).length}; };
 // was = the gates before this change: touches and bonuses tapped on the card's own rows are on the same counts, and stay.

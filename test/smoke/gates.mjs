@@ -117,6 +117,14 @@ await until(async () => (await get(E + '/runs/B')).state === 'done', 'and the ru
 await go('scores'); await tap('[data-a=editscore][data-r=B]'); await tap('[data-a=gedit][data-i="3"]'); await tap('[data-a=gedit][data-i="3"]'); await tap('[data-a=gedit][data-i="3"]'); check(await page.inputValue('#ec_gate') === '2', 'touched adds to the gate touches there'); await tap('[data-a=gedit][data-i="3"]'); await tap('[data-a=gedit][data-i="3"]'); await tap('[data-a=gedit][data-i="3"]'); await page.fill('#ereason', 'Video'); await tap('[data-a=savescore]');
 await until(async () => { const s = await get(E + '/scores/B'); return s.gates === 'cccccccc' && s.counts.prog === 8 && s.counts.gskip === 0 && s.total === -24 + 10; }, 'an organizer can fix a gate afterwards');
 
+// The other judge voids the run and starts it again: this phone starts over with it.
+await edit({[E + '/seats/c1']: {lead: seat('j2', 'Pat'), second: seat('demo-admin', 'Demo Admin')}, [E + '/runs/V']: {...run('V', 9), ...going()}}); await go('judge'); await page.waitForSelector('#gc_0'); await clear(3);
+await edit({[E + '/cards/V_demo-admin']: null, [E + '/runs/V']: {state: 'called', startedAt: null}}); await until(async () => /At the line/.test(await text()), 'a run voided by the other judge goes back to the line'); await edit({[E + '/runs/V']: going()});
+await until(async () => /Gate 1 cleared/.test(await page.innerText('.gact').catch(() => '')), 'and its restart shows here, with a blank card');
+// The other judge's phone is on an older version, without gates.
+await clear(2); await edit({[E + '/cards/V_j2']: {runId: 'V', uid: 'j2', name: 'Pat', seat: 'lead', counts: {prog: 2}, taps: [], timedOut: false, timeMs: 60000, atFinish: {prog: 2}, confirmed: false, ts: 1}}); await tap('[data-a=jfinish]'); await until(async () => /Pat.s phone isn.t showing the gates/.test(await text()), 'a partner without the gates is asked to reload');
+await edit({[E + '/runs/V']: {state: 'done'}, [E + '/seats/c1']: {lead: seat('demo-admin', 'Demo Admin'), second: seat('j2', 'Pat')}});
+
 // One judge, on an iPhone SE, with 30 gates and a point out.
 await page.setViewportSize({width: 375, height: 548});
 await edit({[E]: {judgesPerRun: 1, pointOut: 40, courses: [{id: 'c1', name: 'Course 1', gateCount: 30}]}, [E + '/runs/C']: going()}); await go('judge'); await page.waitForSelector('#gc_29');

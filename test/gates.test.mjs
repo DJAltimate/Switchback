@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {gateCount, gateRepeats, gateHoles, usesGates, withSkipButton, skipButton, clearedButton, markGate, finishGates, currentGate, gateCounts, gateTaps, gateDiffs, gateLine, fitGates, ownTouches, courseStops, blankGates, currentStop, pickSide, setBonus, redoStop, stops, stopDiffs, gatesKey, tally} from '../public/lib/gates.js';
+import {keepFixes, setGate, gateCount, gateRepeats, gateHoles, usesGates, withSkipButton, skipButton, clearedButton, markGate, finishGates, currentGate, gateCounts, gateTaps, gateDiffs, gateLine, fitGates, ownTouches, courseStops, blankGates, currentStop, pickSide, setBonus, redoStop, stops, stopDiffs, gatesKey, tally} from '../public/lib/gates.js';
 import {RULESETS} from '../public/lib/rulesets.js';
 import {eventScoring, sameScoring, rulesetPatch, rulesetChanges, nextVersion} from '../public/lib/rulesetops.js';
 import {pushRows, pushPatch} from '../public/lib/pushdown.js';
@@ -59,4 +59,7 @@ assert.deepEqual(gateDiffs('ccs', 'csc'), [1, 2]); assert.deepEqual(gateDiffs('c
 // a fork whose ways have names
 { const st = courseStops({gateCount: 3, bonus: [{after: 1, a: 1, b: 1, an: 'Easier', bn: 'Hard:er'}]}, B), g = blankGates(3, st); assert.equal(g, '...|1:1:1::Easier:Hard er');
   const p = setBonus(pickSide(g, 0, 'b'), 0, 0, 'm'); assert.equal(p, '...|1:1:1:bm:Easier:Hard er'); assert.equal(gateLine(p), '0 of 3 gates cleared. Bonus after gate 1: Hard er, made'); assert.equal(redoStop(p, 0), g); assert.equal(gatesKey(p), '...|1bm'); }
+// taking the finish back: gates it marked skipped go back to blank, gates and bonus stops fixed after it stay fixed
+{ const st = courseStops({gateCount: 5, bonus: [{after: 2, a: 1, b: null}]}, B), from = setBonus(markGate(markGate(blankGates(5, st), 0, 'c'), 1, 'c'), 0, 0, 'm'), at = finishGates(from); assert.equal(at, 'ccsss|2:1::am');
+  assert.equal(keepFixes(from, at, at), from); assert.equal(keepFixes(from, at, setGate(at, 0, 't')), 'tc...|2:1::am'); assert.equal(keepFixes(from, at, setBonus(at, 0, 0, 't')), 'cc...|2:1::at'); assert.equal(keepFixes(from, at, setGate(at, 3, 'c')), 'ccsc.|2:1::am'); }
 console.log('gate tests passed');
