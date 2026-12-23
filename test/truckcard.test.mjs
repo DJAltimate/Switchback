@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {truckDoc, truckLine, wrapLines} from '../public/lib/truckcard.js';
+const car = {id: 'g1', name: ' Bronco ', number: '27', model: 'Axial SCX24', scale: '1/24', build: 'modified', notes: 'Brass knuckles\n60 mm tires', photo: 'data:image/jpeg;base64,AA', pedigree: [{driver: 'Al B.'}], from: 'Al B.', classNumbers: {k: '4'}, ts: 1, brand: 'Axial'};
+assert.deepEqual(truckDoc({uid: 'u', by: 'Pat D.', car}), {uid: 'u', by: 'Pat D.', name: 'Bronco', number: '27', model: 'Axial SCX24', scale: '1/24', build: 'modified', notes: 'Brass knuckles\n60 mm tires', photo: 'data:image/jpeg;base64,AA'}, 'the truck, photo and build details, nothing else');
+assert.ok(!('by' in truckDoc({uid: 'u', car})), 'the name can be left off');
+assert.deepEqual(truckDoc({uid: 'u', car: {name: '', build: 'unsure', photo: 'https://tracker.example/a.png'}}), {uid: 'u', name: 'Truck'}, 'empty parts are left out, and only a photo saved in the garage is used');
+assert.equal(truckDoc({uid: 'u', car: {name: 'x', notes: 'y'.repeat(900)}}).notes.length, 600);
+assert.equal(truckLine(car), 'Axial SCX24 \u00b7 1/24 scale \u00b7 Modified'); assert.equal(truckLine({scale: 'Other', build: 'stock'}), 'Other scale \u00b7 Box stock'); assert.equal(truckLine({}), '');
+const w = s => s.length;
+assert.deepEqual(wrapLines('one two three', 7, w), ['one two', 'three']);
+assert.deepEqual(wrapLines('a\n\n\nb\n', 7, w), ['a', '', 'b'], 'typed line breaks are kept, a run of empty lines is one');
+assert.deepEqual(wrapLines('abcdefghij k', 4, w), ['abcd', 'efgh', 'ij k'], 'a word that is too long is broken');
+assert.deepEqual(wrapLines('', 4, w), []);
+console.log('truck card tests passed');

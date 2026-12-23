@@ -6,6 +6,7 @@ import {runLink, truckHistory} from './mystats.js';
 import {enteredEvents, newVisit, forgetEvents} from './myevents.js';
 import {buildField, readBuild, buildAsk, buildText, movedNotes} from './classfit.js';
 import {rivalNote} from './rivals.js';
+import {syncTruckCard, dropTruckCard, minorCheck} from './truckcard.js';
 import {renderWalkAsk} from './walklinks.js';
 import {renderMyPrizes} from './myprizes.js';
 import {payCodesHTML, renderPayCodes} from './payments.js';
@@ -39,6 +40,7 @@ export function shrinkPhoto(file, max = 720, type = 'image/jpeg') {
 // Past events: every contest this person registered for, with their runs and results.
 async function history(uid) {
   const events = await enteredEvents(uid); if (events.missed && !events.length) throw new Error('not loaded');
+  if (!events.missed) minorCheck(uid, events.map(e => e.entry)).catch(() => {});
   rivalNote(uid, events).then(h => { const el = $('#rivalnote'); if (el) el.innerHTML = h; }).catch(() => {});
   return Promise.all(events.map(async ({contest: c, entry: e, results}) => {
     // Every class they entered is final: the saved results have it all. Otherwise read the event's runs and scores.
@@ -66,7 +68,7 @@ function carCard(c) {
     ${c.pedigree?.length ? `<details class="pedigree"><summary>Pedigree: ${esc(pedigreeSummary(c.pedigree))}</summary>${c.pedigree.map(p => `<div class="sub">${esc(pedigreeLine(p))}</div>`).join('')}</details>` : ''}
     <div class="sub"><a href="#/me/truck/${esc(c.id)}">History and setup log</a></div>
     ${giveBit(c)}</div>
-    <div class="col"><button class="btn sm" data-a="caredit" data-id="${esc(c.id)}">Edit</button></div></div>`;
+    <div class="col"><button class="btn sm" data-a="caredit" data-id="${esc(c.id)}">Edit</button><a class="btn sm" href="#/me/share/${esc(c.id)}" aria-label="Share ${esc(c.name)}">Share</a></div></div>`;
 }
 // A truck saved before the brand and model lists: show what its old text looks like and let the driver confirm it.
 function matchBit(c) {
@@ -105,8 +107,10 @@ function drawCars(show) {
   if (show) document.getElementById('car_' + show)?.scrollIntoView({block: 'nearest'});
 }
 const movedDraw = () => { const m = $('#movednote'); if (m) m.innerHTML = movedNotes(GAR?.cars, GAR?.hist); };
+// A truck with a share card: what others see follows every change here.
+const cardFollows = c => syncTruckCard(GAR.uid, c).then(on => { if (on) G.toast('Saved. Its share card is updated too.'); }).catch(() => {});
 // Box stock or modified was answered with one tap (classfit.js).
-export function buildSaved(id, build) { const c = GAR?.cars.find(x => x.id === id); if (!c) return; c.build = build; EDITS++; movedDraw(); swap($('#car_' + CSS.escape(id)), carCard(c)); }
+export function buildSaved(id, build) { const c = GAR?.cars.find(x => x.id === id); if (!c) return; c.build = build; EDITS++; cardFollows(c); movedDraw(); swap($('#car_' + CSS.escape(id)), carCard(c)); }
 const formOpen = () => { if (!document.querySelector('.carform')) return false; G.toast('Save or cancel the car you\u2019re editing first.'); return true; };
 function setSort(d) { if (!formOpen()) { SORT = {...SORT, ...d}; try { localStorage.setItem(SORTKEY, JSON.stringify(SORT)); } catch (e) {} drawCars(); } else { const b = $('#carsort'); if (b) b.innerHTML = sortBar(); } }
 const sortChanged = t => setSort(t.dataset.gs === 'group' ? {group: t.checked} : {by: t.value, desc: false});
@@ -135,7 +139,7 @@ async function loadTransfers(user) {
   const [out, inc] = await Promise.all([once('fromUid', user.uid), user.email ? once('toEmail', String(user.email).toLowerCase()) : []]);
   if (!out || !inc) return null;
   // A truck the other person accepted leaves this garage.
-  for (const x of out.filter(x => x.status === 'accepted')) { await G.db().del(`profiles/${user.uid}/cars/${x.carId}`).catch(() => {}); await G.db().set('transfers/' + x.id, {status: 'done'}).catch(() => {}); }
+  for (const x of out.filter(x => x.status === 'accepted')) { try { await dropTruckCard(user.uid, x.carId); } catch (e) { continue; } await G.db().del(`profiles/${user.uid}/cars/${x.carId}`).catch(() => {}); await G.db().set('transfers/' + x.id, {status: 'done'}).catch(() => {}); }
   return {out: out.filter(x => x.status !== 'accepted'), inc, gone: out.filter(x => x.status === 'accepted').map(x => x.carId)};
 }
 // ---- the brand, model and scale part of the car form ----
@@ -402,10 +406,11 @@ async function garageClick(a, t) {
     const c = GAR.cars.find(x => x.id === t.dataset.id), m = pendingMatch(c); if (!m || formOpen()) return true;
     const d = truckFields({...m, keepScale: t.dataset.use === 'mine' ? c.scale : ''}); t.disabled = true;
     try { await G.db().set(`profiles/${user.uid}/cars/${c.id}`, d); } catch (e) { t.disabled = false; throw e; }
-    GAR.cars = GAR.cars.map(x => x.id === c.id ? {...x, ...d} : x); drawCars(c.id); G.toast('Thanks, that\u2019s saved.'); return true;
+    GAR.cars = GAR.cars.map(x => x.id === c.id ? {...x, ...d} : x); drawCars(c.id); G.toast('Thanks, that\u2019s saved.'); cardFollows(GAR.cars.find(x => x.id === c.id)); return true;
   }
   if (a === 'carcancel') { closeOpenForm(); return true; }
   if (a === 'cardel') { if (!confirm('Remove this car from your garage? Past results keep its name.')) return true;
+    try { await dropTruckCard(user.uid, t.dataset.id); } catch (e) { G.toast('Couldn\u2019t take down its share card, so the car is still here. Try again when you have a signal.'); return true; }
     await G.db().del(`profiles/${user.uid}/cars/${t.dataset.id}`); GAR.cars = GAR.cars.filter(x => x.id !== t.dataset.id); drawCars(); G.toast('Car removed.'); return true; }
   if (a === 'carsave') {
     const name = $('#cf_name').value.trim(); if (!name) { G.toast('Give the car a name.'); return true; }
@@ -418,7 +423,7 @@ async function garageClick(a, t) {
     const c = {...(GAR.cars.find(x => x.id === id) || {}), ...d, id};
     GAR.cars = old ? GAR.cars.map(x => x.id === id ? c : x) : [...GAR.cars, c];
     document.querySelector('.carform')?.remove(); const ad = $('#addcar'); if (ad) ad.hidden = false; drawCars(id);
-    G.toast('Car saved.'); return true;
+    G.toast('Car saved.'); if (old) cardFollows(c); return true;
   }
   return false;
 }
