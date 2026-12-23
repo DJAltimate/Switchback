@@ -66,7 +66,7 @@ import('../src/jobs.js').then(async ({backupNow}) => {
     if (url.includes('oauth2')) return new Response(JSON.stringify({access_token: 'AT', expires_in: 3600}));
     if (url.endsWith(':runQuery')) { const q = JSON.parse(o.body).structuredQuery; queries.push(q);
       const doc = p => ({document: {name: 'projects/p/databases/(default)/documents/' + p, fields: {state: {stringValue: 'done'}}, updateTime: 't'}});
-      return new Response(JSON.stringify(endless || !q.startAt ? Array.from({length: 500}, (_, i) => doc('contests/c1/runs/r' + (i + 1))) : ['contests/c1/results/k1', 'contests/c1/pinTries/u1', 'driverCards/d1', 'members/a', 'seasons/s1', 'brandNew/x'].map(doc))); }
+      return new Response(JSON.stringify(endless || !q.startAt ? Array.from({length: 500}, (_, i) => doc('contests/c1/runs/r' + (i + 1))) : ['contests/c1/results/k1', 'contests/c1/pinTries/u1', 'driverCards/d1', 'truckCards/t1', 'members/a', 'seasons/s1', 'brandNew/x'].map(doc))); }
     return new Response('', {status: 404}); };
   const BACKUPS = {put: async (k, v, m) => { store[k] = {uploaded: new Date(), v, m}; }, list: async () => ({objects: Object.entries(store).map(([key, x]) => ({key, uploaded: x.uploaded}))}), delete: async k => { delete store[k]; }};
   const r = await backupNow({...env, BACKUPS});
