@@ -56,4 +56,7 @@ assert.deepEqual(gateDiffs('ccs', 'csc'), [1, 2]); assert.deepEqual(gateDiffs('c
   assert.deepEqual(stopDiffs(g, other), [0]); assert.deepEqual(stopDiffs(g, setBonus(g, 0, 2, 'x')), []); assert.deepEqual(stopDiffs(g, pickSide(g, 0, 'b'), true), []); assert.ok(!canFinalize(B, card(g), card(other))); assert.ok(canFinalize(B, card(g), card(setBonus(g, 0, 2, 'x'))));
   const l = compareCards(B, {counts: {[bid]: 3}, gates: g}, {counts: {[bid]: 2}, gates: g}).lines; ownTouches(l, B, g, g); const x = l.find(y => y.id === bid); assert.deepEqual([x.mine, x.partner, x.match], [2, 1, false]);
   assert.equal(fitGates('cc', 4, st), 'cc..|2:1:3:|4:2::a..'); assert.equal(fitGates(on2, 4, st), on2); assert.equal(stops(blankGates(2, [{after: 1, a: 2, b: 2}]))[0].side, 'a', 'two ways with the same number: nothing to pick'); }
+// a fork whose ways have names
+{ const st = courseStops({gateCount: 3, bonus: [{after: 1, a: 1, b: 1, an: 'Easier', bn: 'Hard:er'}]}, B), g = blankGates(3, st); assert.equal(g, '...|1:1:1::Easier:Hard er');
+  const p = setBonus(pickSide(g, 0, 'b'), 0, 0, 'm'); assert.equal(p, '...|1:1:1:bm:Easier:Hard er'); assert.equal(gateLine(p), '0 of 3 gates cleared. Bonus after gate 1: Hard er, made'); assert.equal(redoStop(p, 0), g); assert.equal(gatesKey(p), '...|1bm'); }
 console.log('gate tests passed');

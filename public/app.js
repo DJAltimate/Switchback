@@ -934,7 +934,7 @@ const importMsg = j => { const n = gateCount({map: j}), s = j.bonus?.steps || []
 function bonusSetupHTML(co, i, n) {
   if (!bonusButton(D.scoreButtons)) return '';
   const f = (k, key, label, min, max, v) => `<label class="f2">${label}<input type="number" min="${min}" max="${max}" style="width:70px" data-p="courses.${i}.bonus.${k}.${key}" data-nn="1" value="${v ?? ''}"></label>`;
-  return `<b>Bonus gates</b><p class="sub">Judges mark these between two numbered gates. On a fork, they first pick which way the driver went. Leave \u201cOther way\u201d blank if there\u2019s no fork.</p>${(co.bonus || []).map((x, k) => `<div class="row bonusrow">${f(k, 'after', 'After gate', 0, n, x.after)}${f(k, 'a', 'Bonus gates', 0, 9, x.a)}${f(k, 'b', 'Other way', 0, 9, x.b)}<button type="button" class="btn sm" data-a="delbonus" data-i="${i}" data-k="${k}">Remove</button></div>`).join('')}<button type="button" class="btn sm" data-a="addbonus" data-i="${i}">+ Add bonus gates</button>`;
+  return `<b>Bonus gates</b><p class="sub">Judges mark these between two numbered gates. On a fork, they first pick which way the driver went. Leave \u201cOther way\u201d blank if there\u2019s no fork.</p>${(co.bonus || []).map((x, k) => `<div class="row bonusrow">${f(k, 'after', 'After gate', 0, n, x.after)}${f(k, 'a', 'Bonus gates', 0, 9, x.a)}${f(k, 'b', 'Other way', 0, 9, x.b)}${x.an && x.bn ? `<span class="sub">${esc(x.an)} and ${esc(x.bn)}</span>` : ''}<button type="button" class="btn sm" data-a="delbonus" data-i="${i}" data-k="${k}">Remove</button></div>`).join('')}<button type="button" class="btn sm" data-a="addbonus" data-i="${i}">+ Add bonus gates</button>`;
 }
 function gateSetupHTML(co, i) {
   if (!D.gateScoring) return '';

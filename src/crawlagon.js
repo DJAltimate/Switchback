@@ -25,7 +25,7 @@ export function gateOf(id) {
 }
 export function summarize(j) {
   const gates = (j.pieces || []).filter(p => p.pos).map(p => ({p, g: gateOf(p.id || '')})).filter(x => x.g).map(({p, g}) => ({...g, x: Math.round(p.pos[0]), y: Math.round(p.pos[1])}));
-  const bonus = bonusSteps((j.pieces || []).filter(p => p.pos).map(p => ({...gateOf(p.id || ''), set: /gate-markers-/.test(p.id || '') ? 2 : 1, gid: p.gid || null, x: p.pos[0], y: p.pos[1], z: Number(p.dz) || 0})).filter(m => m.kind), j.dline, j.dforks);
+  const bonus = bonusSteps((j.pieces || []).filter(p => p.pos).map(p => ({...gateOf(p.id || ''), set: /gate-markers-/.test(p.id || '') ? 2 : 1, gid: p.gid || null, x: p.pos[0], y: p.pos[1], z: Number(p.dz) || 0})).filter(m => m.kind), j.dline, j.dforks, j.gateInfo);
   const path = (l, most) => { const p = (l || []).map(q => [Math.round(q[0]), Math.round(q[1])]), step = Math.max(1, Math.ceil(p.length / most)); return p.filter((_, i) => i % step === 0 || i === p.length - 1); };
   // forks = the other way round at each fork; line takes the first way. Firestore refuses a list directly inside a list, so a path is
   // saved flat: x, y, x, y.

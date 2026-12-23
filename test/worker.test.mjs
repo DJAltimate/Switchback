@@ -70,6 +70,11 @@ assert.deepEqual(fk.line, [0, 0, 10, 20, 30, 40]); assert.deepEqual(fk.forks, [{
   const forked = {...course, dline: [0, 300, 500, 700, 900, 1100, 1300, 1500, 1800].map(x => pt(x, 0)), dforks: [[pt(500, 0), pt(500, 400), pt(900, 400), pt(900, 0)]],
     pieces: [...pair('01', 400, 0), ...pair('02', 1000, 0), ...pair('f', 1400, 0), ...pair('b', 700, 0), ...pair('b', 600, 400), ...pair('b', 800, 400), ...pair('b', 1700, 0), ...pair('b', 1200, 0, 400), mk('b', 3000, 0)]};
   assert.deepEqual(summarize(forked).bonus, {steps: [{after: 1, a: 1, b: 2}], end: 1, loose: 3});
+  // The builder's own list (gateInfo, 2026-12-22) names the ways, and what it says about a gate's side wins over the line.
+  const tie = (ps, gid) => ps.map(x => ({...x, gid})), gi = (id, side) => ({id, kind: 'bonus', fork: 1, side}), named = {...forked, pieces: [...forked.pieces.slice(0, 6), ...tie(pair('b', 700, 0), 'x'), ...tie(pair('b', 600, 400), 'y'), ...tie(pair('b', 3000, 0), 'z')],
+    gateInfo: {v: 1, gates: [gi('x', 'A'), gi('y', 'B'), gi('z', 'B')], forks: [{fork: 1, A: {name: 'Easier'}, B: {name: 'Hard:er'}}]}};
+  assert.deepEqual(summarize(named).bonus, {steps: [{after: 1, a: 1, b: 2, an: 'Easier', bn: 'Hard er'}], end: 0, loose: 0});
+  assert.deepEqual(summarize({...named, gateInfo: {...named.gateInfo, forks: [{fork: 1, A: {name: 'Side A'}, B: {name: 'Side B'}}]}}).bonus.steps, [{after: 1, a: 1, b: 2}], 'ways nobody named');
   assert.deepEqual(summarize({...forked, dforks: [], pieces: forked.pieces.slice(0, 8)}).bonus, {steps: [{after: 1, a: 1, b: null}], end: 0, loose: 0}, 'no fork'); }
 const nested = v => Array.isArray(v) ? v.some(x => Array.isArray(x) || nested(x)) : !!v && typeof v === 'object' && Object.values(v).some(nested);
 assert.ok(!nested(fk) && !nested(s), 'no list directly inside a list');

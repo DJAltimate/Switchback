@@ -98,8 +98,9 @@ await edit({[E + '/runs/B']: {state: 'done'}, [E + '/scores/B']: {runId: 'B', cl
 await go('scores'); await page.waitForSelector('[data-a=editscore][data-r=B]'); await tap('[data-a=editscore][data-r=B]'); await page.waitForSelector('.gbe'); await tap('.gbe [data-k="0"]:not([data-i])'); await tap('.gbe [data-i="0"]'); await tap('.gbe [data-i="1"]'); await tap('.gbe [data-i="1"]');
 check(await page.inputValue('#ec_bonus') === '1' && await page.inputValue('#ec_gate') === '1', 'editing a score changes its bonus gates and the counts follow'); await shot('fork-edit');
 
-// Practice.
-await go('practice'); await tap('[data-a=pstart]'); await page.waitForSelector('.gstrip', {timeout: 9000}); await clear(0); await bonus(null, 'a'); await bonus(0, 'm'); check(/-8 pts/.test(await text()) && (await act()).at(-1) === 'Gate 2 cleared', 'practice runs have the fork too');
+// Practice, with the ways named in the builder.
+{ const [co] = (await get(E)).courses; await edit({[E]: {courses: [{...co, bonus: [{after: 1, a: 1, b: 3, an: 'Easier', bn: 'Harder'}]}]}}); }
+await go('practice'); await tap('[data-a=pstart]'); await page.waitForSelector('.gstrip', {timeout: 9000}); await clear(0); check((await act()).join() === 'Easier1 bonus gate,Harder3 bonus gates', 'the ways show their names'); await bonus(null, 'a'); await bonus(0, 'm'); check(/-8 pts/.test(await text()) && (await act()).at(-1) === 'Gate 2 cleared', 'practice runs have the fork too');
 check(!errors.length, 'no errors' + (errors.length ? ': ' + errors.join('; ') : ''));
 await browser.close(); server.close();
 console.log(fails ? `${fails} failed` : 'all passed');
