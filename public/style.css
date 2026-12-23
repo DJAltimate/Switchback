@@ -709,7 +709,7 @@ body:has(.jl:not(.jlmenu)) #net:is(.off,.on){display:none}
 /* Manage screens: one line for the event and one row of tabs (managehead.js) */
 .mghead{display:flex;align-items:center;gap:10px;margin:0 0 8px}.mghead b{font:700 18px/1.15 var(--head);min-width:0;overflow-wrap:anywhere}.mghead .btn{flex:none}
 .subtabs .narrow,.subtabs .mgmore{display:none}#mgtabs{margin-top:0;gap:4px}#mgtabs .tab{padding:7px 8px}
-@media(max-width:700px){.subtabs .wide,#mgtabs:not(.open) .mg2{display:none}.subtabs .narrow{display:inline}.subtabs .mgmore{display:inline-block}#mgtabs{gap:4px}#mgtabs .tab{padding:10px 6px;font-size:13px;flex:1 0 auto;text-align:center}#mgtabs .mg2{flex:0 0 auto;padding:10px}}
+@media(max-width:700px){.subtabs .wide,#mgtabs:not(.open) .mg2{display:none}.subtabs .narrow{display:inline}.subtabs .mgmore{display:inline-block}#mgtabs{gap:4px}#mgtabs .tab{padding:10px 3px;font-size:13px;flex:1 0 auto;text-align:center}#mgtabs .mg2{flex:0 0 auto;padding:10px}}
 /* Setup's Save bar (setupbar.js) */
 .savebar{position:sticky;bottom:0;z-index:8;display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 0;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--dark);color:#fff;border-radius:12px 12px 0 0}
 .savebar[hidden]{display:none}.savebar.bad{background:#8a1f11}
