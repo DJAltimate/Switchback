@@ -708,6 +708,25 @@ test('driver cards: anyone with the link reads one, nobody lists them, only its 
   await assertSucceeds(setDoc(d(me, id), card));
   await assertSucceeds(deleteDoc(d(as(users.admin), id)));
 });
+test('truck cards: anyone with the link reads one, nobody lists them, only its driver writes it', async () => {
+  const me = as(users.driver), them = as(users.driver2), id = 'truckCards/abcdefgh12345678', card = { uid: 'driver1', by: 'Pat D.', name: 'Bronco', number: '27', model: 'Axial SCX24', scale: '1/24', build: 'modified', notes: 'Brass knuckles', photo: 'data:image/jpeg;base64,AA' };
+  await assertSucceeds(setDoc(d(me, id), card));
+  await assertSucceeds(getDoc(d(anon(), id)));
+  await assertFails(getDocs(collection(anon(), 'truckCards')), 'no listing');
+  await assertFails(getDocs(collection(me, 'truckCards')), 'no listing');
+  await assertFails(setDoc(d(them, id), { ...card, uid: 'driver2' }), 'can\'t take over a card');
+  await assertFails(setDoc(d(them, 'truckCards/zzzzzzzz12345678'), card), 'can\'t make one for somebody else');
+  await assertFails(setDoc(d(anon(), 'truckCards/zzzzzzzz12345678'), card));
+  await assertFails(setDoc(d(me, 'truckCards/short'), card), 'ids can\'t be guessable');
+  await assertFails(setDoc(d(me, id), { ...card, pedigree: [] }), 'only what the card shows');
+  await assertFails(setDoc(d(me, id), { ...card, notes: 'x'.repeat(601) }));
+  await assertFails(setDoc(d(me, id), { ...card, photo: 'https://example.com/a.png' }), 'only a photo saved in the garage');
+  await assertFails(deleteDoc(d(them, id)));
+  await assertSucceeds(setDoc(d(me, id), { uid: 'driver1', name: 'Bronco' }));
+  await assertSucceeds(deleteDoc(d(me, id)));
+  await assertSucceeds(setDoc(d(me, id), card));
+  await assertSucceeds(deleteDoc(d(as(users.admin), id)));
+});
 test('rivals: one asks, only the other can accept, only those two can read it', async () => {
   const a = as(users.driver), b = as(users.driver2), id = 'rivals/driver1~driver2', back = 'rivals/driver2~driver1', ask = { from: 'driver1', to: 'driver2', status: 'asked', at: NOW };
   await assertFails(setDoc(d(a, id), { ...ask, status: 'on' }), 'can\'t accept for them');
@@ -793,6 +812,8 @@ test('garage: profile and truck fields are limited', async () => {
 test('show and shine: a registered driver adds their own truck, not while voting is open', async () => {
   const ss = { uid: 'driver1', display: 'Pat', carName: 'Blue', scale: '1/24', at: NOW };
   await assertSucceeds(setDoc(d(as(users.driver), 'contests/open/ssEntries/driver1'), ss));
+  await assertSucceeds(setDoc(d(as(users.driver), 'contests/open/ssEntries/driver1'), { ...ss, model: 'Axial SCX24 Bronco' }));
+  await assertFails(setDoc(d(as(users.driver), 'contests/open/ssEntries/driver1'), { ...ss, model: 'x'.repeat(81) }));
   await assertFails(setDoc(d(as(users.driver2), 'contests/open/ssEntries/driver2'), { ...ss, uid: 'driver2' }));
   await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), 'contests/open'), { vote: { state: 'open', round: 1 } }));
   await assertFails(setDoc(d(as(users.driver), 'contests/open/ssEntries/driver1'), { ...ss, carName: 'Changed' }));

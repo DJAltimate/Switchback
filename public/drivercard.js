@@ -34,7 +34,7 @@ async function takeDown(uid, set) { gone.add(set.id); if (okId(set.id)) await G.
 
 // ---- what other people see ----
 const tile = (v, l) => `<div class="ms-tile"><b>${v}</b><span>${l}</span></div>`, num = n => Math.max(0, Math.round(Number(n) || 0));
-const photoOf = t => /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(t?.photo || '') ? t.photo : '';
+export const photoOf = t => /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(t?.photo || '') ? t.photo : '';
 export function cardHTML(d) {
   const s = d.stats, t = d.truck, st = s && {events: num(s.events), runs: num(s.runs), wins: num(s.wins), podiums: num(s.podiums), beat: num(s.beat), others: num(s.others)};
   return `<div class="card dcard"><div class="kicker">Driver card</div><h2>${esc(d.name)}</h2>
@@ -110,21 +110,26 @@ async function click(e) {
 }
 
 // ---- sharing ----
-async function shareLink(id, name) {
-  const url = linkOf(id);
-  if (navigator.share) { try { await navigator.share({title: `${name}: driver card`, url}); return; } catch (e) { if (e?.name === 'AbortError') return; } }
-  try { await navigator.clipboard.writeText(url); G.toast('Link copied. Paste it anywhere to share.'); } catch (e) { G.ask({title: 'Your card\u2019s link', message: 'Copy this link to share it:', value: url, readonly: true, ok: 'Done', cancel: ''}); }
+const shareLink = (id, name) => shareUrl(linkOf(id), `${name}: driver card`, 'Your card\u2019s link');
+export async function shareUrl(url, title, heading) {
+  if (navigator.share) { try { await navigator.share({title, url}); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(url); G.toast('Link copied. Paste it anywhere to share.'); } catch (e) { G.ask({title: heading, message: 'Copy this link to share it:', value: url, readonly: true, ok: 'Done', cancel: ''}); }
 }
-const image = src => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
-// A 1080 x 1350 picture with the same parts as the card.
-export async function cardPicture(d) {
-  const W = 1080, H = 1350, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+export const image = src => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
+// A blank picture in the theme's colors, with its two ways to draw: text that shrinks to fit, and a rounded box.
+export function sheet(W, H) {
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const g = cv.getContext('2d'), css = getComputedStyle(document.documentElement), v = (n, f) => css.getPropertyValue(n).trim() || f;
   const bg = v('--bg', '#efe6d2'), ink = v('--ink', '#1b1612'), acc = v('--acc', '#c4511a'), card = v('--card', '#fff'), head = v('--head', 'sans-serif');
   g.fillStyle = bg; g.fillRect(0, 0, W, H); g.fillStyle = acc; g.fillRect(0, 0, W, 22); g.fillRect(0, H - 22, W, 22);
   const text = (t, x, y, size, {w = 700, max = 920, align = 'left', font = 'system-ui, sans-serif', color = ink, a = 1} = {}) => { let s = size; do { g.font = `${w} ${s}px ${font}`; s -= 2; } while (g.measureText(t).width > max && s > 22);
     while (g.measureText(t).width > max && t.length > 4) t = t.slice(0, -2).trimEnd() + '\u2026'; g.textAlign = align; g.fillStyle = color; g.globalAlpha = a; g.fillText(t, x, y); g.globalAlpha = 1; };
   const box = (x, y, w, h) => { g.fillStyle = card; g.beginPath(); g.roundRect(x, y, w, h, 24); g.fill(); };
+  return {cv, g, acc, head, text, box};
+}
+// A 1080 x 1350 picture with the same parts as the card.
+export async function cardPicture(d) {
+  const W = 1080, H = 1350, {cv, g, acc, head, text, box} = sheet(W, H);
   const mark = await image('icon-192.png'); if (mark) g.drawImage(mark, 80, 66, 84, 84);
   text('SWITCHBACK DRIVER CARD', 184, 122, 34, {a: .75}); text(d.name, 80, 262, 104, {w: 800, font: head});
   let y = 310; const s = d.stats, pic = photoOf(d.truck) && await image(photoOf(d.truck));
@@ -139,9 +144,10 @@ export async function cardPicture(d) {
   text(location.host, W / 2, H - 58, 32, {w: 600, align: 'center', a: .65});
   return new Promise(ok => cv.toBlob(ok, 'image/png'));
 }
-async function sharePicture(d) {
-  await document.fonts?.ready; const blob = await cardPicture(d); if (!blob) return G.toast('Couldn\u2019t make the picture.');
-  const file = new File([blob], 'driver-card.png', {type: 'image/png'});
-  if (navigator.canShare?.({files: [file]})) { try { await navigator.share({files: [file], title: `${d.name}: driver card`}); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+async function sharePicture(d) { await document.fonts?.ready; return shareBlob(await cardPicture(d), 'driver-card.png', `${d.name}: driver card`); }
+export async function shareBlob(blob, name, title) {
+  if (!blob) return G.toast('Couldn\u2019t make the picture.');
+  const file = new File([blob], name, {type: 'image/png'});
+  if (navigator.canShare?.({files: [file]})) { try { await navigator.share({files: [file], title}); return; } catch (e) { if (e?.name === 'AbortError') return; } }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }

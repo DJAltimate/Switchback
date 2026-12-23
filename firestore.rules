@@ -333,6 +333,21 @@ service cloud.firestore {
       allow update: if signedIn() && resource.data.uid == request.auth.uid && okCard(request.resource.data);
       allow delete: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin());
     }
+    // Truck cards: one truck from a garage, with its photo and build details, shared the same way as a driver card.
+    match /truckCards/{id} {
+      function okText(d, k, n) { return d.get(k, '') is string && d.get(k, '').size() <= n; }
+      function okTruck(d) {
+        return d.keys().hasOnly(['uid', 'by', 'name', 'number', 'model', 'scale', 'build', 'notes', 'photo']) && d.uid == request.auth.uid
+          && d.name is string && d.name.size() > 0 && d.name.size() <= 40 && okText(d, 'by', 60) && okText(d, 'number', 3)
+          && okText(d, 'model', 200) && okText(d, 'scale', 8) && d.get('build', '') in ['', 'stock', 'modified']
+          && okText(d, 'notes', 600) && okText(d, 'photo', 300000) && (d.get('photo', '') == '' || d.photo.matches('data:image/.*'));
+      }
+      allow get: if true;
+      allow list: if false;
+      allow create: if signedIn() && id.matches('[a-z0-9]{16,40}') && okTruck(request.resource.data);
+      allow update: if signedIn() && resource.data.uid == request.auth.uid && okTruck(request.resource.data);
+      allow delete: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+    }
     // Rivals: one driver asks another; only those two can read it. The one asked accepts or declines. A declined request
     // stays, so the same driver can't ask again unless the other one removes it.
     match /rivals/{id} {
@@ -618,9 +633,10 @@ service cloud.firestore {
         allow read: if true;
         allow create, update: if (isStaff(cid) || (signedIn() && request.auth.uid == uid && exists(/databases/$(database)/documents/contests/$(cid)/entries/$(uid))
               && get(/databases/$(database)/documents/contests/$(cid)).data.get('vote', {}).get('state', 'closed') != 'open'))
-          && request.resource.data.keys().hasOnly(['uid', 'display', 'carNumber', 'carId', 'carName', 'scale', 'photo', 'at'])
+          && request.resource.data.keys().hasOnly(['uid', 'display', 'carNumber', 'carId', 'carName', 'model', 'scale', 'photo', 'at'])
           && request.resource.data.uid == uid && request.resource.data.scale is string && request.resource.data.scale.size() <= 8
           && request.resource.data.carName is string && request.resource.data.carName.size() <= 40
+          && request.resource.data.get('model', '') is string && request.resource.data.get('model', '').size() <= 80
           && request.resource.data.get('photo', '') is string && request.resource.data.get('photo', '').size() <= 400000;
         allow delete: if isStaff(cid) || (signedIn() && request.auth.uid == uid
               && get(/databases/$(database)/documents/contests/$(cid)).data.get('vote', {}).get('state', 'closed') != 'open');

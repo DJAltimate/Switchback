@@ -627,6 +627,8 @@ a.ms-run{display:flex;gap:10px;align-items:center;color:inherit;text-decoration:
 .dcard { border-top: 5px solid var(--acc); }
 .dcard h2 { margin: 2px 0 12px; font-size: 34px; }
 .dcard h3 { margin: 16px 0 4px; }
+.tcard { max-width: 640px; } .tcard .tc-p { display: block; width: 100%; max-height: 460px; object-fit: contain; background: var(--line); border-radius: 10px; margin-bottom: 12px; }
+.tcard h2 { margin-bottom: 2px; overflow-wrap: anywhere; } .tc-l { margin: 0; font-weight: 600; } .tc-n { margin: 0 0 12px; white-space: pre-line; overflow-wrap: anywhere; }
 .dc-f { margin: 12px 0 0; } .dc-f b { font: 800 26px/1 var(--head); }
 .dc-t { display: flex; gap: 12px; align-items: center; margin-top: 14px; } .dc-t img { width: 130px; height: 98px; object-fit: cover; border-radius: 10px; flex: none; }
 .dc-b { display: flex; flex-wrap: wrap; gap: 6px; }
