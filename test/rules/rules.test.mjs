@@ -793,6 +793,8 @@ test('garage: profile and truck fields are limited', async () => {
 test('show and shine: a registered driver adds their own truck, not while voting is open', async () => {
   const ss = { uid: 'driver1', display: 'Pat', carName: 'Blue', scale: '1/24', at: NOW };
   await assertSucceeds(setDoc(d(as(users.driver), 'contests/open/ssEntries/driver1'), ss));
+  await assertSucceeds(setDoc(d(as(users.driver), 'contests/open/ssEntries/driver1'), { ...ss, model: 'Axial SCX24 Bronco' }));
+  await assertFails(setDoc(d(as(users.driver), 'contests/open/ssEntries/driver1'), { ...ss, model: 'x'.repeat(81) }));
   await assertFails(setDoc(d(as(users.driver2), 'contests/open/ssEntries/driver2'), { ...ss, uid: 'driver2' }));
   await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), 'contests/open'), { vote: { state: 'open', round: 1 } }));
   await assertFails(setDoc(d(as(users.driver), 'contests/open/ssEntries/driver1'), { ...ss, carName: 'Changed' }));

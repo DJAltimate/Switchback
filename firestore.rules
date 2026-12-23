@@ -618,9 +618,10 @@ service cloud.firestore {
         allow read: if true;
         allow create, update: if (isStaff(cid) || (signedIn() && request.auth.uid == uid && exists(/databases/$(database)/documents/contests/$(cid)/entries/$(uid))
               && get(/databases/$(database)/documents/contests/$(cid)).data.get('vote', {}).get('state', 'closed') != 'open'))
-          && request.resource.data.keys().hasOnly(['uid', 'display', 'carNumber', 'carId', 'carName', 'scale', 'photo', 'at'])
+          && request.resource.data.keys().hasOnly(['uid', 'display', 'carNumber', 'carId', 'carName', 'model', 'scale', 'photo', 'at'])
           && request.resource.data.uid == uid && request.resource.data.scale is string && request.resource.data.scale.size() <= 8
           && request.resource.data.carName is string && request.resource.data.carName.size() <= 40
+          && request.resource.data.get('model', '') is string && request.resource.data.get('model', '').size() <= 80
           && request.resource.data.get('photo', '') is string && request.resource.data.get('photo', '').size() <= 400000;
         allow delete: if isStaff(cid) || (signedIn() && request.auth.uid == uid
               && get(/databases/$(database)/documents/contests/$(cid)).data.get('vote', {}).get('state', 'closed') != 'open');

@@ -216,7 +216,7 @@ for (const two of [false, true]) {
       Object.assign(c, {showShine: {on: true, scales: ['1/18', '1/24', '1/30']}, vote: {state: 'open', round: 1}, compId: c.compId || 'smokecomp', start: '2027-03-06', season: ''});
       d[keys[0]] = {name: 'January Rumble', compId: c.compId, start: '2027-01-09', published: true, vote: {state: 'done', winners: {'1/24': 'smoke-amy'}, winnerTrucks: {'1/24': {uid: 'smoke-amy', carId: 'g1', carName: 'Goat', display: 'Amy', scale: '1/24'}}}};
       d[keys[1]] = {uid: 'smoke-amy', display: 'Amy', carId: 'g1', carName: 'Goat', scale: '1/24'};
-      d[keys[2]] = {uid: 'smoke-bo', display: 'Bo', carId: 'g2', carName: 'Blue Moon', scale: '1/24'}; }
+      d[keys[2]] = {uid: 'smoke-bo', display: 'Bo Tester', carNumber: '77', carId: 'g2', carName: 'Blue Moon', model: 'Axial SCX24 Bronco', scale: '1/24'}; }
     else { Object.assign(c, d._ssPrev || {}); delete d._ssPrev; keys.forEach(k => delete d[k]); }
     localStorage.setItem('rcc_demo', JSON.stringify(d)); }, [cid, on]);
   const before = errors.length;
@@ -227,7 +227,10 @@ for (const two of [false, true]) {
   await page.goto(`${base}#/c/${cid}/vote`); await page.waitForTimeout(800);
   await page.click('[data-ss=next1]'); await page.waitForTimeout(200); await page.click('[data-ss=next2]'); await page.waitForTimeout(300);
   const ballot = await page.evaluate(() => [...document.querySelectorAll('.sstruck')].map(b => [b.dataset.id, b.disabled, b.classList.contains('sspast')]));
-  check(JSON.stringify(ballot) === JSON.stringify([['smoke-amy', true, true], ['smoke-bo', false, false]]), 'the past winner is greyed out on the ballot ' + JSON.stringify(ballot));
+  check(JSON.stringify(ballot.sort()) === JSON.stringify([['smoke-amy', true, true], ['smoke-bo', false, false]]), 'the past winner is greyed out on the ballot ' + JSON.stringify(ballot));
+  // The ballot shows the truck (photo, make and model, scale), never who owns it (Alton, 2026-12-23).
+  const card = await page.evaluate(() => document.querySelector('.sstruck[data-id="smoke-bo"]')?.textContent || '');
+  check(/Axial SCX24 Bronco/.test(card) && /1\/24/.test(card) && !/Bo Tester|#77|Blue Moon/.test(card), 'the ballot hides the owner and shows make, model and scale: ' + JSON.stringify(card));
   check(errors.length === before, 'no errors in the Show & Shine season flow' + (errors.length > before ? ': ' + errors.slice(before).join('; ') : ''));
   await seed(false); await o.close(); await page.waitForTimeout(400);
 }
