@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {gateCount, gateRepeats, gateHoles, usesGates, withSkipButton, skipButton, clearedButton, markGate, finishGates, currentGate, gateCounts, gateTaps, gateDiffs, gateLine, fitGates, ownTouches} from '../public/lib/gates.js';
+import {gateCount, gateRepeats, gateHoles, usesGates, withSkipButton, skipButton, clearedButton, markGate, finishGates, currentGate, gateCounts, gateTaps, gateDiffs, gateLine, fitGates, ownTouches, courseStops, blankGates, currentStop, pickSide, setBonus, redoStop, stops, stopDiffs, gatesKey, tally} from '../public/lib/gates.js';
 import {RULESETS} from '../public/lib/rulesets.js';
 import {eventScoring, sameScoring, rulesetPatch, rulesetChanges, nextVersion} from '../public/lib/rulesetops.js';
 import {pushRows, pushPatch} from '../public/lib/pushdown.js';
@@ -43,4 +43,17 @@ const B = on.scoreButtons, card = (gates, o = {}) => { const counts = gateCounts
 assert.ok(canFinalize(B, card('ccs'), card('ccs'))); assert.ok(!canFinalize(B, card('ccs'), card('csc'))); assert.ok(!compareCards(B, card('ccs'), card('csc')).allMatch); assert.ok(compareCards(B, card('ccs'), card('ccs')).allMatch);
 assert.equal(cardSig([{id: 'a'}], {a: 2}), 'a:2|to:0', 'signature unchanged without gates');
 assert.deepEqual(gateDiffs('ccs', 'csc'), [1, 2]); assert.deepEqual(gateDiffs('cc.', 'c..', true), []); assert.deepEqual(gateDiffs('cc.', 'cs.', true), [1]); assert.deepEqual(gateDiffs('c.', undefined), [0]);
+// bonus gates on a fork after gate 2: 1 one way, 3 the other
+{ const co = {gateCount: 4, bonus: [{after: 4, a: 2, b: null}, {after: 2, a: 1, b: 3}, {after: 2, a: 1}, {after: 9, a: 1}, {after: 1, a: 0, b: ''}]}, st = courseStops(co, B);
+  assert.deepEqual(st, [{after: 2, a: 1, b: 3}, {after: 4, a: 2, b: null}], 'sorted, once each, only on the course, never empty'); assert.deepEqual(courseStops(co, B.filter(b => !/bonus/i.test(b.label))), [], 'nothing to score them with');
+  let g = blankGates(4, st); assert.equal(g, '....|2:1:3:|4:2::a..'); assert.equal(currentStop(g), -1); g = markGate(markGate(g, 0, 'c'), 1, 'c'); assert.equal(currentStop(g), 0, 'the fork comes up after gate 2'); assert.equal(currentGate(g), 2);
+  g = setBonus(setBonus(pickSide(g, 0, 'b'), 0, 0, 'm'), 0, 1, 't'); assert.equal(currentStop(g), 0); const on2 = markGate(g, 2, 'c'); assert.equal(on2, 'ccc.|2:1:3:bmtx|4:2::a..', 'driving on leaves the last one missed'); assert.equal(currentStop(on2), -1);
+  assert.equal(finishGates(on2), 'cccs|2:1:3:bmtx|4:2::axx'); assert.equal(finishGates('cc..|2:1:3:|4:2::a..'), 'ccss|2:1:3:|4:2::axx');
+  const bid = B.find(b => /bonus/i.test(b.label)).id, k = {[bid]: 1, gate: 1}, c = gateCounts(k, on2, B, 'cc..|2:1:3:|4:2::a..'); assert.deepEqual([c.prog, c.gate, c[bid]], [3, 2, 2], 'made adds a bonus; a touch adds a gate touch and no bonus; taps on the rows stay');
+  assert.deepEqual(gateTaps(pickSide(g, 0, 'a'), g, B), [{b: bid, d: 1, g: 0}, {b: 'gate', d: 1, g: 0}]); assert.deepEqual(tally(on2), {made: 1, cleared: 3, touched: 1, skipped: 0});
+  assert.equal(stops(redoStop(g, 0))[0].side, ''); assert.equal(gateLine(on2), '3 of 4 gates cleared. Bonus after gate 2: the way with 3, 1 made, 1 touched, 1 missed. Bonus after gate 4: 2 missed');
+  assert.equal(gatesKey(pickSide(g, 0, 'a')), gatesKey('cc..|2:1:3:|4:2::a..'), 'a way with nothing scored is the same as none'); const other = setBonus(setBonus(pickSide(g, 0, 'b'), 0, 0, 't'), 0, 1, 'm');
+  assert.deepEqual(stopDiffs(g, other), [0]); assert.deepEqual(stopDiffs(g, setBonus(g, 0, 2, 'x')), []); assert.deepEqual(stopDiffs(g, pickSide(g, 0, 'b'), true), []); assert.ok(!canFinalize(B, card(g), card(other))); assert.ok(canFinalize(B, card(g), card(setBonus(g, 0, 2, 'x'))));
+  const l = compareCards(B, {counts: {[bid]: 3}, gates: g}, {counts: {[bid]: 2}, gates: g}).lines; ownTouches(l, B, g, g); const x = l.find(y => y.id === bid); assert.deepEqual([x.mine, x.partner, x.match], [2, 1, false]);
+  assert.equal(fitGates('cc', 4, st), 'cc..|2:1:3:|4:2::a..'); assert.equal(fitGates(on2, 4, st), on2); assert.equal(stops(blankGates(2, [{after: 1, a: 2, b: 2}]))[0].side, 'a', 'two ways with the same number: nothing to pick'); }
 console.log('gate tests passed');

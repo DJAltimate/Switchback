@@ -668,6 +668,7 @@ a.ms-run{display:flex;gap:10px;align-items:center;color:inherit;text-decoration:
 .gchip.now{border-color:var(--ink);background:var(--ink);color:var(--card)}
 .gchip.sel{outline:3px solid var(--acc);outline-offset:1px}
 .gchip.end{flex-basis:34px;border-style:dashed;color:var(--mut)}.gchip.end.c{color:var(--ok)}
+.gchip.gb{border-style:dotted}.gchip.gb:not(.now):not(.c):not(.t){border-color:var(--acc)}.gchip.x{color:var(--mut)}
 .gchip.diff{box-shadow:inset 0 -5px 0 #b3261e}
 .gact{display:flex;gap:8px;flex:none;padding:2px 0 4px}
 .judgev .jl .gact .btn{margin:0;min-height:60px;min-width:0}
@@ -678,6 +679,7 @@ a.ms-run{display:flex;gap:10px;align-items:center;color:inherit;text-decoration:
 /* Short phones (iPhone SE in Safari): everything tightens so nothing scrolls; break and void sit under Menu. */
 @media(max-height:640px){.jlg{gap:2px!important}.jlg .jlrows{grid-template-rows:repeat(var(--n),minmax(44px,1fr))}.jlg .jlrow{padding:1px 0}.jlg .gchip{height:38px}.judgev .jlg .gact .btn{min-height:48px}.judgev .jlg .jlfoot .btn.big{min-height:48px}.jlg .jlfoot{padding-top:3px}
   body:has(.jl:not(.jlmenu)) .judgev .jlg .jvoidrow{display:none}.jlg .jlbtns{flex-direction:row}.judgev .jlg .timer{font-size:40px}.jlg .gpn{min-height:15px;font-size:12px}}
+.gbn{min-width:18px;font-weight:800}.gbe{flex:1 0 100%;display:flex;gap:5px;align-items:center;flex-wrap:wrap}.bonusrow{align-items:flex-end;gap:10px}.bonusrow{margin-bottom:8px}.bonusrow label.f2{flex:0 0 auto;min-width:0}
 .gwrap{flex-wrap:wrap}.gwrap .gchip{flex:0 0 46px}
 .cmpr.gcl{grid-template-columns:1fr 28px}.cmpr.gcd{display:block}.cmpr.gcd .row{margin-top:6px}
 .jlg .jlpause[hidden]{display:none}

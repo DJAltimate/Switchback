@@ -13,8 +13,8 @@ import {rulesetPatch, stampOf} from './lib/rulesetops.js';
 import {pushPatch} from './lib/pushdown.js';
 import {formOf, fieldsHTML, readAnswer, missingAnswers, cleanAnswers, answersText, builderHTML, BUILT_IN_FORMS, newFieldId} from './forms.js';
 import {cardSig, compareCards, canFinalize} from './lib/twojudge.js';
-import {gateCount, gateHoles, gateRepeats, usesGates, withSkipButton, blankGates, fitGates, markGate, setGate, finishGates, gateCounts, gateTaps, gateLine, clearedButton, gateDiffs, touchButton, tally, ownTouches, BONUS_TOUCH} from './lib/gates.js';
-import {initGates, isGateButton, tapGate, gateBarHTML, showGate, paintGatePartner, gateCompareHTML, gateEditTap} from './gates.js';
+import {gateCount, gateHoles, gateRepeats, usesGates, withSkipButton, blankGates, fitGates, markGate, setGate, finishGates, gateCounts, gateTaps, gateLine, clearedButton, gateDiffs, touchButton, tally, ownTouches, BONUS_TOUCH, OTHER_BONUS, courseStops, stopName, stops, stopDiffs, numbered, stopDone} from './lib/gates.js';
+import {initGates, isGateButton, tapGate, gateBarHTML, showGate, paintGatePartner, gateCompareHTML, gateEditTap, bonusTap, compareTap, chipAt} from './gates.js';
 import {bonusAfter, bonusButton, fitAfter, setAfter, madeAfter, nudgeAfter, finishLabel} from './lib/finish.js';
 import {initFinish, afterHTML, afterSetupHTML} from './finish.js';
 import {BUILD} from './build.js';
@@ -923,11 +923,20 @@ function setup() {
   <div class="card danger"><h3>Delete this event</h3><p class="sub">Removes the event with its registrations, runs, scores, judge cards and signatures. This can\u2019t be undone. To just hide it, untick Published above instead.</p>
   <button class="btn warn" data-a="delcontest">Delete event\u2026</button></div>`;
 }
+// What an import found, with anything the organizer has to sort out.
+const importMsg = j => { const n = gateCount({map: j}), s = j.bonus?.steps || [], b = j.bonus || {};
+  return ['Course imported' + (n ? `: ${n} gates` : '') + (s.length ? `${n ? ', with ' : ': '}bonus gates ${s.map(stopName).join(' and ')}` : '') + '.', b.end ? `${b.end} bonus gate${b.end > 1 ? 's come' : ' comes'} after the finish: set that number under Scoring.` : '', b.loose && n ? `${b.loose} bonus marker${b.loose > 1 ? 's aren\u2019t' : ' isn\u2019t'} part of a gate and ${b.loose > 1 ? 'were' : 'was'} left out.` : '', 'Save setup to keep it.'].filter(Boolean).join(' '); };
+// The course's bonus gates, from the import or typed in. Judges are asked about them after the gate they follow.
+function bonusSetupHTML(co, i, n) {
+  if (!bonusButton(D.scoreButtons)) return '';
+  const f = (k, key, label, min, max, v) => `<label class="f2">${label}<input type="number" min="${min}" max="${max}" style="width:70px" data-p="courses.${i}.bonus.${k}.${key}" data-nn="1" value="${v ?? ''}"></label>`;
+  return `<b>Bonus gates</b><p class="sub">Judges mark these between two numbered gates. On a fork, they first pick which way the driver went. Leave \u201cOther way\u201d blank if there\u2019s no fork.</p>${(co.bonus || []).map((x, k) => `<div class="row bonusrow">${f(k, 'after', 'After gate', 0, n, x.after)}${f(k, 'a', 'Bonus gates', 0, 9, x.a)}${f(k, 'b', 'Other way', 0, 9, x.b)}<button type="button" class="btn sm" data-a="delbonus" data-i="${i}" data-k="${k}">Remove</button></div>`).join('')}<button type="button" class="btn sm" data-a="addbonus" data-i="${i}">+ Add bonus gates</button>`;
+}
 function gateSetupHTML(co, i) {
   if (!D.gateScoring) return '';
   const n = gateCount(co), own = Number(co.gateCount) > 0, fromMap = gateCount({map: co.map}), holes = gateHoles(co), rep = gateRepeats(co);
   return `<label class="f2">Gates on this course<input type="number" min="1" max="30" style="width:90px" data-p="courses.${i}.gateCount" data-nn="1" value="${own ? co.gateCount : ''}" placeholder="${fromMap || ''}"></label>
-    <p class="sub">${fromMap ? `The Crawlagon map has gates up to ${fromMap}. Leave this blank to use that.${holes.length && !own ? ` <b>The map has no marker for gate ${holes.join(', ')}.</b> Fix the course or type the number of gates.` : ''}` : n ? 'Not counting Start, Finish and Bonus.' : `<b>${rep.length ? `The map uses the same number for more than one gate (${rep.join(', ')}), so type the number of gates.` : 'Import a course with gate markers or type the number of gates.'}</b> Until then, judges score this course the usual way.`}</p>`;
+    <p class="sub">${fromMap ? `The Crawlagon map has gates up to ${fromMap}. Leave this blank to use that.${holes.length && !own ? ` <b>The map has no marker for gate ${holes.join(', ')}.</b> Fix the course or type the number of gates.` : ''}` : n ? 'Not counting Start, Finish and Bonus.' : `<b>${rep.length ? `The map uses the same number for more than one gate (${rep.join(', ')}), so type the number of gates.` : 'Import a course with gate markers or type the number of gates.'}</b> Until then, judges score this course the usual way.`}</p>` + (n ? bonusSetupHTML(co, i, n) : '');
 }
 function get(o, p) { return p.split('.').reduce((a, k) => a?.[k], o) ?? ''; }
 function put(o, p, v) { const ks = p.split('.'); ks.slice(0, -1).reduce((a, k) => (a[k] = a[k] ?? {}), o)[ks.at(-1)] = v; }
@@ -1054,8 +1063,10 @@ const canRunClock = co => TWO() ? mySeat(co) === 'lead' : !!mySeat(co);
 const clockLead = co => !TWO() || mySeat(co) === 'lead';
 // "2 time outs (1:05.0)" for a score or run that was paused, '' if it never was.
 const pauseTxt = x => { const n = x?.pauses ?? x?.pauseLog?.length ?? 0; return n ? `${n} time out${n > 1 ? 's' : ''} (${fmtTime(Number(x.pausedMs) || 0)})` : ''; };
-// Gate touches that came from the gates themselves. The card's own touch row is only for bonus gates, which have no number.
-const isTouch = b => b === touchButton(ST.c.scoreButtons)?.id, gateTouches = b => (J.gates != null && isTouch(b) ? tally(J.gates).touched : 0);
+// Touches and bonuses that came from the gates themselves. The card's own rows are for the rest: with the bonus gates listed under
+// Courses the touch row isn't needed; without them it's for bonus gates, which have no number.
+const isTouch = b => b === touchButton(ST.c.scoreButtons)?.id, isBonus = b => b === bonusButton(ST.c.scoreButtons)?.id, gateTouches = b => J.gates == null ? 0 : isTouch(b) ? tally(J.gates).touched : isBonus(b) ? tally(J.gates).made : 0;
+const hasStops = () => J.gates != null && stops(J.gates).length > 0, touchRow = () => !!bonusButton(ST.c.scoreButtons) && !hasStops();
 const seatsFull = co => { const s = seatDoc(co); return !!(s.lead?.uid && s.second?.uid); };
 // The gates as they stood when this judge finished, kept beside atFinish. keep = don't replace what's already saved.
 const atGates = keep => { if (J.gates == null) return {}; if (!keep || !J.atGates) J.atGates = J.gates; return {atGates: J.atGates}; };
@@ -1118,10 +1129,10 @@ function compareView(run, head) {
     } }
   const c = ST.c, btns = c.scoreButtons || [], seat = mySeat(run.courseId), p = partnerOf(run.courseId), pc = cardOf(run.id, p?.uid) || (p?.uid ? {counts: {}, timedOut: false} : null), mine = cardOf(run.id, user.uid);
   const lead = cardOf(run.id, seatDoc(run.courseId).lead?.uid), tLead = seat === 'lead' ? J.timeMs : lead?.timeMs;
-  const byGate = J.gates != null, cmp = compareCards(btns, {counts: J.counts, timedOut: J.timedOut, gates: J.gates}, pc), inGates = l => byGate && isGateButton(btns, l) && !(isTouch(l.id) && (l.mine || l.partner || bonusButton(btns))), sigNow = cardSig(btns, J.counts, J.timedOut, J.gates);
+  const byGate = J.gates != null, cmp = compareCards(btns, {counts: J.counts, timedOut: J.timedOut, gates: J.gates}, pc), inGates = l => byGate && isGateButton(btns, l) && !(isTouch(l.id) && (l.mine || l.partner || touchRow())), sigNow = cardSig(btns, J.counts, J.timedOut, J.gates);
   if (byGate) ownTouches(cmp.lines, btns, J.gates, pc?.gates);
   const iConf = !!(mine?.confirmed && mine.sig === sigNow), pConf = !!(pc?.confirmed && pc.sig === cardSig(btns, pc.counts, pc.timedOut, pc.gates));
-  const total = calcTotal({...rulesOf(), buttons: btns, counts: J.counts, timedOut: J.timedOut, pointOut: !!J.pointOut}).total, diff = cmp.lines.filter(l => l.match === false && !inGates(l)).length + (byGate && pc ? gateDiffs(J.gates, pc.gates).length : 0) + (cmp.timedOut.match === false ? 1 : 0);
+  const total = calcTotal({...rulesOf(), buttons: btns, counts: J.counts, timedOut: J.timedOut, pointOut: !!J.pointOut}).total, diff = cmp.lines.filter(l => l.match === false && !inGates(l)).length + (byGate && pc ? gateDiffs(J.gates, pc.gates).length + stopDiffs(J.gates, pc.gates).length : 0) + (cmp.timedOut.match === false ? 1 : 0);
   const mark = m => m === null ? '<span class="muted">\u2026</span>' : m ? '<span class="okm">\u2713</span>' : '<span class="badm">\u26a0</span>';
   const status = !pc ? 'Your partner left their seat.' : !pc.atFinish && !pc.confirmed && diff ? `${esc(p.name)} is still scoring. Their counts so far are shown.` : diff ? `<b>${diff} line${diff > 1 ? 's differ' : ' differs'}.</b> Talk it over and fix your own card until everything matches.` : 'Your cards match.';
   paint($('#tabbody'), head + seatBar(run.courseId) + `<div class="course"><div class="now">${esc(run.display)}</div><div class="sub">${esc((c.classes.find(k => k.id === run.classId) || {}).name || '')}</div>
@@ -1257,7 +1268,7 @@ function judge() {
   }
   // The live scorecard fills the phone screen with nothing to scroll: the page header and tabs step aside (Menu brings
   // them back) and the scoring rows share whatever height is left, however many buttons the ruleset has.
-  const byGate = J.gates != null, btns = (c.scoreButtons || []).filter(b => !byGate || !isGateButton(c.scoreButtons, b) || (isTouch(b.id) && (bonusButton(c.scoreButtons) || J.counts[b.id] > gateTouches(b.id))));
+  const byGate = J.gates != null, btns = (c.scoreButtons || []).filter(b => !byGate || !isGateButton(c.scoreButtons, b) || (isTouch(b.id) && (touchRow() || J.counts[b.id] > gateTouches(b.id))));
   const nAfter = bonusAfter(c), stopTxt = () => J.fin ? (two ? 'Compare cards' : 'Review score') : byGate ? (two ? 'Stopped early: compare' : 'Stopped early') : esc(finishLabel({two, lead: clockLead(run.courseId), n: nAfter, timedOut: J.timedOut}));
   // Menu sits in the top left corner, on the sync line, well away from Pause.
   const menu = `<button class="btn sm jlmenu-b" data-a="jchrome" aria-pressed="${ST.jchrome ? 'true' : 'false'}">${ST.jchrome ? 'Hide menu' : 'Menu'}</button>`, top = head.replace(/^<div class="syncrow".*?<\/div>/, x => `<div class="jltop">${menu}${x}</div>`);
@@ -1266,7 +1277,7 @@ function judge() {
   <div class="timer" id="tm">--:--</div><div class="jlbtns">${clockLead(run.courseId) ? `<button class="btn sm jlpause" id="pausebtn" data-a="jpause">Pause</button>` : ''}</div></div>
   <p class="note" id="stopnote" hidden>${nAfter ? 'The lead judge stopped the timer. When your card is right, tap Finish for the bonus.' : 'The lead judge stopped the clock. Finish your card, then compare.'}</p>
   <p class="note" id="pausenote" hidden>${clockLead(run.courseId) ? 'Clock paused for a time out. Taps still count. Tap Resume to restart it.' : `Clock paused by ${esc(leadFirst(run.courseId))} for a time out.`}</p>
-  ${byGate ? gateBarHTML(J, clockLead(run.courseId), c.scoreButtons) : ''}<div class="jlrows">${btns.map(b => `<div class="jlrow"><div class="jllbl"><b>${esc(byGate && isTouch(b.id) ? BONUS_TOUCH : b.label)}</b><div class="jlmeta"><span class="sub">${b.pts >= 0 ? '+' : ''}${b.pts} per tap</span>${two ? `<span class="pc" id="pn_${b.id}"></span>` : ''}</div></div><span class="step"><button class="jb" data-a="jm" data-b="${b.id}" aria-label="Remove one ${esc(b.label)}">−</button><b class="jln" id="n_${b.id}">${(J.counts[b.id] || 0) - gateTouches(b.id)}</b><button class="jb plus" data-a="jp" data-b="${b.id}" aria-label="Add one ${esc(b.label)}">+</button></span></div>`).join('')}</div>
+  ${byGate ? gateBarHTML(J, clockLead(run.courseId), c.scoreButtons) : ''}<div class="jlrows">${btns.map(b => `<div class="jlrow"><div class="jllbl"><b>${esc(byGate && isTouch(b.id) ? BONUS_TOUCH : hasStops() && isBonus(b.id) ? OTHER_BONUS : b.label)}</b><div class="jlmeta"><span class="sub">${b.pts >= 0 ? '+' : ''}${b.pts} per tap</span>${two ? `<span class="pc" id="pn_${b.id}"></span>` : ''}</div></div><span class="step"><button class="jb" data-a="jm" data-b="${b.id}" aria-label="Remove one ${esc(b.label)}">−</button><b class="jln" id="n_${b.id}">${(J.counts[b.id] || 0) - gateTouches(b.id)}</b><button class="jb plus" data-a="jp" data-b="${b.id}" aria-label="Add one ${esc(b.label)}">+</button></span></div>`).join('')}</div>
   <div class="jlfoot"><div class="jlscore"><span>Score</span><b class="now" id="tot">${tot().total}</b></div><button class="btn ${byGate && !J.fin ? '' : 'pri'} big" id="stopbtn" data-a="jfinish">${stopTxt()}</button></div>
   <p class="jvoidrow">${myBreak() ? '' : '<button class="btn sm" data-a="brkreq">Request a break</button> '}<button class="btn sm warn" data-a="jvoid" data-r="${run.id}">Void / restart</button></p></div>`);
   if (byGate) showGate(J);
@@ -1473,8 +1484,8 @@ function logTap(b, d, timed = true, g = tapGate(J)) {
 // being scored without gates (the organizer turned it on mid-run) stays that way.
 function startGates(run, saved) {
   const co = (ST.c.courses || []).find(x => x.id === run.courseId);
-  if (saved?.gates) { J.gates = fitGates(saved.gates, Math.max(saved.gates.length, gateCount(co))); J.fin = !!saved.fin; if (J.fin) J.timeMs = saved.timeMs ?? null; }
-  else if (usesGates(ST.c, co) && !Object.values(J.counts).some(n => n > 0)) { J.gates = blankGates(gateCount(co)); J.fin = false; J.counts = gateCounts(J.counts, J.gates, ST.c.scoreButtons); }
+  if (saved?.gates) { J.gates = fitGates(saved.gates, Math.max(numbered(saved.gates).length, gateCount(co)), courseStops(co, ST.c.scoreButtons)); J.fin = !!saved.fin; if (J.fin) J.timeMs = saved.timeMs ?? null; }
+  else if (usesGates(ST.c, co) && !Object.values(J.counts).some(n => n > 0)) { J.gates = blankGates(gateCount(co), courseStops(co, ST.c.scoreButtons)); J.fin = false; J.counts = gateCounts(J.counts, J.gates, ST.c.scoreButtons); }
 }
 function changeGates(next, timed = true) {
   const taps = gateTaps(J.gates, next, ST.c.scoreButtons);
@@ -1484,6 +1495,13 @@ function gateMark(i, v) {
   const r = curRun(), was = {gates: J.gates, fin: J.fin}; if (!r || J.finishing) return;
   if (J.gates[i] !== v) { (J.last = J.last || []).push(was); changeGates(v === '.' ? setGate(J.gates, i, v) : markGate(J.gates, i, v)); clink(v === 'c' ? 0 : 1, v === '.'); }
   J.gsel = null; liveSave(r); judge(); if (v === 's' || J.gates !== was.gates) checkPointOut();
+}
+// A bonus stop: the way the driver took, or one bonus gate made, missed or touched. A stop opened to fix stays open until it's all marked.
+function gateBonus(t) {
+  const r = curRun(), was = {gates: J.gates, fin: J.fin}; if (!r || J.finishing) return;
+  const next = bonusTap(J.gates, t), v = t.dataset.v; if (next !== J.gates) { (J.last = J.last || []).push(was); changeGates(next); }
+  if (J.gsel != null && stopDone(stops(next)[Number(t.dataset.k)])) J.gsel = null;
+  clink(v === 'm' ? 0 : 1, v === 'redo'); liveSave(r); judge(); if (v === 't') checkPointOut();
 }
 // The finish stops the clock (the lead judge's) but keeps the card open, for bonus taps. Gates never marked were skipped.
 function gateFinish() {
@@ -1658,13 +1676,14 @@ document.addEventListener('click', async e => {
   else if (a === 'jundo') { const b = (J.last || []).pop(); if (b?.gates) { changeGates(b.gates); J.fin = b.fin; if (!J.fin && J.after) J.after = ''; } else if (b && J.counts[b] > 0) { J.counts[b]--; logTap(b, -1); } undoBloop(); const r = curRun(); if (r) liveSave(r); backToScoring(); }
   else if (a === 'jchrome') { ST.jchrome = !ST.jchrome; judge(); }
   else if (a === 'jp' || a === 'jm') { const b = t.dataset.b, n = Math.max(gateTouches(b), (J.counts[b] || 0) + (a === 'jp' ? 1 : -1)); if (n !== (J.counts[b] || 0)) logTap(b, a === 'jp' ? 1 : -1); J.last = J.last || []; if (a === 'jp') J.last.push(b); else { const ix = J.last.lastIndexOf(b); if (ix >= 0) J.last.splice(ix, 1); } clink((ST.c.scoreButtons || []).findIndex(x => x.id === b), a === 'jm'); J.counts[b] = n; $('#n_' + b).textContent = n - gateTouches(b); const r = curRun(), c = ST.c; $('#tot').textContent = calcTotal({...rulesOf(), buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, pointOut: !!J.pointOut}).total; if (r) liveSave(r); if (a === 'jp') checkPointOut(); }
-  else if (['gsel', 'gmark', 'gfin', 'gunfin'].includes(a) && location.hash.includes('/practice')) practiceClick(a, t);
-  else if (a === 'gsel') { const v = t.dataset.i === 'F' ? 'F' : Number(t.dataset.i); J.gsel = J.gsel === v ? null : v; judge(); }
+  else if (['gsel', 'gmark', 'gbonus', 'gfin', 'gunfin'].includes(a) && location.hash.includes('/practice')) practiceClick(a, t);
+  else if (a === 'gsel') { const v = chipAt(t); J.gsel = J.gsel === v ? null : v; judge(); }
   else if (a === 'gmark') gateMark(Number(t.dataset.i), t.dataset.v);
+  else if (a === 'gbonus') gateBonus(t);
   else if (a === 'gfin') gateFinish();
   else if (a === 'gunfin') gateUnfinish();
-  else if (a === 'gset') { changeGates(setGate(J.gates, Number(t.dataset.i), t.dataset.v), false); clink(0); const r = curRun(); if (r) liveSave(r); judge(); }
-  else if (a === 'gedit') gateEditTap(Number(t.dataset.i), ST.c.scoreButtons);
+  else if (a === 'gset') { changeGates(compareTap(J.gates, t), false); clink(0); const r = curRun(); if (r) liveSave(r); judge(); }
+  else if (a === 'gedit') gateEditTap(t, ST.c.scoreButtons);
   else if (a === 'bmark' && ST.tab === 'judge') markBonus(Number(t.dataset.i), t.dataset.v);
   else if (a === 'junfin') unfinish();
   else if (a === 'jfinish' && !J.fin && J.gates == null && bonusAfter(ST.c)) { const r = curRun(); if (r) finishLine(r); }
@@ -1730,11 +1749,13 @@ document.addEventListener('click', async e => {
     const i = Number(t.dataset.i), link = ($('#cg_' + i)?.value || '').trim(); if (!link) return toast('Paste the course\u2019s share link from the Crawlagon builder first.');
     t.disabled = true; t.textContent = 'Importing\u2026';
     try { const r = await fetch('/api/crawlagon', {method: 'POST', body: link}), j = await r.json(); if (!r.ok) throw new Error(j.error || 'error ' + r.status);
-      D.courses[i].crawlagon = j.link; D.courses[i].map = {gates: j.gates, line: j.line, forks: j.forks, bounds: j.bounds, counts: j.counts}; toast('Course imported. Save setup to keep it.'); }
+      D.courses[i].crawlagon = j.link; D.courses[i].map = {gates: j.gates, line: j.line, forks: j.forks, bounds: j.bounds, counts: j.counts}; D.courses[i].bonus = j.bonus?.steps || []; toast(importMsg(j)); }
     catch (e) { toast('Couldn\u2019t import: ' + (DEMO ? 'demo mode can\u2019t reach Crawlagon' : e.message)); }
     setup();
   }
-  else if (D && a === 'cgclear') { const i = Number(t.dataset.i); delete D.courses[i].map; delete D.courses[i].crawlagon; setup(); }
+  else if (D && a === 'cgclear') { const i = Number(t.dataset.i); delete D.courses[i].map; delete D.courses[i].crawlagon; delete D.courses[i].bonus; setup(); }
+  else if (D && a === 'addbonus') { const co = D.courses[Number(t.dataset.i)]; co.bonus = [...(co.bonus || []), {after: Math.max(0, ...(co.bonus || []).map(f => Number(f.after) || 0)) + 1, a: 1, b: null}]; setup(); }
+  else if (D && a === 'delbonus') { D.courses[Number(t.dataset.i)].bonus.splice(Number(t.dataset.k), 1); setup(); }
   else if (D && ['adddate', 'deldate', 'addcourse', 'delcourse', 'addclass', 'delclass', 'addbtn', 'delbtn', 'genpin'].includes(a)) {
     const i = Number(t.dataset.i);
     if (a === 'adddate') D.dates.push({date: '', label: ''}); if (a === 'deldate') D.dates.splice(i, 1);

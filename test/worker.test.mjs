@@ -64,6 +64,13 @@ const whole = 'https://builder.crawlagon3d.com/#course=' + await deflate({...cou
 // A fork is a second path. Firestore refuses a list directly inside a list, so nothing in the map may be one, or Setup can't be saved.
 const fk = summarize({...course, dforks: [[[10, 20, 5], [15, 60, 5], [30, 40, 5]]], pieces: [mk('b', 1, 1), mk('b', 2, 2)]});
 assert.deepEqual(fk.line, [0, 0, 10, 20, 30, 40]); assert.deepEqual(fk.forks, [{pts: [10, 20, 15, 60, 30, 40]}]); assert.deepEqual(fk.counts, {bonus: 2}); assert.equal(fk.bounds[3], 60);
+// Bonus gates read from the driving line. The course goes right along y = 0 through gates 1 and 2, with a fork between them: 1 bonus
+// gate on the line, 2 on the other way round. Also a bonus gate past the finish, a lone marker, and a gate right under the line, a level down.
+{ const pair = (t, x, y, dz = 0) => [{...mk(t, x, y - 80), dz}, {...mk(t, x, y + 80), dz}], pt = (x, y, z = 0) => [x, y, z];
+  const forked = {...course, dline: [0, 300, 500, 700, 900, 1100, 1300, 1500, 1800].map(x => pt(x, 0)), dforks: [[pt(500, 0), pt(500, 400), pt(900, 400), pt(900, 0)]],
+    pieces: [...pair('01', 400, 0), ...pair('02', 1000, 0), ...pair('f', 1400, 0), ...pair('b', 700, 0), ...pair('b', 600, 400), ...pair('b', 800, 400), ...pair('b', 1700, 0), ...pair('b', 1200, 0, 400), mk('b', 3000, 0)]};
+  assert.deepEqual(summarize(forked).bonus, {steps: [{after: 1, a: 1, b: 2}], end: 1, loose: 3});
+  assert.deepEqual(summarize({...forked, dforks: [], pieces: forked.pieces.slice(0, 8)}).bonus, {steps: [{after: 1, a: 1, b: null}], end: 0, loose: 0}, 'no fork'); }
 const nested = v => Array.isArray(v) ? v.some(x => Array.isArray(x) || nested(x)) : !!v && typeof v === 'object' && Object.values(v).some(nested);
 assert.ok(!nested(fk) && !nested(s), 'no list directly inside a list');
 const send = async body => { const r = await onCrawlagon({request: new Request('https://x/api/crawlagon', {method: 'POST', body})}); return {status: r.status, ...await r.json()}; };

@@ -4,6 +4,7 @@
 // A longer link carries the same thing itself, with nothing stored: https://builder.crawlagon3d.com/#course=z1....
 // Those run to thousands of characters, which is why the app sends the link as a body.
 const MAX_LINK = 60000;
+import {bonusSteps} from './coursegates.js';
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
 export async function decodeShare(code) {
   const m = /^z1\.(.+)$/.exec(code || ''); if (!m) throw new Error('This share uses a format Switchback doesn’t know yet.');
@@ -24,13 +25,14 @@ export function gateOf(id) {
 }
 export function summarize(j) {
   const gates = (j.pieces || []).filter(p => p.pos).map(p => ({p, g: gateOf(p.id || '')})).filter(x => x.g).map(({p, g}) => ({...g, x: Math.round(p.pos[0]), y: Math.round(p.pos[1])}));
+  const bonus = bonusSteps((j.pieces || []).filter(p => p.pos).map(p => ({...gateOf(p.id || ''), set: /gate-markers-/.test(p.id || '') ? 2 : 1, gid: p.gid || null, x: p.pos[0], y: p.pos[1], z: Number(p.dz) || 0})).filter(m => m.kind), j.dline, j.dforks);
   const path = (l, most) => { const p = (l || []).map(q => [Math.round(q[0]), Math.round(q[1])]), step = Math.max(1, Math.ceil(p.length / most)); return p.filter((_, i) => i % step === 0 || i === p.length - 1); };
   // forks = the other way round at each fork; line takes the first way. Firestore refuses a list directly inside a list, so a path is
   // saved flat: x, y, x, y.
   const line = path(j.dline, 160), forks = (j.dforks || []).slice(0, 10).map(f => path(f, 60)).filter(f => f.length > 1);
   const pts = [...gates.map(g => [g.x, g.y]), ...line, ...forks.flat()];
   const counts = {}; gates.forEach(g => { const k = g.kind === 'number' ? g.label : g.kind; counts[k] = (counts[k] || 0) + 1; });
-  return {format: j.format, brand: j.brand || '', pieces: (j.pieces || []).length, gates, line: line.flat(), forks: forks.map(f => ({pts: f.flat()})), counts,
+  return {format: j.format, brand: j.brand || '', pieces: (j.pieces || []).length, gates, line: line.flat(), forks: forks.map(f => ({pts: f.flat()})), counts, bonus,
     bounds: pts.length ? [Math.min(...pts.map(p => p[0])), Math.min(...pts.map(p => p[1])), Math.max(...pts.map(p => p[0])), Math.max(...pts.map(p => p[1]))] : [0, 0, 1, 1]};
 }
 export async function onCrawlagon({request}) {

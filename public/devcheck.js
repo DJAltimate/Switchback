@@ -1,8 +1,8 @@
 // Pre-event device check (sound, screen, connection, clock on every judge phone and the TV) and practice runs.
 // Moved out of app.js unchanged; app.js passes in what it owns through G (live getters).
 import {calcTotal, fmtTime} from './lib/scoring.js';
-import {usesGates, gateCount, blankGates, markGate, setGate, finishGates, gateCounts, gateLine, touchButton, tally, BONUS_TOUCH} from './lib/gates.js';
-import {gateBarHTML, isGateButton, showGate} from './gates.js';
+import {usesGates, gateCount, blankGates, markGate, setGate, finishGates, gateCounts, gateLine, touchButton, tally, BONUS_TOUCH, OTHER_BONUS, courseStops, stops, stopDone} from './lib/gates.js';
+import {gateBarHTML, isGateButton, showGate, bonusTap, chipAt} from './gates.js';
 import {bonusAfter, bonusButton, fitAfter, setAfter, madeAfter, finishLabel} from './lib/finish.js';
 import {afterRowsHTML} from './finish.js';
 import {BUILD} from './build.js';
@@ -66,7 +66,7 @@ function practiceTab() {
   clearInterval(ptmr); body.classList.add('judgev');
   if (!P) P = {phase: 'ready', counts: {}, classId: c.classes?.[0]?.id || '', timedOut: false};
   const t = calcTotal({...G.rulesOf(), buttons: btns, counts: P.counts, timedOut: P.timedOut, pointOut: false});
-  const touchId = touchButton(btns)?.id;
+  const touchId = touchButton(btns)?.id, hasStops = byGate && stops(P.gates).length > 0;
   const el = () => P.phase === 'running' ? (P.fin ? P.stop : G.now()) - P.start : P.stop ? P.stop - P.start : 0;
   const head = `<div class="note practice"><b>Practice run</b>: nothing is saved. <button class="btn sm" data-a="pexit">Leave practice</button></div>`;
   if (P.phase === 'ready') body.innerHTML = head + `<div class="card"><h2>Practice Driver</h2><label class="f">Class</label><select id="pcls">${(c.classes || []).map(k => `<option value="${k.id}" ${k.id === P.classId ? 'selected' : ''}>${G.esc(k.name)}</option>`).join('')}</select>
@@ -78,7 +78,7 @@ function practiceTab() {
   else if (P.phase === 'running' || P.phase === 'done') {
     body.innerHTML = head + `<div class="card"><div class="row"><b class="grow">Practice Driver</b><span class="sub">${G.esc((c.classes.find(k => k.id === P.classId) || {}).name || '')}</span></div>
       <div class="jtimer" id="ptime">${fmtTime(el())}</div><div class="jtotal">${t.total} pts</div>
-      ${byGate ? (P.phase === 'running' ? gateBarHTML(P, true, btns) : `<p>${G.esc(gateLine(P.gates))}</p>`) : ''}${btns.filter(b => !byGate || !isGateButton(btns, b) || (b.id === touchId && bonusButton(btns))).map(b => `<div class="row" style="justify-content:space-between;padding:8px 0;border-top:1px dashed var(--line)"><div class="grow"><b>${G.esc(byGate && b.id === touchId ? BONUS_TOUCH : b.label)}</b><div class="sub">${b.pts >= 0 ? '+' : ''}${b.pts} per tap</div></div><span class="step"><button class="jb" data-a="pm" data-b="${b.id}" ${P.phase === 'done' ? 'disabled' : ''}>\u2212</button><b style="font:800 32px var(--head);min-width:34px;text-align:center">${(P.counts[b.id] || 0) - (byGate && b.id === touchId ? tally(P.gates).touched : 0)}</b><button class="jb" data-a="pp" data-b="${b.id}" ${P.phase === 'done' ? 'disabled' : ''}>+</button></span></div>`).join('')}
+      ${byGate ? (P.phase === 'running' ? gateBarHTML(P, true, btns) : `<p>${G.esc(gateLine(P.gates))}</p>`) : ''}${btns.filter(b => !byGate || !isGateButton(btns, b) || (b.id === touchId && bonusButton(btns) && !hasStops)).map(b => `<div class="row" style="justify-content:space-between;padding:8px 0;border-top:1px dashed var(--line)"><div class="grow"><b>${G.esc(byGate && b.id === touchId ? BONUS_TOUCH : hasStops && b.id === bonusButton(btns)?.id ? OTHER_BONUS : b.label)}</b><div class="sub">${b.pts >= 0 ? '+' : ''}${b.pts} per tap</div></div><span class="step"><button class="jb" data-a="pm" data-b="${b.id}" ${P.phase === 'done' ? 'disabled' : ''}>\u2212</button><b style="font:800 32px var(--head);min-width:34px;text-align:center">${(P.counts[b.id] || 0) - ownCount(b.id)}</b><button class="jb" data-a="pp" data-b="${b.id}" ${P.phase === 'done' ? 'disabled' : ''}>+</button></span></div>`).join('')}
       ${P.phase === 'running' ? `<label class="f"><input type="checkbox" id="pto" ${P.timedOut ? 'checked' : ''}> Timed out</label><button class="btn pri big" data-a="pstop">${P.fin ? 'Review score' : byGate ? 'Stopped early' : G.esc(finishLabel({two: false, lead: true, n: bonusAfter(c), timedOut: P.timedOut}))}</button>`
         : `<div class="good"><h3>${t.total} pts \u00b7 ${fmtTime(P.stop - P.start)}</h3><p>Now the driver signs:</p></div><canvas id="sigpad" class="sigpad"></canvas>
            <div class="row"><button class="btn" data-a="pclear">Clear</button><button class="btn pri" data-a="pagain">Practice again</button></div>`}</div>`;
@@ -87,9 +87,13 @@ function practiceTab() {
     if (P.phase === 'running') ptmr = setInterval(() => { const g = G.$('#ptime'), e = el(); if (g) g.textContent = fmtTime(e); if (e >= lim && !P.timedOut) { P.timedOut = true; buzzerEnd(); practiceTab(); } }, 100);
   }
 }
+// What the gates themselves put on a count.
+const ownCount = id => { const btns = G.ST.c.scoreButtons; return !P.gates ? 0 : id === touchButton(btns)?.id ? tally(P.gates).touched : id === bonusButton(btns)?.id ? tally(P.gates).made : 0; };
 function practiceClick(a, t) {
   if (!P) return false;
-  if (a === 'gsel') { const v = t.dataset.i === 'F' ? 'F' : Number(t.dataset.i); P.gsel = P.gsel === v ? null : v; practiceTab(); return true; }
+  if (a === 'gsel') { const v = chipAt(t); P.gsel = P.gsel === v ? null : v; practiceTab(); return true; }
+  if (a === 'gbonus') { const from = P.gates; P.gates = bonusTap(P.gates, t); if (P.gsel != null && stopDone(stops(P.gates)[Number(t.dataset.k)])) P.gsel = null;
+    P.counts = gateCounts(P.counts, P.gates, G.ST.c.scoreButtons, from); clink(0, t.dataset.v === 'redo'); practiceTab(); return true; }
   if (['gmark', 'gfin', 'gunfin'].includes(a)) {
     const i = Number(t.dataset.i), v = t.dataset.v, from = P.gates;
     if (a === 'gmark') P.gates = v === '.' ? setGate(P.gates, i, v) : markGate(P.gates, i, v);
@@ -97,8 +101,8 @@ function practiceClick(a, t) {
     else { P.gates = P.was || P.gates; P.fin = false; P.start += G.now() - P.stop; }
     P.gsel = null; P.counts = gateCounts(P.counts, P.gates, G.ST.c.scoreButtons, from); clink(0, a === 'gunfin'); practiceTab(); return true; }
   if (a === 'pstart') { P.classId = G.$('#pcls')?.value || P.classId;
-    { const c = G.ST.c, co = (c.courses || []).find(x => x.id === (c.classes || []).find(k => k.id === P.classId)?.courseId); if (usesGates(c, co)) P.gates = blankGates(gateCount(co)); } unlockAudio(); P.phase = 'countdown'; P.go = G.now() + 3000; for (let n = 0; n < 3; n++) beepLow(n); beepHigh(3); practiceTab(); return true; }
-  if (a === 'pp' || a === 'pm') { const b = t.dataset.b; P.counts[b] = Math.max(P.gates && b === touchButton(G.ST.c.scoreButtons)?.id ? tally(P.gates).touched : 0, (P.counts[b] || 0) + (a === 'pp' ? 1 : -1)); clink(0, a === 'pm'); practiceTab(); return true; }
+    { const c = G.ST.c, co = (c.courses || []).find(x => x.id === (c.classes || []).find(k => k.id === P.classId)?.courseId); if (usesGates(c, co)) P.gates = blankGates(gateCount(co), courseStops(co, c.scoreButtons)); } unlockAudio(); P.phase = 'countdown'; P.go = G.now() + 3000; for (let n = 0; n < 3; n++) beepLow(n); beepHigh(3); practiceTab(); return true; }
+  if (a === 'pp' || a === 'pm') { const b = t.dataset.b; P.counts[b] = Math.max(ownCount(b), (P.counts[b] || 0) + (a === 'pp' ? 1 : -1)); clink(0, a === 'pm'); practiceTab(); return true; }
   if (a === 'pstop') { P.timedOut = !!G.$('#pto')?.checked || P.timedOut; if (!P.fin) P.stop = G.now(); const n = P.gates ? 0 : bonusAfter(G.ST.c); P.after = fitAfter('', n); P.phase = n ? 'bonus' : 'done'; practiceTab(); return true; }
   if (a === 'bmark') { const b = bonusButton(G.ST.c.scoreButtons).id, was = madeAfter(P.after); P.after = setAfter(P.after, Number(t.dataset.i), t.dataset.v); P.counts[b] = Math.max(0, (P.counts[b] || 0) + madeAfter(P.after) - was); clink(0); practiceTab(); return true; }
   if (a === 'pdone') { P.phase = 'done'; practiceTab(); return true; }
