@@ -13,7 +13,7 @@ import {rulesetPatch, stampOf} from './lib/rulesetops.js';
 import {pushPatch} from './lib/pushdown.js';
 import {formOf, fieldsHTML, readAnswer, missingAnswers, cleanAnswers, answersText, builderHTML, BUILT_IN_FORMS, newFieldId} from './forms.js';
 import {cardSig, compareCards, canFinalize} from './lib/twojudge.js';
-import {gateCount, gateHoles, gateRepeats, usesGates, withSkipButton, blankGates, fitGates, markGate, setGate, finishGates, gateCounts, gateTaps, gateLine, clearedButton, gateDiffs, touchButton, tally, ownTouches, BONUS_TOUCH, OTHER_BONUS, courseStops, stopName, stops, stopDiffs, numbered, stopDone} from './lib/gates.js';
+import {MAX_GATES, keepFixes, gateCount, gateHoles, gateRepeats, usesGates, withSkipButton, blankGates, fitGates, markGate, setGate, finishGates, gateCounts, gateTaps, gateLine, clearedButton, gateDiffs, touchButton, tally, ownTouches, BONUS_TOUCH, OTHER_BONUS, courseStops, stopName, stops, stopDiffs, numbered, stopDone} from './lib/gates.js';
 import {initGates, isGateButton, tapGate, gateBarHTML, showGate, paintGatePartner, gateCompareHTML, gateEditTap, bonusTap, compareTap, chipAt} from './gates.js';
 import {bonusAfter, bonusButton, fitAfter, setAfter, madeAfter, nudgeAfter, finishLabel} from './lib/finish.js';
 import {initFinish, afterHTML, afterSetupHTML} from './finish.js';
@@ -940,7 +940,7 @@ function gateSetupHTML(co, i) {
   if (!D.gateScoring) return '';
   const n = gateCount(co), own = Number(co.gateCount) > 0, fromMap = gateCount({map: co.map}), holes = gateHoles(co), rep = gateRepeats(co);
   return `<label class="f2">Gates on this course<input type="number" min="1" max="30" style="width:90px" data-p="courses.${i}.gateCount" data-nn="1" value="${own ? co.gateCount : ''}" placeholder="${fromMap || ''}"></label>
-    <p class="sub">${fromMap ? `The Crawlagon map has gates up to ${fromMap}. Leave this blank to use that.${holes.length && !own ? ` <b>The map has no marker for gate ${holes.join(', ')}.</b> Fix the course or type the number of gates.` : ''}` : n ? 'Not counting Start, Finish and Bonus.' : `<b>${rep.length ? `The map uses the same number for more than one gate (${rep.join(', ')}), so type the number of gates.` : 'Import a course with gate markers or type the number of gates.'}</b> Until then, judges score this course the usual way.`}</p>` + (n ? bonusSetupHTML(co, i, n) : '');
+    <p class="sub">${fromMap ? `The Crawlagon map has gates up to ${fromMap}. Leave this blank to use that.${holes.length && !own ? ` <b>The map has no marker for gate ${holes.join(', ')}.</b> Fix the course or type the number of gates.` : ''}` : n ? 'Not counting Start, Finish and Bonus.' : `<b>${rep.length ? `The map uses the same number for more than one gate (${rep.join(', ')}), so type the number of gates.` : 'Import a course with gate markers or type the number of gates.'}</b> Until then, judges score this course the usual way.`}</p>` + bonusSetupHTML(co, i, n || MAX_GATES);   // shown before the number of gates is typed, too: typing it doesn't redraw Setup
 }
 function get(o, p) { return p.split('.').reduce((a, k) => a?.[k], o) ?? ''; }
 function put(o, p, v) { const ks = p.split('.'); ks.slice(0, -1).reduce((a, k) => (a[k] = a[k] ?? {}), o)[ks.at(-1)] = v; }
@@ -1138,7 +1138,7 @@ function compareView(run, head) {
   const iConf = !!(mine?.confirmed && mine.sig === sigNow), pConf = !!(pc?.confirmed && pc.sig === cardSig(btns, pc.counts, pc.timedOut, pc.gates));
   const total = calcTotal({...rulesOf(), buttons: btns, counts: J.counts, timedOut: J.timedOut, pointOut: !!J.pointOut}).total, diff = cmp.lines.filter(l => l.match === false && !inGates(l)).length + (byGate && pc ? gateDiffs(J.gates, pc.gates).length + stopDiffs(J.gates, pc.gates).length : 0) + (cmp.timedOut.match === false ? 1 : 0);
   const mark = m => m === null ? '<span class="muted">\u2026</span>' : m ? '<span class="okm">\u2713</span>' : '<span class="badm">\u26a0</span>';
-  const status = !pc ? 'Your partner left their seat.' : !pc.atFinish && !pc.confirmed && diff ? `${esc(p.name)} is still scoring. Their counts so far are shown.` : diff ? `<b>${diff} line${diff > 1 ? 's differ' : ' differs'}.</b> Talk it over and fix your own card until everything matches.` : 'Your cards match.';
+  const status = !pc ? 'Your partner left their seat.' : byGate && !pc.gates && pc.uid ? `${esc(p.name)}\u2019s phone isn\u2019t showing the gates. Ask them to reload the app, then mark the gates on their card.` : !pc.atFinish && !pc.confirmed && diff ? `${esc(p.name)} is still scoring. Their counts so far are shown.` : diff ? `<b>${diff} line${diff > 1 ? 's differ' : ' differs'}.</b> Talk it over and fix your own card until everything matches.` : 'Your cards match.';
   paint($('#tabbody'), head + seatBar(run.courseId) + `<div class="course"><div class="now">${esc(run.display)}</div><div class="sub">${esc((c.classes.find(k => k.id === run.classId) || {}).name || '')}</div>
   ${J.pointOut ? `<div class="note out"><b>POINT OUT</b> at ${c.pointOut} points on your card.</div>` : ''}
   <h2>Compare cards</h2><div class="cmp"><div class="cmph"><span></span><span>You</span><span>${esc(p?.name || 'Partner')}</span><span></span></div>
@@ -1247,6 +1247,9 @@ function judge() {
     paint(body, head + `<div class="course"><div class="muted">No one is at the line.</div>${bar ? `<p class="note">${esc(barMsg(bar, nx))}</p>` : ''}${nx ? `<p>Next up: <b>${esc(nx.display)}</b> <span class="sub">${esc(cls(nx.classId))}</span></p><button class="btn pri big" data-a="st" data-j="1" data-r="${nx.id}" data-v="called">Call ${esc(nx.display)}</button>` : '<p class="muted">Nobody is ready. Check-in and tech must be done first.</p>'}</div>`); return;
   }
   if (run.state === 'called') {
+    // Voided on the other judge's screen: this one starts over too. Holding on to the old card, it took the restart for the run
+    // it was already scoring and stayed on "At the line".
+    if (J.runId) J = {courseId: J.courseId};
     const bar = barredSeat(run, seatDoc(run.courseId), two);
     paint(body, head + `<div class="course"><div class="sub">At the line</div><div class="now">${esc(run.display)}</div><div class="sub">${esc(cls(run.classId))}</div>${bar ? `<p class="note">${esc(barMsg(bar, run))}</p>` : ''}${canRunClock(run.courseId) ? `<p>${bar ? '' : `<button class="btn ok big" data-a="jstart" data-r="${run.id}">Start run and timer</button> `}<button class="btn warn" data-a="st" data-j="1" data-r="${run.id}" data-v="back">No-show</button></p>` : bar ? '' : `<p class="note">Waiting on ${esc(leadFirst(run.courseId))} to start the run. Your screen will count down with theirs.</p>`}</div>`); return;
   }
@@ -1462,7 +1465,7 @@ function markBonus(i, v) {
 function unfinish() {
   const b = bonusButton(ST.c.scoreButtons)?.id, n = Math.min(madeAfter(J.after), J.counts[b] || 0);
   for (let i = 0; i < n; i++) { J.counts[b]--; logTap(b, -1); }
-  if (J.finFrom) changeGates(J.finFrom); J.finFrom = null; J.gsel = null;
+  takeBackFinish(); J.gsel = null;
   J.fin = false; J.after = ''; undoBloop(); backToScoring(); const r = curRun(); if (r) liveSave(r);
 }
 function backToScoring() {
@@ -1489,11 +1492,16 @@ function logTap(b, d, timed = true, g = tapGate(J)) {
 function startGates(run, saved) {
   const co = (ST.c.courses || []).find(x => x.id === run.courseId);
   if (saved?.gates) { J.gates = fitGates(saved.gates, Math.max(numbered(saved.gates).length, gateCount(co)), courseStops(co, ST.c.scoreButtons)); J.fin = !!saved.fin; if (J.fin) J.timeMs = saved.timeMs ?? null; }
+  // The other judge's card has the gates and this one doesn't (this phone was still on an older version when the run began): it takes
+  // them on, blank, so the two can be compared gate by gate. Without gates the two cards could never match.
+  else if (saved && usesGates(ST.c, co) && cardOf(run.id, partnerOf(run.courseId)?.uid)?.gates) {
+    const B = ST.c.scoreButtons, bonus = courseStops(co, B), drop = [touchButton(B)?.id, ...(bonus.length ? [bonusButton(B)?.id] : [])];
+    J.gates = blankGates(gateCount(co), bonus); J.fin = !!saved.fin; J.counts = gateCounts(Object.fromEntries(Object.entries(J.counts).filter(([id]) => !drop.includes(id))), J.gates, B); J.taps = J.taps.filter(x => J.counts[x.b] > 0); }
   else if (usesGates(ST.c, co) && !Object.values(J.counts).some(n => n > 0)) { J.gates = blankGates(gateCount(co), courseStops(co, ST.c.scoreButtons)); J.fin = false; J.counts = gateCounts(J.counts, J.gates, ST.c.scoreButtons); }
 }
 function changeGates(next, timed = true) {
   const taps = gateTaps(J.gates, next, ST.c.scoreButtons);
-  taps.forEach(x => logTap(x.b, x.d, timed, x.g)); J.counts = gateCounts(J.counts, next, ST.c.scoreButtons, J.gates); J.gates = next;
+  taps.forEach(x => logTap(x.b, x.d, timed, x.g)); J.counts = gateCounts(J.counts, next, ST.c.scoreButtons, J.gates); if (J.finFrom) J.finFrom = keepFixes(J.finFrom, J.gates, next); J.gates = next;
 }
 function gateMark(i, v) {
   const r = curRun(), was = {gates: J.gates, fin: J.fin}; if (!r || J.finishing) return;
@@ -1510,14 +1518,16 @@ function gateBonus(t) {
 // The finish stops the clock (the lead judge's) but keeps the card open, for bonus taps. Gates never marked were skipped.
 function gateFinish() {
   const r = curRun(); if (!r || J.fin || J.finishing) return;
-  (J.last = J.last || []).push({gates: J.gates, fin: false}); J.finFrom = J.gates; changeGates(finishGates(J.gates)); J.fin = true; J.after = bonusAfter(ST.c) ? fitAfter('', bonusAfter(ST.c)) : null; J.gsel = null; checkTick();
+  (J.last = J.last || []).push({gates: J.gates, fin: false}); J.finFrom = null; const from = J.gates; changeGates(finishGates(from)); J.finFrom = from; J.fin = true; J.after = bonusAfter(ST.c) ? fitAfter('', bonusAfter(ST.c)) : null; J.gsel = null; checkTick();
   if (clockLead(r.courseId)) { const live = r.stoppedMs != null ? Number(r.stoppedMs) : Math.min(runElapsed(r, now()), (ST.c.timeLimitSec || 180) * 1000);
     J.timeMs = live; db.set(`contests/${ST.cid}/runs/${r.id}`, {stoppedMs: live, ...endPause(r, now())}); }
   if (TWO()) cardSave(r, J.timeMs != null && clockLead(r.courseId) ? {timeMs: J.timeMs} : {}); liveSave(r); judge(); checkPointOut();
 }
+// Gates the finish marked as skipped go back to blank; one fixed since then stays fixed.
+function takeBackFinish() { const from = J.finFrom; J.finFrom = null; if (from) changeGates(from); }
 function gateUnfinish() {
   const r = curRun(); if (!r || !J.fin) return;
-  if (J.finFrom) changeGates(J.finFrom); J.finFrom = null; J.fin = false; J.gsel = null; undoBloop(); backToScoring(); liveSave(r);
+  takeBackFinish(); J.fin = false; J.gsel = null; undoBloop(); backToScoring(); liveSave(r);
 }
 function curRun() { return queueNow().runs.find(r => r.id === J.runId); }
 // Time out: the lead judge (or the only judge) pauses the run clock and resumes it. The pause lives on the run doc,
@@ -1677,7 +1687,7 @@ document.addEventListener('click', async e => {
   else if (a === 'sndpanel') sndPanel();
   else if (a === 'sndtest') { dingDong(); setTimeout(() => clink(0), 1100); setTimeout(submitChime, 1400); }
   // An accidental tap that set off a point out: take that tap back off and carry on scoring, clock running again.
-  else if (a === 'jundo') { const b = (J.last || []).pop(); if (b?.gates) { changeGates(b.gates); J.fin = b.fin; if (!J.fin && J.after) J.after = ''; } else if (b && J.counts[b] > 0) { J.counts[b]--; logTap(b, -1); } undoBloop(); const r = curRun(); if (r) liveSave(r); backToScoring(); }
+  else if (a === 'jundo') { const b = (J.last || []).pop(); if (b?.gates) { J.finFrom = b.fin ? J.finFrom : null; changeGates(b.gates); J.fin = b.fin; if (!J.fin && J.after) J.after = ''; } else if (b && J.counts[b] > 0) { J.counts[b]--; logTap(b, -1); } undoBloop(); const r = curRun(); if (r) liveSave(r); backToScoring(); }
   else if (a === 'jchrome') { ST.jchrome = !ST.jchrome; judge(); }
   else if (a === 'jp' || a === 'jm') { const b = t.dataset.b, n = Math.max(gateTouches(b), (J.counts[b] || 0) + (a === 'jp' ? 1 : -1)); if (n !== (J.counts[b] || 0)) logTap(b, a === 'jp' ? 1 : -1); J.last = J.last || []; if (a === 'jp') J.last.push(b); else { const ix = J.last.lastIndexOf(b); if (ix >= 0) J.last.splice(ix, 1); } clink((ST.c.scoreButtons || []).findIndex(x => x.id === b), a === 'jm'); J.counts[b] = n; $('#n_' + b).textContent = n - gateTouches(b); const r = curRun(), c = ST.c; $('#tot').textContent = calcTotal({...rulesOf(), buttons: c.scoreButtons || [], counts: J.counts, timedOut: J.timedOut, pointOut: !!J.pointOut}).total; if (r) liveSave(r); if (a === 'jp') checkPointOut(); }
   else if (['gsel', 'gmark', 'gbonus', 'gfin', 'gunfin'].includes(a) && location.hash.includes('/practice')) practiceClick(a, t);
