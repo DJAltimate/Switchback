@@ -186,8 +186,8 @@ function pickFields() {
 function carForm(c) {
   PICK = pickFrom(c);
   return `<div class="card carform" id="${c?.id ? 'carf_' + esc(c.id) : 'carf_new'}"><h3>${c?.id ? 'Edit car' : 'Add a car'}</h3>
-    <div class="row wrap"><div class="grow"><label class="f">Name</label><input id="cf_name" maxlength="40" value="${esc(c?.name || '')}" placeholder="e.g. Blue Bronco or Turbo\u2019s TRX-4M"></div>
-    <div><label class="f">Car number</label><input id="cf_num" maxlength="3" inputmode="numeric" style="width:90px" value="${esc(c?.number ?? (c?.id || GAR?.cars?.length ? '' : dflt()))}" placeholder="${esc(dflt())}"></div></div>
+    <div class="row wrap"><div class="grow"><label class="f">Name</label><input type="text" id="cf_name" maxlength="40" value="${esc(c?.name || '')}" placeholder="e.g. Blue Bronco or Turbo\u2019s TRX-4M"></div>
+    <div><label class="f">Car number</label><input type="text" id="cf_num" maxlength="3" inputmode="numeric" style="width:90px" value="${esc(c?.number ?? (c?.id || GAR?.cars?.length ? '' : dflt()))}" placeholder="${esc(dflt())}"></div></div>
     <div id="cf_pick" style="margin-top:10px">${pickHTML()}</div>
     ${buildField(c)}
     <label class="f">Build details</label><textarea id="cf_notes" rows="3" maxlength="600" placeholder="Motor, tires, weights, upgrades…">${esc(c?.notes || '')}</textarea>
@@ -288,8 +288,8 @@ function drawGarage(app, user, here) {
   const pr = GAR.pr;
   app.innerHTML = `<h1>My garage</h1><p><a class="btn" href="#/me/stats">My stats</a> <a class="btn" href="#/me/badges">Badges</a> <a class="btn" href="#/me/goals">Goals</a> <a class="btn" href="#/me/trucks">Compare trucks</a> <a class="btn" href="#/me/rivals">Rivals</a> <a class="btn" href="#/me/card">Driver card</a></p><div id="garnet"></div><div id="rivalnote"></div><div id="incoming">${incomingHTML()}</div>
   <div class="card"><h2>Driver</h2><p class="sub">Filled in for you when you register for an event.</p>
-    <div class="row wrap"><div><label class="f">First name</label><input id="pf_first" maxlength="40" value="${esc(pr.first)}"></div><div><label class="f">Last name</label><input id="pf_last" maxlength="40" value="${esc(pr.last)}"></div>
-    <div><label class="f">Default car number</label><input id="pf_num" maxlength="3" inputmode="numeric" style="width:90px" value="${esc(pr.carNumber)}"></div></div>
+    <div class="row wrap"><div><label class="f">First name</label><input type="text" id="pf_first" maxlength="40" value="${esc(pr.first)}"></div><div><label class="f">Last name</label><input type="text" id="pf_last" maxlength="40" value="${esc(pr.last)}"></div>
+    <div><label class="f">Default car number</label><input type="text" id="pf_num" maxlength="3" inputmode="numeric" style="width:90px" value="${esc(pr.carNumber)}"></div></div>
     <p class="sub">Each truck below can have its own number. This one is used for a truck without a number, or when no truck is picked.</p>
     <label class="f"><input type="checkbox" id="pf_notify" ${pr.notifyReg ? 'checked' : ''}> Tell me when registration opens for competitions I’ve entered before (email, and a phone alert if alerts are on)</label>
     <p><button class="btn pri" data-a="pfsave">Save</button></p></div>
