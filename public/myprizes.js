@@ -45,9 +45,9 @@ function addrDialog(cid) {
   const {esc} = X, cur = X.won.find(w => w.c.id === cid)?.ship || X.saved || {};
   const ov = document.createElement('div'); ov.className = 'modal'; ov.id = 'mpm';
   ov.innerHTML = `<div class="modalbox" style="max-width:480px"><h3 style="margin-top:0">Shipping address</h3><p class="sub">Only you and this event's organizers can see it.</p>
-    <label class="f">Name</label><input id="ad_name" autocomplete="name"><label class="f">Street address</label><input id="ad_l1" autocomplete="address-line1">
-    <label class="f">Apartment, suite <span class="muted">(optional)</span></label><input id="ad_l2" autocomplete="address-line2">
-    <div class="row wrap"><label class="f2">City<input id="ad_city" autocomplete="address-level2"></label><label class="f2">State<input id="ad_state" autocomplete="address-level1" maxlength="20"></label><label class="f2">ZIP<input id="ad_zip" autocomplete="postal-code" maxlength="10" inputmode="numeric"></label></div>
+    <label class="f">Name</label><input type="text" id="ad_name" autocomplete="name"><label class="f">Street address</label><input type="text" id="ad_l1" autocomplete="address-line1">
+    <label class="f">Apartment, suite <span class="muted">(optional)</span></label><input type="text" id="ad_l2" autocomplete="address-line2">
+    <div class="row wrap"><label class="f2">City<input type="text" id="ad_city" autocomplete="address-level2"></label><label class="f2">State<input type="text" id="ad_state" autocomplete="address-level1" maxlength="20"></label><label class="f2">ZIP<input type="text" id="ad_zip" autocomplete="postal-code" maxlength="10" inputmode="numeric"></label></div>
     <label class="f" style="font-weight:400"><input type="checkbox" id="ad_save" checked> Save this address in My garage for next time</label>
     <div id="ad_err" class="sub"></div><div class="row" style="margin-top:12px"><button class="btn pri" data-mp="addrsave" data-c="${esc(cid)}">Save address</button><button class="btn" data-mp="addrx">Cancel</button></div></div>`;
   document.body.appendChild(ov);

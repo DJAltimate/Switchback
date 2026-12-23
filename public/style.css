@@ -706,3 +706,13 @@ body:has(.jl:not(.jlmenu)) #net:is(.off,.on){display:none}
 .bopn{font-size:13px;color:var(--mut);font-weight:600}.judgev .bobtns .btn.bomiss{background:var(--ink);color:var(--card);border-color:var(--ink)}
 /* The driver's name wraps rather than being cut off beside the bigger Pause button. */
 .judgev .jl .jlwho .now{font-size:17px;line-height:1.05;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+/* Manage screens: one line for the event and one row of tabs (managehead.js) */
+.mghead{display:flex;align-items:center;gap:10px;margin:0 0 8px}.mghead b{font:700 18px/1.15 var(--head);min-width:0;overflow-wrap:anywhere}.mghead .btn{flex:none}
+.subtabs .narrow,.subtabs .mgmore{display:none}#mgtabs{margin-top:0;gap:4px}#mgtabs .tab{padding:7px 8px}
+@media(max-width:700px){.subtabs .wide,#mgtabs:not(.open) .mg2{display:none}.subtabs .narrow{display:inline}.subtabs .mgmore{display:inline-block}#mgtabs{gap:4px}#mgtabs .tab{padding:10px 6px;font-size:13px;flex:1 0 auto;text-align:center}#mgtabs .mg2{flex:0 0 auto;padding:10px}}
+/* Setup's Save bar (setupbar.js) */
+.savebar{position:sticky;bottom:0;z-index:8;display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 0;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--dark);color:#fff;border-radius:12px 12px 0 0}
+.savebar[hidden]{display:none}.savebar.bad{background:#8a1f11}
+/* The event banner's address stays clear of the jeep */
+:root[data-theme="rumble"] .hero .where{padding-right:148px}
+@media(max-width:480px){:root[data-theme="rumble"] .hero::after{width:120px;height:80px}:root[data-theme="rumble"] .hero .where{padding-right:112px}}

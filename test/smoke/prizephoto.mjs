@@ -61,7 +61,7 @@ await shot(sp, 'sponsor-waiting', true);
 
 // The organizer sees the count and approves.
 await org.goto(base + '#/c/pp/dash'); await until(async () => /1 sponsor photo waiting for approval/.test(await text(org)), 'the Dashboard shows one picture waiting');
-check(/Prizes \(1\)/.test(await text(org)), 'so does the Prizes tab');
+check(/More \(1\)/.test(await text(org)), 'so does More on a phone'); await org.click('[data-mgmore]'); check(/Prizes \(1\)/.test(await text(org)), 'and the Prizes tab under it');
 await org.goto(base + '#/c/pp/prizes'); await org.waitForSelector('[data-picr=approve]'); await org.locator('.picrev').scrollIntoViewIfNeeded(); await shot(org, 'organizer-review');
 await org.click('[data-picr=approve]');
 await until(async () => { const p = await get(E + '/prizes/w1'), q = await get(E + '/prizes/w2'); return p.photoBy === 'sponsor' && p.photo.startsWith('data:image/jpeg') && p.photoVary && q.photo === p.photo && !(await get(E + '/prizePhotos/w1')); }, 'approving puts it on both prizes');

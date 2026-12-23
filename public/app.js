@@ -18,7 +18,9 @@ import {initGates, isGateButton, tapGate, gateBarHTML, showGate, paintGatePartne
 import {bonusAfter, bonusButton, fitAfter, setAfter, madeAfter, nudgeAfter, finishLabel} from './lib/finish.js';
 import {initFinish, afterHTML, afterSetupHTML} from './finish.js';
 import {BUILD} from './build.js';
-import {setupBase, mergeSetup} from './lib/setupmerge.js';
+import {setupBase, mergeSetup, unsavedKeys} from './lib/setupmerge.js';
+import {initSetupBar, setupBarHTML, updateSetupBar, setupSaved, setupSaveFailed, mayLeaveSetup} from './setupbar.js';
+import {manageHeadHTML} from './managehead.js';
 import {paint, afterPaint} from './lib/paint.js';
 import {initResultsMail} from './resultsmail.js';
 import {initContacts, saveWithEmail, watchMine as watchMyEntry} from './contacts.js';
@@ -139,11 +141,12 @@ async function main() {
   onMine(() => who());
   onSets(() => { const el = $('#ssel'); if (el && D) el.innerHTML = soundSetOptions(); });
   watchComps(); watchContests(); onContests(() => { if (ST.c && ['shine', 'vote'].includes(ST.tab)) ssRefresh(); }); onComps(() => { if (ST.c) { staffSubs(); draw(ST.tab); } who(); });
+  initSetupBar({open: () => ST.tab === 'setup' && ST.drawn === 'setup' && !!D && D._cid === ST.cid, dirty: setupDirty, home: () => `#/c/${ST.cid}/setup`});
   if (DEMO) { $('#demo').hidden = false; seedDemo(); }
   let bugSub = null;
   netBanner();
   db.onAuth(u => { user = u; watchTeam(); watchMine(u); ST.profile = undefined; ST.cars = undefined; if (u) syncClock(); bugSub?.(); bugSub = null; clearSubs(); who(); if (u?.admin) bugSub = watchBugCount(n => { const b = $('#bugn'); if (b) { b.textContent = n || ''; b.hidden = !n; } }); route(); });
-  addEventListener('hashchange', route);
+  addEventListener('hashchange', () => { if (mayLeaveSetup()) route(); });
 }
 // "Hi, Alton" in the top bar, so it's plain you're signed in. First name from My garage, else the Google name, else the email.
 // HELLO also keeps the last name: judges show under the name they chose here, not their Google account's name.
@@ -326,7 +329,7 @@ function draw(tab) {
   if (tab === 'judge' && ST.drawn === 'judge' && J.runId && !J.finishing) { const r = curRun(); if (r && r.state === 'running') return; }
   // Do not redraw a form the person is typing in.
   if (tab === 'register' && ST.mine && !ST.mineApplied) { ST.mineApplied = true; reg.init = false; ST.drawn = null; }
-  if (['setup', 'register'].includes(tab) && ST.drawn === tab) return;
+  if (['setup', 'register'].includes(tab) && ST.drawn === tab) { if (tab === 'setup') updateSetupBar(); return; }
   $('#tabbody')?.classList.remove('judgev'); wake(tab === 'judge' || tab === 'tv'); document.body.dataset.tab = tab;
   const tabs = [['info', 'Info'], ['register', 'Register'], ['live', 'Live'], ['schedule', 'Schedule'], ['results', 'Results'], ['media', 'Videos'], ['tv', 'TV']];
   if (user) tabs.push(['judge', 'Judge']);
@@ -341,7 +344,7 @@ function draw(tab) {
   if (tab === 'tv') { if (!(ST.drawn === 'tv' && $('#tabbody .tvroot'))) app.innerHTML = '<div id="tabbody"></div>'; ST.shell = null; ST.drawn = tab; return tv(); }
   // Only rebuild the banner and tab bar when they actually change. Rebuilding them on every live update
   // replaced the tab links mid-click, so a tap was sometimes lost.
-  const shell = `<div class="hero" style="${bg}"><button class="btn sm sharebtn" data-a="share" data-k="c" data-id="${esc(ST.cid)}"><i aria-hidden="true">\u21AA</i> Share</button><div class="kicker">${dateStr(c) || 'Dates coming soon'}</div><h1>${titleHtml(c)}</h1><div class="where">${esc(c.location)}</div></div><div class="tabs">${tabs.map(t => `<a class="tab ${t[2] ? 'mg' : ''} ${(t[2] ? inAdm : t[0] === tab) ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>${TEAM() && inAdm ? `<div class="tabs subtabs">${ADM.map(t => `<a class="tab ${t[0] === tab ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>` : ''}`;
+  const shell = TEAM() && inAdm ? manageHeadHTML({cid: ST.cid, name: c.name, tabs: ADM, tab, waiting: photosWaiting(), esc}) : `<div class="hero" style="${bg}"><button class="btn sm sharebtn" data-a="share" data-k="c" data-id="${esc(ST.cid)}"><i aria-hidden="true">\u21AA</i> Share</button><div class="kicker">${dateStr(c) || 'Dates coming soon'}</div><h1>${titleHtml(c)}</h1><div class="where">${esc(c.location)}</div></div><div class="tabs">${tabs.map(t => `<a class="tab ${t[2] ? 'mg' : ''} ${t[0] === tab ? 'on' : ''}" href="#/c/${ST.cid}/${t[0]}">${t[1]}</a>`).join('')}</div>`;
   if (ST.shell !== shell || !$('#tabbody')) { app.innerHTML = shell + '<div id="tabbody"></div>'; ST.shell = shell; }
   ST.drawn = tab;
   if ((NEEDS[tab] || []).some(k => k === 'entries' ? TEAM() && !ST.loaded.entries : !ST.loaded[k])) { $('#tabbody').innerHTML = skLines(4); ST.drawn = null; return; }
@@ -854,9 +857,13 @@ function ssRefresh() {
   if (['prizes', 'info', 'checkin'].includes(t)) { ST.drawn = null; draw(t); }
 }
 let setBase = null;   // the event as it was when the Setup form opened
+const setDrafts = new Map();   // unsaved Setup edits of other events, kept while the app is open
+const setupDirty = () => !!D && !!setBase && ((D._pin || '') !== (setBase.pin || '') || unsavedKeys(D, setBase, ST.cid === D._cid ? ST.c : null, LIVE_KEYS).length > 0);
 function setup() {
   if (!STAFF()) return modSetup();
-  if (!D || ST.cid !== D._cid) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.regForm = JSON.parse(JSON.stringify(formOf(D))); D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; D.pointOut = D.pointOut ?? 0; migrateDates(D); setBase = setupBase(ST.c, D); db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
+  if (D && ST.cid !== D._cid) { if (setupDirty()) setDrafts.set(D._cid, {D, setBase}); D = null; }
+  if (!D && setDrafts.has(ST.cid)) { ({D, setBase} = setDrafts.get(ST.cid)); setDrafts.delete(ST.cid); }
+  if (!D) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.regForm = JSON.parse(JSON.stringify(formOf(D))); D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; D.pointOut = D.pointOut ?? 0; migrateDates(D); setBase = setupBase(ST.c, D); db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = setBase.pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
   const t = (path, label, type = 'text') => `<label class="f">${label}</label><input type="${type}" data-p="${path}" value="${esc(get(D, path))}">`;
   $('#tabbody').innerHTML = `${user?.admin || isOrgOf(D.compId || '') ? '' : '<!--'}<div class="card dupbar"><div><b>Running this event again?</b><div class="sub">Copy its setup (classes, courses, scoring, registration form, theme, sounds) to a new date.</div></div><button class="btn" data-a="dupe">Duplicate event\u2026</button></div>${user?.admin || isOrgOf(D.compId || '') ? '' : '-->'}<div class="card"><h3>Basics</h3>${t('name', 'Contest name')}${t('location', 'Location')}${t('bannerUrl', 'Banner image link (optional, https://)', 'url')}<label class="f">Theme</label><select data-p="theme">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}" ${(D.theme || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select><label class="f">Accent color <span class="muted">(${D.accent ? 'custom' : 'using the theme\u2019s color'})</span></label><div class="row"><input type="color" data-p="accent" value="${esc(D.accent || (D.theme === 'rumble' ? '#44d62c' : '#c4501b'))}">${D.accent ? '<button class="btn sm" data-a="accreset">Use theme color</button>' : ''}</div>
   <label class="f">About</label><textarea data-p="about">${esc(D.about)}</textarea>
@@ -923,9 +930,10 @@ function setup() {
   ${t('deckSize', 'People on deck per course', 'number')}
   <div class="radio"><label><input type="checkbox" data-p="requireTech" ${D.requireTech ? 'checked' : ''}> Only queue entries that have passed tech inspection</label></div>
   ${t('playlistUrl', 'YouTube playlist link', 'url')}</div>
-  <button class="btn pri big" data-a="savesetup">Save contest</button> <span id="ssm" class="sub"></span>
+  <button class="btn pri big" data-a="savesetup">Save event</button>
   <div class="card danger"><h3>Delete this event</h3><p class="sub">Removes the event with its registrations, runs, scores, judge cards and signatures. This can\u2019t be undone. To just hide it, untick Published above instead.</p>
-  <button class="btn warn" data-a="delcontest">Delete event\u2026</button></div>`;
+  <button class="btn warn" data-a="delcontest">Delete event\u2026</button></div>${setupBarHTML}`;
+  setTimeout(updateSetupBar, 0);
 }
 // What an import found, with anything the organizer has to sort out.
 const importMsg = j => { const n = gateCount({map: j}), s = j.bonus?.steps || [], b = j.bonus || {};
@@ -1800,7 +1808,7 @@ document.addEventListener('click', async e => {
     if ((ST.ssEntries || []).some(x => x.id === user.uid)) db.del(`contests/${ST.cid}/ssEntries/${user.uid}`).catch(() => {});
     ST.regMsg = null; Object.assign(reg, {init: false}); toast('You have withdrawn from this event.'); ST.drawn = null; draw(ST.tab);
   }
-  else if (a === 'savesetup') { const {_cid, id: _i, _pin, ...rest} = mergeSetup(D, setBase, ST.c); if (rest.end && rest.start && rest.end < rest.start) rest.end = rest.start; if (rest.start && !rest.end) rest.end = rest.start; Object.assign(rest, regFields(rest), {regOpen: rest.regMode !== 'closed'}); { const lw = liveWins(rest); if (lw) rest.liveWins = lw; else delete rest.liveWins; } LIVE_KEYS.forEach(k => { if (ST.c && ST.c[k] !== undefined) rest[k] = ST.c[k]; else delete rest[k]; }); const calChanged = ST.c && ST.c.published && calKey(ST.c) !== calKey(rest); rest.calSeq = (ST.c?.calSeq || 0) + (calChanged ? 1 : 0); try { const before = ST.c; await db.set('contests/' + ST.cid, rest, false); D = {...JSON.parse(JSON.stringify(rest)), _cid, _pin}; setBase = setupBase(rest, D); if (calChanged) calUpdate(); afterSetupSave(ST.cid, rest, before).catch(x => toast('Linked dates not updated: ' + x.message)); if (_pin) await db.set(`contests/${ST.cid}/private/judging`, {pin: String(_pin)}, false); $('#ssm').textContent = 'Saved.'; } catch (x) { $('#ssm').textContent = 'Could not save: ' + x.message; } }
+  else if (a === 'savesetup') { const {_cid, id: _i, _pin, ...rest} = mergeSetup(D, setBase, ST.c); if (rest.end && rest.start && rest.end < rest.start) rest.end = rest.start; if (rest.start && !rest.end) rest.end = rest.start; Object.assign(rest, regFields(rest), {regOpen: rest.regMode !== 'closed'}); { const lw = liveWins(rest); if (lw) rest.liveWins = lw; else delete rest.liveWins; } LIVE_KEYS.forEach(k => { if (ST.c && ST.c[k] !== undefined) rest[k] = ST.c[k]; else delete rest[k]; }); const calChanged = ST.c && ST.c.published && calKey(ST.c) !== calKey(rest); rest.calSeq = (ST.c?.calSeq || 0) + (calChanged ? 1 : 0); try { const before = ST.c; await db.set('contests/' + ST.cid, rest, false); D = {...JSON.parse(JSON.stringify(rest)), _cid, _pin}; setBase = {...setupBase(rest, D), pin: setBase?.pin}; if (calChanged) calUpdate(); afterSetupSave(ST.cid, rest, before).catch(x => toast('Linked dates not updated: ' + x.message)); if (_pin) await db.set(`contests/${ST.cid}/private/judging`, {pin: String(_pin)}, false); setBase.pin = _pin; setupSaved(); } catch (x) { setupSaveFailed(x.message); } }
 });
 
 // ---------- demo seed ----------
