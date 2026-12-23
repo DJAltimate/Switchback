@@ -659,11 +659,38 @@ a.ms-run{display:flex;gap:10px;align-items:center;color:inherit;text-decoration:
 .mdates input[type=checkbox] { width: 20px; height: 20px; flex: none; margin-top: 2px; }
 .myregs .myreg { border-top: 1px solid var(--line); padding: 10px 0; display: flex; flex-direction: column; gap: 6px; }
 .myregs .myreg .row { gap: 8px; flex-wrap: wrap; }
+/* Gate-by-gate scoring (public/gates.js): the strip of gates and the one big button for the gate the driver is on. */
+.gstrip{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none;padding:4px 0 2px;flex:none;overscroll-behavior-x:contain}
+.gstrip::-webkit-scrollbar{display:none}
+.gchip{flex:1 0 42px;max-width:64px;height:44px;border-radius:10px;border:2px solid var(--line);background:var(--card);color:var(--ink);font:800 19px/1 var(--head);padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer}
+.gchip small{font:700 11px/1 var(--body)}
+.gchip.c{background:var(--okbg);border-color:var(--ok);color:var(--ok)}
+.gchip.s{background:var(--wbg);border-color:var(--warn);color:var(--warn)}
+.gchip.t{background:color-mix(in srgb,#b3261e 14%,var(--card));border-color:#b3261e;color:#b3261e}
+.gchip.now{border-color:var(--ink);background:var(--ink);color:var(--card)}
+.gchip.sel{outline:3px solid var(--acc);outline-offset:1px}
+.gchip.end{flex-basis:34px;border-style:dashed;color:var(--mut)}.gchip.end.c{color:var(--ok)}
+.gchip.gb{border-style:dotted}.gchip.gb:not(.now):not(.c):not(.t){border-color:var(--acc)}.gchip.x{color:var(--mut)}
+.gchip.diff{box-shadow:inset 0 -5px 0 #b3261e}
+.gact{display:flex;gap:8px;flex:none;padding:2px 0 4px}
+.judgev .jl .gact .btn{margin:0;min-height:60px;min-width:0}
+.gact .btn{white-space:normal;line-height:1.1;padding-left:6px;padding-right:6px}.gact .gmain{flex:1;font-size:20px}.gact .gskip{flex:0 0 82px;font-size:16px}.gact .gtouch{color:#b3261e;border-color:#b3261e}
+.gact.fix{gap:4px}.judgev .jl .gact.fix .btn{padding-left:0;padding-right:0}.gact.fix .gmain{font-size:14px;letter-spacing:-.01em}.gact.fix .gback{flex-basis:38px}.gact .gback{flex:0 0 44px;font-size:20px}
+.gpn{display:flex;justify-content:space-between;gap:8px;flex:none;min-height:17px;font-size:13px;font-weight:600;color:var(--mut)}
+.judgev .jl .gpn .pc{margin:0}
+/* Short phones (iPhone SE in Safari): everything tightens so nothing scrolls; break and void sit under Menu. */
+@media(max-height:640px){.jlg{gap:2px!important}.jlg .jlrows{grid-template-rows:repeat(var(--n),minmax(44px,1fr))}.jlg .jlrow{padding:1px 0}.jlg .gchip{height:38px}.judgev .jlg .gact .btn{min-height:48px}.judgev .jlg .jlfoot .btn.big{min-height:48px}.jlg .jlfoot{padding-top:3px}
+  body:has(.jl:not(.jlmenu)) .judgev .jlg .jvoidrow{display:none}.jlg .jlbtns{flex-direction:row}.judgev .jlg .timer{font-size:40px}.jlg .gpn{min-height:15px;font-size:12px}}
+.gway{flex-direction:column}.gway small,.cmpr .btn small,.gbe .btn small{display:block;font:600 12px/1.2 var(--body);opacity:.8}
+.gbn{min-width:18px;font-weight:800}.gbe{flex:1 0 100%;display:flex;gap:5px;align-items:center;flex-wrap:wrap}.bonusrow{align-items:flex-end;gap:10px}.bonusrow{margin-bottom:8px}.bonusrow label.f2{flex:0 0 auto;min-width:0}
+.gwrap{flex-wrap:wrap}.gwrap .gchip{flex:0 0 46px}
+.cmpr.gcl{grid-template-columns:1fr 28px}.cmpr.gcd{display:block}.cmpr.gcd .row{margin-top:6px}
+.jlg .jlpause[hidden]{display:none}
 .judgev .jl .jlfoot .btn.big{min-width:0;white-space:normal;line-height:1.1}
 /* Menu is in the top left corner, on the sync line. Pause is pressed in a hurry: it has the right of the header to itself. */
 .jltop{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 2px 4px}.jltop .syncrow{margin:0}
 .judgev .jl .jlbtns{align-self:center}.judgev .jl .jlpause{min-width:112px;min-height:64px;font-size:20px;border-width:2px}
-@media(max-height:640px){.jl .jlrows{grid-template-rows:repeat(var(--n),minmax(50px,1fr))}.judgev .jl .jlpause{min-width:100px;min-height:50px}.judgev .jl .jlfoot .btn.big{min-height:48px;padding:6px 8px;font-size:18px;letter-spacing:.02em}.jltop{margin-bottom:2px}.jltop .jlmenu-b{min-height:32px;padding:4px 14px}}
+@media(max-height:640px){.jl:not(.jlg) .jlrows{grid-template-rows:repeat(var(--n),minmax(50px,1fr))}.judgev .jl .jlpause{min-width:100px;min-height:50px}.judgev .jl .jlfoot .btn.big{min-height:48px;padding:6px 8px;font-size:18px;letter-spacing:.02em}.jltop{margin-bottom:2px}.jltop .jlmenu-b{min-height:32px;padding:4px 14px}}
 /* The sync line already says when the phone is offline, so the banner doesn't take room from the scoring rows. */
 body:has(.jl:not(.jlmenu)) #net:is(.off,.on){display:none}
 /* After the finish line (public/finish.js): the run is over, only the bonus obstacles are left. */

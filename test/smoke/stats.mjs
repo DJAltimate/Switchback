@@ -25,6 +25,7 @@ const page = await ctx.newPage(), errors = []; page.setDefaultTimeout(8000);
 page.on('pageerror', e => errors.push(`${page.url()}: ${e.message}`));
 page.on('dialog', d => d.accept());
 await ctx.route(/^https?:\/\/(?!localhost)/, r => r.abort());
+await page.addInitScript(() => { try { window.heardEdit = JSON.parse(localStorage.getItem('rcc_demo') || '{}')['test/edit']?.n || 0; } catch (e) {} addEventListener('storage', e => { if (e.key === 'rcc_demo') setTimeout(() => { window.heardEdit = JSON.parse(e.newValue || '{}')['test/edit']?.n || 0; }); }); });
 await page.addInitScript(() => { navigator.serviceWorker?.register && (navigator.serviceWorker.register = () => new Promise(() => {})); });
 let fails = 0;
 const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!ok) fails++; };
@@ -60,7 +61,9 @@ docs['contests/st2'].seriesId = 'sx1';
 docs['seasons/stc-s2'] = {compId: 'stc', name: 'Winter now', start: '2026-12-01', end: '2099-01-01', published: true, points: [25], bestN: 0, minPct: 60, awards: false, final: false};
 [0, 1, 2, 3].forEach(i => Object.assign(docs['contests/st' + i], {compId: 'stc', seasonId: 'stc-s1'}));
 const other = await ctx.newPage(); await other.goto(base + 'favicon.svg');
-const edit = patch => other.evaluate(patch => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'); Object.entries(patch).forEach(([k, v]) => { d[k] = {...d[k], ...v}; }); localStorage.setItem('rcc_demo', JSON.stringify(d)); }, patch);
+// Waits until the app's page has heard of the change: on a slow computer the next step could otherwise run on the old data.
+let edits = 0;
+const edit = async patch => { edits++; await other.evaluate(([patch, n]) => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'); Object.entries(patch).forEach(([k, v]) => { d[k] = {...d[k], ...v}; }); d['test/edit'] = {n}; localStorage.setItem('rcc_demo', JSON.stringify(d)); }, [patch, edits]); await page.waitForFunction(n => window.heardEdit >= n, edits); };
 const saved = cid => page.evaluate(k => JSON.parse(localStorage.getItem('rcc_demo'))[k] || null, `contests/${cid}/results/k`);
 const text = () => page.innerText('#app'), shot = async n => { if (!SHOTS) return; const css = await page.addStyleTag({content: '#toast{display:none!important}'}); await page.screenshot({path: join(SHOTS, n + '.png'), fullPage: true}); await css.evaluate(x => x.remove()); };
 await edit(docs);

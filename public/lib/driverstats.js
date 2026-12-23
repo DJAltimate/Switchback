@@ -24,7 +24,7 @@ export function classResults({contest = {}, classId, runs = [], scores = []}) {
     rows: ranked.map(({s, r}) => ({
       runId: r.id, uid: r.uid || '', driver: who(r), name: r.display || s.display || '', carId: r.carId || '', carName: r.carName || '', carNumber: String(r.carNumber || ''),
       total: Number(s.total) || 0, timeMs: s.timeMs ?? null, place: s.rank, counts: Object.fromEntries(Object.entries(s.counts || {}).filter(([, n]) => Number(n) > 0).map(([b, n]) => [b, Number(n)])),
-      marks: (s.marks || []).map(m => ({b: m.b, t: m.t})), timedOut: !!s.timedOut, pointOut: !!s.pointOut, pauses: Number(s.pauses) || 0,
+      marks: (s.marks || []).map(m => ({b: m.b, t: m.t, ...(m.g ? {g: m.g} : {})})), timedOut: !!s.timedOut, pointOut: !!s.pointOut, pauses: Number(s.pauses) || 0,
       others: Object.keys(best).filter(d => d !== who(r)).length, beat: Object.entries(best).filter(([d, p]) => d !== who(r) && p > s.rank).length
     }))
   };
