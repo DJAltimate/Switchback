@@ -1,12 +1,14 @@
 // Show and Shine / Best in Show (prizes phase 5).
 //  Event: showShine {on, scales}; vote {state: 'closed'|'open'|'done', round, qr, runoff: {scale: [uids]}, tally: {uid: n}, winners: {scale: uid}}.
-//  contests/{cid}/ssEntries/{uid} = {uid, display, carNumber, carName, scale, photo}: each contestant's ONE truck (public).
+//  contests/{cid}/ssEntries/{uid} = {uid, display, carNumber, carName, model, scale, photo}: each contestant's ONE truck (public).
+//    model = make and model from My garage. The ballot shows only the photo, model and scale: never the owner.
 //  contests/{cid}/ballots/{id} = {round, device, voter, withUids, votes: {scale: uid}, at}: anyone may add while voting is
 //    open (no sign-in; one set of ballots per phone, kept on the phone: an honor system like the old gate markers).
 // Voting: #/c/{cid}/vote. Screen 1 who's voting on this phone (me + kids), screen 2 "I'm here with…" (can't go back),
 // screen 3 one favorite per scale for each person, the trucks of the people they came with greyed out.
 // #/c/{cid}/vote/station = the voting station: no phone limit, resets for the next person.
 import {paint} from './lib/paint.js';
+import {truckText} from './lib/trucks.js';
 import {seasonOf, pastWinners, needEntries, pastWinOf, winnerTruck, photoProblem, shineScale, shineScaleName} from './lib/shine.js';
 let G = {};
 const $ = s => document.querySelector(s);
@@ -24,6 +26,9 @@ export function initSS(deps) {
 const ST = () => G.ST(), C = () => ST().c || {};
 const entriesSS = () => (ST().ssEntries || []).slice().sort((a, b) => String(a.carNumber || 999).localeCompare(String(b.carNumber || 999), undefined, {numeric: true}) || String(a.display).localeCompare(String(b.display)));
 const label = e => (e.carNumber ? '#' + e.carNumber + ' ' : '') + (e.display || '');
+// Make and model of a garage truck; on the ballot, entries saved before the model was kept fall back to the truck's name.
+const carModel = car => String(truckText(car || {}) || car?.model || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+const ballotName = e => e.model || e.carName || 'Truck';
 
 // ---------- the season rule: a truck that won Best in Show this season can't win again ----------
 // Older events didn't save their winning trucks on the event, so their entries are read once.
@@ -125,7 +130,7 @@ export async function ssSaveFromForm(uid, entry, REG, st = ST()) {   // st = the
   const path = `contests/${st.cid}/ssEntries/${uid}`, had = (st.ssEntries || []).some(x => x.id === uid);
   if (!REG.on) { if (had) await G.db().del(path); return; }
   const car = (st.cars || []).find(x => x.id === REG.carId);
-  await G.db().set(path, {uid, display: entry.name || '', carNumber: String(car?.number || entry.carNumber || ''), carId: car?.id || '', carName: (car ? car.name : String(REG.carName || '').trim()).slice(0, 40), scale: REG.scale, photo: car?.photo || '', at: Date.now()}, false);
+  await G.db().set(path, {uid, display: entry.name || '', carNumber: String(car?.number || entry.carNumber || ''), carId: car?.id || '', carName: (car ? car.name : String(REG.carName || '').trim()).slice(0, 40), model: carModel(car), scale: REG.scale, photo: car?.photo || '', at: Date.now()}, false);
 }
 
 // ---------- check-in (staff) ----------
@@ -138,11 +143,11 @@ function ckDialog(uid) {
   const e = (ST().entries || []).find(x => x.id === uid), s = (ST().ssEntries || []).find(x => x.id === uid) || {};
   const ov = document.createElement('div'); ov.className = 'modal'; ov.id = 'ssm';
   ov.innerHTML = `<div class="modalbox" style="max-width:460px"><h3 style="margin-top:0">Show and Shine: ${esc(e?.name || '')}</h3><p class="sub">One truck per contestant.</p>
-    <label class="f">Truck name</label><input id="sk_name" maxlength="40"><label class="f">Scale</label><select id="sk_scale">${scalesOf(C()).map(x => `<option value="${esc(x)}" ${s.scale === x ? 'selected' : ''}>${esc(shineScaleName(x, scalesOf(C())))}</option>`).join('')}</select>
+    <label class="f">Truck name</label><input id="sk_name" maxlength="40"><label class="f">Make and model <span class="muted">(shown on the ballot)</span></label><input id="sk_model" maxlength="80" placeholder="e.g. Axial SCX24 Bronco"><label class="f">Scale</label><select id="sk_scale">${scalesOf(C()).map(x => `<option value="${esc(x)}" ${s.scale === x ? 'selected' : ''}>${esc(shineScaleName(x, scalesOf(C())))}</option>`).join('')}</select>
     <label class="f">Photo <span class="muted">(optional)</span></label><div class="row"><img id="sk_img" class="pzthumb big" alt="" ${s.photo ? '' : 'hidden'}><label class="btn sm">Take or choose photo<input type="file" accept="image/*" capture="environment" id="sk_file" hidden></label></div>
     <div id="sk_err" class="sub"></div><div class="row" style="margin-top:12px"><button class="btn pri" data-ss="cksave" data-id="${esc(uid)}">Save</button><button class="btn" data-ss="close">Cancel</button>${s.scale ? `<button class="btn warn" data-ss="ckdel" data-id="${esc(uid)}" style="margin-left:auto">Remove entry</button>` : ''}</div></div>`;
   document.body.appendChild(ov);
-  $('#sk_name').value = s.carName || ''; if (s.photo) $('#sk_img').src = s.photo;
+  $('#sk_name').value = s.carName || ''; $('#sk_model').value = s.model || ''; if (s.photo) $('#sk_img').src = s.photo;
   SK = {photo: s.photo || '', e};
   $('#sk_file').addEventListener('change', async ev => { const f = ev.target.files?.[0]; if (!f) return; try { SK.photo = await G.shrink(f); $('#sk_img').src = SK.photo; $('#sk_img').hidden = false; } catch (x) { $('#sk_err').textContent = x.message; } });
 }
@@ -235,7 +240,7 @@ function draw() {
       ${V.people.map((p, i) => `<div class="ssperson"><h3>${V.people.length > 1 ? (i === 0 ? (V.station ? 'Voter' : 'Me') : esc(p)) : ''}</h3>
         ${scales.map(s => { const list = ents.filter(e => e.scale === s && (!v.runoff?.[s] || V.round === 1 || v.runoff[s].includes(e.id)));
           return `<div class="ssscale"><b>${esc(s)}</b><div class="sstrucks">${list.map(e => { const won = no.has(e.id) && pastWin(e), off = V.withUids.includes(e.id) || !!won, on = V.votes[i]?.[s] === e.id && !off;
-            return `<button class="sstruck ${on ? 'on' : ''} ${won ? 'sspast' : ''}" ${off ? 'disabled' : ''} data-ss="pick" data-i="${i}" data-s="${esc(s)}" data-id="${esc(e.id)}">${e.photo ? `<img src="${esc(e.photo)}" alt="">` : '<span class="ssnoimg"></span>'}<span>${esc(e.carName || '')}</span><span class="sub">${esc(label(e))}${won ? ' · ' + wonAt(won) + ' this season' : V.withUids.includes(e.id) ? ' · with you' : ''}</span></button>`; }).join('') || '<span class="sub">No trucks in this scale.</span>'}</div></div>`; }).join('')}</div>`).join('')}
+            return `<button class="sstruck ${on ? 'on' : ''} ${won ? 'sspast' : ''}" ${off ? 'disabled' : ''} data-ss="pick" data-i="${i}" data-s="${esc(s)}" data-id="${esc(e.id)}">${e.photo ? `<img src="${esc(e.photo)}" alt="">` : '<span class="ssnoimg"></span>'}<span>${esc(ballotName(e))}</span><span class="sub">${esc(shineScaleName(e.scale, scalesOf(c)))}${won ? ' · ' + wonAt(won) + ' this season' : V.withUids.includes(e.id) ? ' · with you' : ''}</span></button>`; }).join('') || '<span class="sub">No trucks in this scale.</span>'}</div></div>`; }).join('')}</div>`).join('')}
       <p><button class="btn pri big" data-ss="submit" ${ready ? '' : 'disabled'}>${ready ? 'Submit votes' : 'Choose one truck per scale for everyone'}</button></p></div>`;
   }
 }
@@ -291,7 +296,7 @@ async function click(t) {
   if (a === 'cksave') {
     const uid = t.dataset.id, name = $('#sk_name').value.trim(); if (!name) { $('#sk_err').textContent = 'Give the truck a name.'; return; }
     const e = SK.e || {};
-    await db.set(`contests/${cid}/ssEntries/${uid}`, {uid, display: e.name || '', carNumber: e.carNumber || '', carId: '', carName: name.slice(0, 40), scale: $('#sk_scale').value, photo: SK.photo || '', at: Date.now()}, false);
+    await db.set(`contests/${cid}/ssEntries/${uid}`, {uid, display: e.name || '', carNumber: e.carNumber || '', carId: '', carName: name.slice(0, 40), model: $('#sk_model').value.trim().replace(/\s+/g, ' ').slice(0, 80), scale: $('#sk_scale').value, photo: SK.photo || '', at: Date.now()}, false);
     $('#ssm')?.remove(); return;
   }
   if (a === 'ckdel') { await db.del(`contests/${cid}/ssEntries/${t.dataset.id}`); $('#ssm')?.remove(); return; }
