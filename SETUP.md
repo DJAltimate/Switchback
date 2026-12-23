@@ -225,8 +225,12 @@ Setup → Courses: paste a course's Crawlagon share link and tap **Import**. The
 
 `.github/workflows/rules.yml` runs on every push and pull request:
 1. **Tests:** every `test/*.test.mjs`, every browser test in `test/smoke/` (add a file and it runs, there is no list to edit), and the Firestore rules tests in `test/rules/` on the Firebase emulator when they exist.
-2. **Publish rules:** on a push to `main`, only if the tests pass, it publishes `firestore.rules` to project switchback-f1c93
-   (the same as Firestore > Rules > Publish). If the tests fail, nothing is published and GitHub emails you.
+2. **Publish rules:** on a push to `main`, only if the rules tests pass, it publishes `firestore.rules` to project switchback-f1c93
+   (the same as Firestore > Rules > Publish). If those tests fail, nothing is published and GitHub emails you.
+3. **The app waits for its rules:** when a merge changes `firestore.rules`, Cloudflare's build waits (usually a minute or two, 12 at most)
+   until they are live, then updates the app (`scripts/rules-live.mjs`). If they never go live, the build fails and the app stays on the
+   version before: fix the publish step, then retry the build in Cloudflare. Rules pasted by hand don't count, because GitHub adds a mark
+   to the ones it publishes. To deploy anyway, add the build variable `SKIP_RULES_WAIT` = `1` in Cloudflare (Settings > Build), and remove it afterwards.
 
 Until the key below is added, the publish step is skipped with a yellow warning, and you keep publishing by hand.
 
