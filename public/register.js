@@ -12,7 +12,7 @@ import {ask} from './lib/ask.js';
 import {totals, nick} from './lib/youth.js';
 import {calEvents, icsText, googleLinks} from './lib/ics.js';
 import {tzOf, eventDays, regState, regLine, fmtWhen, closeShown} from './lib/regwindow.js';
-import {ssRegInit, ssRegHTML, ssCheck, ssSnapshot, ssSaveFromForm} from './showshine.js';
+import {ssRegInit, ssRegHTML, ssCheck, ssChanged, ssSnapshot, ssSaveFromForm} from './showshine.js';
 import {truckOptions, truckNote, onlyTruck, fitLine, fitFor} from './classfit.js';
 import {fits, truckSnap} from './lib/fit.js';
 import {initQuick, quickOn, quickStart, quickHTML, quickSubmit, quickNext} from './regquick.js';
@@ -21,8 +21,12 @@ import {initDates, moreDatesCheck, moreDatesSave} from './multidate.js';
 import {regFor} from './early.js';
 import {saveWithEmail} from './contacts.js';
 import {formFrom, deskCar, deskKey} from './lib/deskedits.js';
+import {formKey, sameTrucks} from './lib/regsame.js';
 let G = {};
-export function initRegister(g) { G = g; initQuick(g, {reg, redraw: () => register(), radio, minorBox, parentBox, classPicker, totalHTML: regTotalHTML, perClass, isMinor}); initDates(g, {prepareEntry, claimNumbers, saveTruckNumbers, takeSpots}); }
+export function initRegister(g) { G = g;
+  // After app.js has taken in the change (its listeners run in the same event).
+  ['input', 'change', 'regcheck'].forEach(n => document.addEventListener(n, e => { if (n === 'regcheck' || e.target.closest?.('#rf')) setTimeout(regCheck, 0); }));
+  initQuick(g, {reg, redraw: () => register(), radio, minorBox, parentBox, classPicker, totalHTML: regTotalHTML, perClass, isMinor, saveButton}); initDates(g, {prepareEntry, claimNumbers, saveTruckNumbers, takeSpots}); }
 // ---------- registration ----------
 const reg = {};
 function register() {
@@ -38,6 +42,7 @@ function register() {
     reg.base = deskKey(mine); if (mine && !mine.form?.self) migrateReg(mine);
     // Older entries kept these two answers as their own fields.
     reg.answers = {...(reg.heard ? {heard: reg.heard} : {}), ...(reg.prev ? {prev: reg.prev} : {}), ...(reg.answers || {})};
+    const {was, ...start} = reg; reg.was = JSON.parse(JSON.stringify(start));   // what's saved, to tell if the form changes it
     ssRegInit(G.ST.cid, (G.ST.ssEntries || []).find(x => x.id === G.user.uid), true);
     if (quickOn(c)) quickStart();
   }
@@ -66,10 +71,25 @@ function register() {
   <div class="regtot" id="regtot">${regTotalHTML()}</div>
   ${ssRegHTML(G.ST.cars)}
   <label class="f"><input type="checkbox" name="ack" ${reg.ack ? 'checked' : ''}> I have read the rules for the classes I chose.</label>
-  <p><button class="btn pri big" type="submit">${mine && !wd ? 'Update registration' : 'Submit registration'}</button></p>
+  ${saveButton(mine, wd)}
   ${mine && !wd ? (mine.present ? '<p class="sub">You\u2019re checked in. To withdraw now, see the check-in table.</p>' : '<p><button type="button" class="btn warn" data-a="withdraw">Withdraw from this event</button></p>') : ''}<div id="rmsg">${G.ST.regMsg && G.ST.regMsg.cid === G.ST.cid ? G.ST.regMsg.html : ''}</div></form>`;
   if (locked) body.querySelectorAll('[data-rself], [data-rkid], select[name=young], input[name=adult], input[name=parent]').forEach(x => { x.disabled = true; });
   if (quickOn(c)) { liveNumbers(); quickNext(); }
+  regCheck();
+}
+const saveButton = (mine, wd) => `<p><button class="btn pri big" type="submit" data-regsave>${mine && !wd ? 'Update registration' : 'Submit registration'}</button></p><p class="sub" id="regsame" role="status" hidden>\u2713 Your registration is up to date. If you change something above, you can update it here.</p>`;
+// Does the form differ from the saved registration? Yes when there's nothing complete to compare it with.
+function regChanged() {
+  const st = G.ST, c = st.c, m = st.mine; if (!m || m.withdrawn || !m.form?.self || !reg.was) return true;
+  const now = chosen(c, reg);
+  if (formKey(reg, now) !== formKey(reg.was, chosen(c, reg.was)) || ssChanged()) return true;
+  return !!st.cars && !sameTrucks(trucksFor(c, reg, now, m).carsFor, m.carsFor);   // until the garage loads, trucks can't be changed
+}
+// "Update registration" only works when there's something to update.
+function regCheck() {
+  const b = document.querySelector('#rf [data-regsave]'); if (!b || G.ST.tab !== 'register' || reg.cid !== G.ST.cid) return;
+  const same = !G.ST.regSaving && !regChanged(), note = G.$('#regsame');
+  b.disabled = same; if (note) note.hidden = !same;
 }
 // Only someone 17 or younger sees the 12-and-under note and must certify they're 13 or older.
 const isMinor = () => String(reg.adult || '').startsWith('No');
@@ -81,8 +101,8 @@ function minorBox() {
 }
 const perClass = F => Math.max(1, Math.min(6, Number(F.perClass) || 1));
 const maxKids = F => Math.max(1, Math.min(6, Number(F.maxYoung) || 5));
-const kidsOn = () => isAdultReg() && !!reg.parent;
-const nKids = F => kidsOn() ? Math.max(1, Math.min(maxKids(F), Number(reg.young) || 1)) : 0;
+const kidsOn = (r = reg) => String(r.adult || '').startsWith('Yes') && !!r.parent;
+const nKids = (F, r = reg) => kidsOn(r) ? Math.max(1, Math.min(maxKids(F), Number(r.young) || 1)) : 0;
 function parentBox(F) {
   const on = isAdultReg(), n = nKids(F);
   return `<div id="parentbox"><label class="f ${on ? '' : 'off'}"><input type="checkbox" name="parent" ${on ? '' : 'disabled'} ${on && reg.parent ? 'checked' : ''}> Check here if you are a parent bringing youth drivers (12 and under)</label>
@@ -176,6 +196,7 @@ function regRedraw(part) {
   if (part !== 'cls') { const mb = G.$('#minorbox'); if (mb) mb.outerHTML = minorBox(); const pb = G.$('#parentbox'); if (pb && F.askYoung) pb.outerHTML = parentBox(F); }
   const rc = G.$('#regcls'); if (rc) rc.innerHTML = classPicker(F); liveNumbers();
   const rt = G.$('#regtot'); if (rt) rt.innerHTML = regTotalHTML();
+  regCheck();
 }
 // "3 spots left", "Full: 2 waiting", or your place in the waitlist.
 function othersUsage() {
@@ -247,6 +268,9 @@ async function submitOnce(st) {
   const bad = t => { st.regMsg = null; say(`<div class="note">${G.esc(t)}</div>`); };
   // The check-in desk changed this registration while the form was open: show their version instead of saving over it.
   if (st.mine && deskKey(st.mine) !== r.base) { reg.init = false; st.regMsg = null; register(); return say('<div class="note"><b>The check-in desk just changed your registration.</b> The form now shows their changes. Make yours again if you still need them, then save.</div>'); }
+  // Nothing changed: saving again would only send another confirmation email.
+  if (!regChanged()) { st.regMsg = null; regCheck(); return say('<div class="good">Your registration is already up to date.</div>'); }
+  const sent = JSON.parse(JSON.stringify({...r, was: null}));
   const p = await prepareEntry(c, r, {mine: G.ST.mine, usage: othersUsage()}); if (p.err) return bad(p.err);
   const {entry, nums, classNums, split, ssSnap} = p;
   const more = quickOn(c) ? await moreDatesCheck(r, entry) : null; if (typeof more === 'string') return bad(more);
@@ -257,7 +281,7 @@ async function submitOnce(st) {
   try {
     await saveWithEmail(G.db, cid, G.user.uid, G.user.email, `contests/${cid}/entries/${G.user.uid}`, entry, true, 'patient');
     const now = await takeSpots(cid); if (now) { Object.assign(split, {fit: now.counts, wait: now.wait}); Object.assign(entry, now); }
-    clearTimeout(slow); reg.base = deskKey(entry);
+    clearTimeout(slow); if (r.cid === cid) { r.base = deskKey(entry); r.was = sent; }   // unless they've opened another event's form
     await ssSaveFromForm(G.user.uid, entry, ssSnap, st).catch(e => G.toast('Show and Shine entry not saved: ' + e.message));
     claimNumbers(c, nums).catch(() => {});
     saveTruckNumbers(classNums);
@@ -278,6 +302,25 @@ async function submitOnce(st) {
 function saveTruckNumbers(classNums) {
   Object.entries(classNums || {}).forEach(([id, m]) => { G.db.set(`profiles/${G.user.uid}/cars/${id}`, {classNumbers: m}).catch(() => {}); const x = (G.ST.cars || []).find(q => q.id === id); if (x) x.classNumbers = {...(x.classNumbers || {}), ...m}; });
 }
+// Who's entered where: the registrant's own entries, and each youth driver's (only when a parent is bringing them).
+function chosen(c, r) {
+  const F = formOf(c), nk = F.askYoung ? nKids(F, r) : 0, cap = perClass(F), self = {}, kidCounts = {};
+  (c.classes || []).forEach(k => { const m = Math.min(cap, Number(r.self?.[k.id]) || 0); if (m) self[k.id] = m;
+    const a = (r.kidCounts?.[k.id] || []).slice(0, nk).map(x => Math.min(cap, Number(x) || 0)); if (a.some(Boolean)) kidCounts[k.id] = a; });
+  return {nk, self, kidCounts, counts: totals(self, kidCounts, nk)};
+}
+// The truck for each entry, with its name and number as they are now (results keep them even if the garage changes).
+function trucksFor(c, r, {self, kidCounts, counts}, mine, other = false) {
+  const carsFor = {}, classNums = {}, carOf = (id, kid, key) => { const x = (G.ST.cars || []).find(c => c.id === id), k = (c.classes || []).find(q => q.id === kid); if (!x) return null;
+    const num = k ? slotNumber(k, key, x, c, r) : carNum(x, G.ST.profile?.carNumber), cc = k && ccFor(k, c);
+    // A number typed for this class is remembered on the truck for next time.
+    if (cc && String(r.numFor?.[kid]?.[key] ?? '').trim() !== '') { const n = normNumber(num); if (n && n !== normNumber(carNum(x))) (classNums[x.id] ||= {})[cc.id] = n; }
+    const was = mine?.carsFor?.[kid]?.[key], desk = !other && !String(r.numFor?.[kid]?.[key] ?? '').trim() && deskCar(mine, kid, key, x.id); if (desk) return {...desk, name: x.name};
+    return {id: x.id, name: x.name, number: normNumber(num) ?? num, ...truckSnap(x), ...(was?.allowed && was.id === x.id ? {allowed: true} : {})}; };
+  Object.keys(counts).forEach(k => { const keys = [...Array.from({length: Number(self[k]) || 0}, (_, t) => `s${t}`), ...(kidCounts[k] || []).flatMap((n, j) => Array.from({length: Number(n) || 0}, (_, t) => `k${j}_${t}`))];
+    keys.forEach(key => { const id = r.carsFor?.[k]?.[key] || (key === 's0' ? r.cars?.[k] : ''), x = id ? carOf(id, k, key) : !other && deskCar(mine, k, key, ''); if (x) carsFor[k] = {...(carsFor[k] || {}), [key]: x}; }); });
+  return {carsFor, classNums};
+}
 // The entry this form makes for event c: {entry, nums, classNums, split, ssSnap}, or {err}. r = the form's answers (with
 // class choices keyed by c's class ids); mine = the driver's entry there now; usage = everyone else's places in its classes.
 // Used for this event, and for each other date ticked on the new form (opts.other: no Show & Shine, no rules tick check).
@@ -288,25 +331,13 @@ async function prepareEntry(c, r, {mine = null, usage = {}, other = false, kidId
   if (!r.adult || (F.setup && !r.setup) || (F.judge && !r.judge)) return bad('Please answer every question.');
   if (miss.length) return bad('Please answer: ' + miss.join(', '));
   if (isMinor() && !r.age13) return bad('Please certify that you are 13 or older. If you are 12 or under, a parent or guardian needs to register for you.');
-  // Who's entered where: the registrant's own entries, and each youth driver's (only when a parent is bringing them).
-  const nk = F.askYoung ? nKids(F) : 0, cap = perClass(F), self = {}, kidCounts = {};
-  (c.classes || []).forEach(k => { const m = Math.min(cap, Number(r.self?.[k.id]) || 0); if (m) self[k.id] = m;
-    const a = (r.kidCounts?.[k.id] || []).slice(0, nk).map(x => Math.min(cap, Number(x) || 0)); if (a.some(Boolean)) kidCounts[k.id] = a; });
-  const counts = totals(self, kidCounts, nk), total = Object.values(counts).reduce((a, n) => a + n, 0);
+  const pick = chosen(c, r), {nk, self, kidCounts, counts} = pick, total = Object.values(counts).reduce((a, n) => a + n, 0);
   if (!total) return bad('Choose at least one class.');
   const kidNames = r.kidConsent ? Array.from({length: nk}, (_, j) => nick(r.kidNames?.[j])) : [];
   // Each named youth driver keeps one id across events (saved with the parent's profile, matched by nickname), so
   // season standings follow the same kid every time. Unnamed youth drivers go by their place in the list.
   const kidIds = sameKids || G.youthIds(nk, kidNames);   // other dates reuse this event's ids, new youth drivers too
-  // The truck for each entry, with its name and number as they are now (results keep them even if the garage changes).
-  const carsFor = {}, classNums = {}, carOf = (id, kid, key) => { const x = (G.ST.cars || []).find(c => c.id === id), k = (c.classes || []).find(q => q.id === kid); if (!x) return null;
-    const num = k ? slotNumber(k, key, x, c, r) : carNum(x, G.ST.profile?.carNumber), cc = k && ccFor(k, c);
-    // A number typed for this class is remembered on the truck for next time.
-    if (cc && String(r.numFor?.[kid]?.[key] ?? '').trim() !== '') { const n = normNumber(num); if (n && n !== normNumber(carNum(x))) (classNums[x.id] ||= {})[cc.id] = n; }
-    const was = mine?.carsFor?.[kid]?.[key], desk = !other && !String(r.numFor?.[kid]?.[key] ?? '').trim() && deskCar(mine, kid, key, x.id); if (desk) return {...desk, name: x.name};
-    return {id: x.id, name: x.name, number: normNumber(num) ?? num, ...truckSnap(x), ...(was?.allowed && was.id === x.id ? {allowed: true} : {})}; };
-  Object.keys(counts).forEach(k => { const keys = [...Array.from({length: Number(self[k]) || 0}, (_, t) => `s${t}`), ...(kidCounts[k] || []).flatMap((n, j) => Array.from({length: Number(n) || 0}, (_, t) => `k${j}_${t}`))];
-    keys.forEach(key => { const id = r.carsFor?.[k]?.[key] || (key === 's0' ? r.cars?.[k] : ''), x = id ? carOf(id, k, key) : !other && deskCar(mine, k, key, ''); if (x) carsFor[k] = {...(carsFor[k] || {}), [key]: x}; }); });
+  const {carsFor, classNums} = trucksFor(c, r, pick, mine, other);
   // Trucks on a class's "not allowed" list can't be registered in it (an organizer can allow one at check-in).
   for (const k of c.classes || []) for (const x of Object.values(carsFor[k.id] || {})) { const v = fits(x, fitFor(k, ccFor(k, c)));
     if (v.banned) return bad(`${x.name || 'That truck'} can\u2019t be entered in ${k.name}: ${v.why}. Pick another truck for that class. If its model is wrong, fix it in My garage.`); }
@@ -355,4 +386,4 @@ async function calUpdate() {
   G.toast(err ? `Sent ${sent} updated invite${sent === 1 ? '' : 's'}. ${err}` : `Sent ${sent} updated calendar invite${sent === 1 ? '' : 's'}.`);
 }
 
-export {reg, register, isMinor, isAdultReg, ccFor, liveNumbers, regRedraw, spotsPill, submitReg, calKey, calUpdate};
+export {reg, register, isMinor, isAdultReg, ccFor, liveNumbers, regRedraw, spotsPill, submitReg, regCheck, calKey, calUpdate};

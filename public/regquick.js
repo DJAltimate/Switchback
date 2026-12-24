@@ -15,7 +15,7 @@ let Q = {};   // {cid, step: 'who' | 'trucks' | 'classes', hist: null while load
 let COPY = null;   // {cid, from: {contest, entry}}: "use the same answers" for another event
 const esc = s => G.esc(s), ST = () => G.ST;
 export const quickOn = c => !!c?.regNew;
-// g = register.js's own deps; h = its helpers: reg, redraw, radio, minorBox, parentBox, classPicker, totalHTML, perClass, isMinor
+// g = register.js's own deps; h = its helpers: reg, redraw, radio, minorBox, parentBox, classPicker, totalHTML, perClass, isMinor, saveButton
 export function initQuick(g, h) { G = g; H = h;
   document.addEventListener('click', e => { const t = e.target.closest?.('[data-rq]'); if (t) click(t).catch(x => { t.disabled = false; G.toast('Could not save: ' + (x.message || x)); }); });
 }
@@ -87,7 +87,7 @@ export function quickHTML({head, mine, wd, locked}) {
     ${F.freeAsk && F.freeAskLabel ? `<label class="f"><input type="checkbox" name="freeAsk" ${r.freeAsk ? 'checked' : ''}> ${esc(F.freeAskLabel)}</label>` : ''}
     ${fieldsHTML({fields: each}, r.answers, esc)}
     <label class="f"><input type="checkbox" name="ack" ${r.ack ? 'checked' : ''}> I have read the rules for the classes I chose.</label>
-    <p><button class="btn pri big" type="submit">${mine && !wd ? 'Update registration' : 'Submit registration'}</button></p>
+    ${H.saveButton(mine, wd)}
     ${mine && !wd ? (mine.present ? '<p class="sub">You\u2019re checked in. To withdraw now, see the check-in table.</p>' : '<p><button type="button" class="btn warn" data-a="withdraw">Withdraw from this event</button></p>') : ''}${msg}<div id="rqnext"></div></form>`;
 }
 const go = step => { Q.step = step; H.redraw(); document.getElementById('rf')?.scrollIntoView({block: 'start'}); };
