@@ -59,6 +59,16 @@ await open(`#/c/${cid}/info`); await page.evaluate(() => { const d = document.cr
 await page.check('#bg-shot'); await page.waitForFunction(() => !document.querySelector('#bg-shotst').textContent.includes('Taking'));
 check(await page.isVisible('#bg-shotimg'), 'a very long page still gets a picture'); await page.click('.bugc [data-bug=close]');
 
+// What is folded away stays out of the picture; what is unfolded is in it.
+const pink = async unfolded => {
+  await open(`#/c/${cid}/results`);
+  await page.evaluate(o => { document.querySelector('#foldtest')?.remove(); document.querySelector('main').insertAdjacentHTML('beforeend', `<details id="foldtest" ${o ? 'open' : ''}><summary>Rules</summary>loose words<div style="height:200px;background:#f0f"></div></details><div style="height:300px"></div>`); }, unfolded);
+  await page.check('#bg-shot'); await page.waitForSelector('#bg-shotimg:not([hidden])');
+  const n = await page.evaluate(async () => { const im = document.querySelector('#bg-shotimg'); await im.decode(); const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const x = c.getContext('2d'); x.drawImage(im, 0, 0); const d = x.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 200 && d[i + 1] < 80 && d[i + 2] > 200) n++; return n; });
+  await page.click('.bugc [data-bug=close]'); return n;
+};
+check(await pink(true) > 1000, 'an open section is in the picture'); check(await pink(false) === 0, 'a closed section is not drawn over the page');
+
 await open(`#/c/${cid}/results`); [said, b] = await send('no picture wanted');
 check(!b.shot && b.ctx.shot === 'not asked for' && !said.includes('screenshot'), 'no picture unless asked for');
 
