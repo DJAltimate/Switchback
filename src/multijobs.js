@@ -9,6 +9,7 @@
 import {listDocs, patchDoc, commit, queryEq, getDoc} from './gfs.js';
 import {listEntries} from './contacts.js';
 import {splitAnswers, joinAnswers} from '../public/lib/contacts.js';
+import {truckSnap} from '../public/lib/fit.js';
 import {regState, eventStart, fmtDays, fmtWhen} from '../public/lib/regwindow.js';
 import {classUsage, splitRequest} from '../public/lib/waitlist.js';
 import {mapChoices, formKey} from '../public/lib/multidate.js';
@@ -35,7 +36,7 @@ export function entryFromRequest(c, req, others, cars, now, old = null) {
   const carsFor = {};
   Object.entries(keep(e.carsFor)).forEach(([k, m]) => Object.entries(m || {}).forEach(([key, x]) => {
     const t = (cars || []).find(q => q.id === x?.id);
-    if (t) (carsFor[k] ||= {})[key] = {...x, name: t.name || x.name, build: t.build || '', scale: t.scale || ''};
+    if (t) (carsFor[k] ||= {})[key] = {...x, name: t.name || x.name, ...truckSnap(t)};
     else if (x?.id) notes.push(`${x.name || 'A truck'} isn\u2019t in your garage any more, so pick a truck for ${esc((c.classes.find(q => q.id === k) || {}).name || 'that class')} before check-in.`);
   }));
   e.carsFor = carsFor; e.cars = Object.fromEntries(Object.entries(carsFor).filter(([, m]) => m.s0).map(([k, m]) => [k, m.s0]));
@@ -50,6 +51,8 @@ export function entryFromRequest(c, req, others, cars, now, old = null) {
 export function entryForNewDate(from, to, tmpl, now) {
   const m = mapChoices(from, to, {self: tmpl.self, kidCounts: tmpl.kidCounts, carsFor: tmpl.carsFor, cars: tmpl.cars});
   if (!Object.keys(m.self).length && !Object.keys(m.kidCounts).length) return null;
+  // A truck an organizer allowed was allowed at that event only.
+  Object.values(m.carsFor).forEach(o => Object.entries(o).forEach(([key, x]) => { const {allowed, ...rest} = x || {}; o[key] = rest; }));
   const e = {...tmpl}; STAFF.forEach(k => delete e[k]); delete e.wait;
   Object.assign(e, {self: m.self, kidCounts: m.kidCounts, carsFor: m.carsFor, cars: Object.fromEntries(Object.entries(m.carsFor).filter(([, x]) => x.s0).map(([k, x]) => [k, x.s0])),
     counts: totals(m.self, m.kidCounts, Number(tmpl.young) || 0), present: false, free: 0, ts: now, autoAdded: now});

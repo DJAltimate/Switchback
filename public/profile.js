@@ -2,7 +2,7 @@ import {photoDate} from './lib/shine.js';
 import {eventStart} from './lib/regwindow.js';
 import {normNumber, numberError} from './lib/numbers.js';
 import {pedigreeFrom, mergePedigree, pedigreeLine, pedigreeSummary, validEmail} from './lib/pedigree.js';
-import {SCALES, BRANDS, OTHER, CUSTOM, SORTS, modelsOf, findModel, isBrand, truckFields, pendingMatch, sortTrucks} from './lib/trucks.js';
+import {SCALES, BRANDS, OTHER, CUSTOM, SORTS, listModel, modelsOf, findModel, isBrand, truckFields, pendingMatch, sortTrucks} from './lib/trucks.js';
 import {runLink, truckHistory} from './mystats.js';
 import {enteredEvents, newVisit, forgetEvents} from './myevents.js';
 import {buildField, readBuild, buildAsk, buildText, movedNotes} from './classfit.js';
@@ -148,7 +148,7 @@ async function loadTransfers(user) {
 // that differs from the list's, for the model it was chosen for.
 let PICK = {};
 function pickFrom(c) {
-  const p = c?.brand ? c : pendingMatch(c) || {brand: '', kit: '', body: ''}, listed = isBrand(p.brand), known = findModel(p.brand, p.kit);
+  const p = c?.brand ? listModel(c) : pendingMatch(c) || {brand: '', kit: '', body: ''}, listed = isBrand(p.brand), known = findModel(p.brand, p.kit);
   return {brand: !p.brand ? '' : p.brand === CUSTOM ? '_custom' : listed ? p.brand : '_other', brandT: listed || [OTHER, CUSTOM].includes(p.brand) ? '' : p.brand,
     kit: known ? known.name : p.kit ? '_other' : '', kitT: known ? '' : p.kit || '', body: p.body || '', scale: c?.scale || p.scale || '', keep: known && c?.scale && c.scale !== known.scale ? {kit: known.name, scale: c.scale} : null};
 }

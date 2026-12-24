@@ -15,7 +15,7 @@ import {KINDS, kindName} from './lib/prizes.js';
 import {walkLinksCard, watchAsks} from './walklinks.js';
 import {initMyRegs, myRegsHTML} from './myregs.js';
 import {initReturning, returningCard} from './returning.js';
-import {fitFields, readFit, classFitText} from './classfit.js';
+import {fitFields, readFit, fitGap, classFitText} from './classfit.js';
 import {oneName, classCounts, compClassesFrom, compClassList, normName} from './lib/classes.js';
 import {roleAt, can as canRole, isOrganizer, memberId, memberRecord, validEmail, PERM_GROUPS, PRESETS, presetOf, permLabel, untilAfter, modActive} from './lib/roles.js';
 import {betaPlan, DEFAULT_TIERS, LIMIT_KEYS, limitsOf, canAddEvent, eventUsage, usageLevel} from './lib/plans.js';
@@ -491,7 +491,7 @@ export function compPage(app, unsubs, compId) {
     if (!c) { app.innerHTML = COMPS.length ? '<h1>Competition not found</h1><a href="#/">Back to events</a>' : G.sk(3); return; }
     if (staff) { migrateSeasons(c); migrateClasses(c); seedNumbers(c); watchNumbers(c.id); }
     G.theme(c.theme || ''); readRulesForm(); readRulesetForm();
-    if (staff && !rsOn) { rsOn = true; unsubs.push(watchAsks(compId, () => compRedraw?.())); unsubs.push(watchForComp(compId, !!u?.admin, () => compRedraw?.())); }
+    if (staff && !rsOn) { rsOn = true; unsubs.push(watchAsks(compId, () => { readClassForm(); compRedraw?.(); })); unsubs.push(watchForComp(compId, !!u?.admin, () => { readClassForm(); compRedraw?.(); })); }
     const vis = e => {const s = seasonById(contestSeasonId(e)); return staff || (e.published && (!s || s.published)); };
     const evs = listOrder((G.contests() || []).filter(e => e.compId === compId && vis(e)));
     const when = SEASONVIEW['k:' + compId] || 'current', groups = seasonGroups(compId, evs, when, staff);
@@ -510,7 +510,8 @@ export function compPage(app, unsubs, compId) {
     loadSeason(c, se, (G.contests() || []).filter(e => e.compId === compId));
     if (want && !scrolled) { scrolled = true; setTimeout(() => document.getElementById('standings')?.scrollIntoView(), 50); }
   };
-  draw(); unsubs.push(onComps(draw)); unsubs.push(G.onContests(draw)); unsubs.push(watchSponsors(compId)); unsubs.push(onSponsors(id => { if (id === compId) draw(); }));
+  const live = () => { readClassForm(); draw(); };   // other people's changes: keep what is typed in the class form
+  draw(); unsubs.push(onComps(live)); unsubs.push(G.onContests(live)); unsubs.push(watchSponsors(compId)); unsubs.push(onSponsors(id => { if (id === compId) live(); }));
   compRedraw = draw; unsubs.push(() => { compRedraw = null; GRDRAFT = null; PUSH = null; });
 }
 let compRedraw = null;
@@ -586,8 +587,8 @@ async function applyPush() {
 }
 document.addEventListener('change', e => { const t = e.target; if (!PUSH || !t.dataset?.push) return; PUSH.on[t.dataset.push] = t.checked; compRedraw?.(); });
 // Reads the class form back into the draft (so adding or removing a row keeps what was typed).
-const readClassForm = () => { if (!CLDRAFT) return; const v = (cls, i) => document.querySelector(`.${cls}[data-i="${i}"]`)?.value ?? '';
-  CLDRAFT[1] = CLDRAFT[1].map((k, i) => ({...k, name: v('cl-name', i), fit: readFit(k, i), feeAdult: Number(v('cl-fa', i)) || 0, feeYoung: Number(v('cl-fy', i)) || 0, rules: v('cl-rules', i)})); };
+const readClassForm = done => { if (!CLDRAFT) return; const v = (cls, i) => document.querySelector(`.${cls}[data-i="${i}"]`)?.value ?? '';
+  CLDRAFT[1] = CLDRAFT[1].map((k, i) => (!document.querySelector(`.cl-name[data-i="${i}"]`) ? k : {...k, name: v('cl-name', i), fit: readFit(k, i, done), feeAdult: Number(v('cl-fa', i)) || 0, feeYoung: Number(v('cl-fy', i)) || 0, rules: v('cl-rules', i)})); };
 
 // ---- car numbers (organizers) ----
 // The first claims come from past results (first driver with each number in each class); after that drivers claim
@@ -818,7 +819,7 @@ export async function orgClick(e) {
   if (t.dataset.o === 'clcancel') { CLDRAFT = null; compRedraw?.(); return; }
   if (t.dataset.o === 'cladd') { readClassForm(); CLDRAFT[1].push({id: '', name: '', scale: '', feeAdult: 10, feeYoung: 5, rules: ''}); compRedraw?.(); setTimeout(() => [...document.querySelectorAll('.cl-name')].pop()?.focus(), 30); return; }
   if (t.dataset.o === 'cldel') { readClassForm(); const k = CLDRAFT[1][Number(t.dataset.i)]; if (k?.id && !confirm(`Remove ${k.name || 'this class'} from the competition? Events that already run it keep it as an event-only class.`)) return; CLDRAFT[1].splice(Number(t.dataset.i), 1); compRedraw?.(); return; }
-  if (t.dataset.o === 'clsave') { readClassForm(); const list = compClassList(CLDRAFT[1]); if (typeof list === 'string') return G.toast(list);
+  if (t.dataset.o === 'clsave') { const gap = fitGap(); if (gap) return G.toast(gap); readClassForm(true); const list = compClassList(CLDRAFT[1]); if (typeof list === 'string') return G.toast(list);
     const ids = new Set(); list.forEach(k => { let id = k.id, n = 2; while (ids.has(id)) id = k.id + '-' + n++; k.id = id; ids.add(id); });
     const before = compById(t.dataset.c)?.classes || [];
     try { await G.db().set('competitions/' + t.dataset.c, {classes: list, classesMigrated: true}); CLDRAFT = null; G.toast('Classes saved.'); } catch (x) { G.toast('Could not save: ' + (x.message || x)); return; }

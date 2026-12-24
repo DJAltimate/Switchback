@@ -1,5 +1,6 @@
 // Run control tab: the queue on each course, calling and starting runs, judges on duty.
 // Moved out of app.js unchanged; app.js passes in what it owns through G (live getters).
+import {truckSnap} from './lib/fit.js';
 import {DEMO} from './lib/store.js';
 import {blog} from './bugs.js';
 import {deriveQueue} from './lib/queue.js';
@@ -68,7 +69,7 @@ async function setTruck(t) {
   let c;
   if (t.value === '_other') { const n = await ask({title: 'Car number', message: `Number of the truck for ${s.label} in ${s.k.name}`, placeholder: 'e.g. 42', ok: 'Use this number'}); if (n === null) { ckList(); return; } c = {id: '', name: '', number: String(n).replace(/[^\w-]/g, '').slice(0, 4)}; }
   else c = entryTrucks(e).find(x => x.id === t.value) || {id: '', name: '', number: e.carNumber || ''};
-  c = {...c, build: c.build || '', scale: c.scale || '', moved: !!c.moved};   // a merge save would keep the last truck's
+  c = {...c, ...truckSnap(c), moved: !!c.moved, allowed: false};   // a merge save would keep the last truck's
   const key = carKey(slotWho(e, s.k.id, s.i));
   await G.db.set(`contests/${G.ST.cid}/entries/${e.id}`, {carsFor: {[s.k.id]: {[key]: c}}});
   await G.patchRun({...e, carsFor: {...(e.carsFor || {}), [s.k.id]: {...(e.carsFor?.[s.k.id] || {}), [key]: c}}}, s, {carId: c.id || '', carName: c.name || '', carNumber: String(c.number || e.carNumber || '')});

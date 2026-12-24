@@ -1,16 +1,19 @@
 // Box stock or modified trucks, and which trucks fit which class (the logic is in lib/fit.js). The parts shown in
 // My garage, on the registration form's truck picker and on the competition's Classes card.
-import {SCALES} from './lib/trucks.js';
+import {SCALES, BRANDS, modelsOf, findModel} from './lib/trucks.js';
 import {BUILDS, buildText, cleanBuild, cleanFit, fitOf, guessFit, fits, fitText, groupTrucks, stockHint} from './lib/fit.js';
 let G = {};
 const esc = s => G.esc(s);
 // deps: db, user, esc, toast, state (the open event: cars), compClass(event class) = the competition class or null,
 // redrawReg = draw the registration form's classes again
 export function initFit(deps) { G = deps;
-  document.addEventListener('click', e => { const t = e.target.closest?.('[data-fitbuild]'); if (t) setBuild(t).catch(x => { t.disabled = false; G.toast('Could not save: ' + (x.message || x)); }); }); }
+  document.addEventListener('click', e => { const t = e.target.closest?.('[data-fitbuild]'); if (t) setBuild(t).catch(x => { t.disabled = false; G.toast('Could not save: ' + (x.message || x)); }); });
+  document.addEventListener('change', e => { if (e.target.matches?.('.fitcar select')) rowChanged(e.target); });
+  document.addEventListener('click', e => { const t = e.target.closest?.('[data-fc]'); if (t) rowButton(t); }); }
 
 // The competition's setting for an event's class; an event-only class goes by its name.
-export const fitFor = k => { const cc = G.compClass(k); return cc?.fit ? fitOf(cc) : fitOf({name: k.name}); };
+// cc = its competition class, when it's not the open event's.
+export const fitFor = (k, cc = G.compClass(k)) => (cc?.fit ? fitOf(cc) : fitOf({name: k.name}));
 
 // ---- one-tap answer, in the garage and on the registration form ----
 const buildButtons = id => BUILDS.map(([v, t]) => `<button type="button" class="btn sm" data-fitbuild="${v}" data-id="${esc(id)}">${t}</button>`).join('');
@@ -44,9 +47,9 @@ document.addEventListener('click', e => { const t = e.target.closest?.('[data-se
 const cap = s => s[0].toUpperCase() + s.slice(1);
 export function truckOptions(cars, k, v, lab) {
   const g = groupTrucks(cars, fitFor(k)), opt = ({car}) => `<option value="${esc(car.id)}" ${v === car.id ? 'selected' : ''}>${esc(lab(car))}</option>`;
-  if (!g.ask.length && !g.no.length) return g.yes.map(opt).join('');
+  if (!g.ask.length && !g.no.length && !g.ban.length) return g.yes.map(opt).join('');
   const box = (label, l) => (l.length ? `<optgroup label="${label}">${l.map(opt).join('')}</optgroup>` : '');
-  return box('Fits this class', g.yes) + box('Might fit', g.ask) + box('Doesn\u2019t fit this class', g.no);
+  return box('Fits this class', g.yes) + box('Might fit', g.ask) + box('Doesn\u2019t fit this class', g.no) + box('Not allowed in this class', g.ban).replace(/<option /g, '<option disabled ');
 }
 // The only truck that surely fits and isn't taken by another entry in the class, to start with.
 export function onlyTruck(cars, k, taken) { const l = groupTrucks(cars, fitFor(k)).yes.filter(x => !taken.includes(x.car.id)); return l.length === 1 ? l[0].car.id : ''; }
@@ -55,33 +58,72 @@ export function truckNote(car, k) {
   const r = car ? fits(car, fitFor(k)) : {ok: true}; if (r.ok) return '';
   if (r.ask === 'build') return `<div class="note fitnote">Is <b>${esc(car.name)}</b> box stock? This class is box stock only. <span class="sub">${stockHint(car.scale)}</span><div class="row">${buildButtons(car.id).replace(/<button[^>]*data-fitbuild="unsure"[^>]*>.*?<\/button>/, car.build === 'unsure' ? '' : '$&')}</div>${car.build === 'unsure' ? '<span class="sub">You said you\u2019re not sure. That\u2019s fine: tech will tell you at check-in.</span>' : ''}</div>`;
   if (r.ask === 'scale') return `<div class="note fitnote">We don\u2019t know <b>${esc(car.name)}</b>\u2019s scale. Set it in <a href="#/me">My garage</a> so we can check that it fits.</div>`;
+  if (r.banned) return `<div class="note fitnote warnline"><b>${esc(car.name)}</b> can\u2019t be entered here: ${esc(r.why)}. Pick another truck. If its model is wrong, fix it in <a href="#/me">My garage</a>.</div>`;
   return `<div class="note fitnote warnline"><b>${esc(car.name)}</b> may not be allowed: ${esc(r.why)}. You can still pick it, and tech decides at check-in.</div>`;
 }
-export const fitLine = (k, cars) => { const f = fitFor(k); if (!f.scales.length && f.build === 'any' && !f.only && !f.not) return '';
+export const fitLine = (k, cars) => { const f = fitFor(k); if (!f.scales.length && f.build === 'any' && !f.only.length && !f.not.length) return '';
   return `<div class="sub fitline">Trucks: ${esc(fitText(f))}${cars?.length && !groupTrucks(cars, f).yes.length && !groupTrucks(cars, f).ask.length ? '. None of the trucks in your garage fit.' : ''}</div>`; };
 
 // ---- check-in: what the driver said about the truck, and whether it fits ----
 export function checkinNote(car, k) {
-  if (!car?.id) return ''; const f = fitFor(k), known = car.build !== undefined || car.scale; if (!known) return '';
+  if (!car?.id) return ''; const f = fitFor(k), known = car.build !== undefined || car.scale || car.model; if (!known) return '';
   const said = car.moved ? 'moved here at check-in' : f.build === 'stock' ? (car.build === 'stock' ? 'driver says box stock' : car.build === 'modified' ? '' : 'driver didn\u2019t say if it\u2019s box stock') : '';
   const r = fits(car, f);
-  return (said ? `<span class="sub">${said}</span> ` : '') + (r.ok === false ? `<span class="pill w">${esc(cap(r.why))}</span>` : '');
+  return (said ? `<span class="sub">${said}</span> ` : '') + (car.allowed ? '<span class="sub">allowed here by an organizer</span> ' : '') + (r.ok === false ? `<span class="pill w">${esc(cap(r.why))}</span>` : '');
 }
 
 // ---- competition page: the Classes form ----
 export const classFitText = k => esc(fitText(fitOf(k)));
 export function fitFields(k, i) {
-  const f = fitOf(k);
+  const f = fitOf(k), l = w => carRows(k.fit && Array.isArray(k.fit[w]) ? k.fit[w] : f[w], w);
   return `<fieldset class="fitset"><legend>Which trucks fit</legend><div class="row wrap">${SCALES.map(s => `<label class="tick"><input type="checkbox" class="cl-sc" data-i="${i}" value="${s}" ${f.scales.includes(s) ? 'checked' : ''}> ${s}</label>`).join('')}</div>
     <p class="sub">Tick none to allow every scale.</p>
     <label class="f2">Box stock or modified<select class="cl-build" data-i="${i}"><option value="any">Both allowed</option><option value="stock" ${f.build === 'stock' ? 'selected' : ''}>Box stock only</option></select></label>
-    <label class="f">Models not allowed <span class="muted">(optional)</span></label><input type="text" class="cl-not" data-i="${i}" maxlength="300" value="${esc(f.not)}" placeholder="e.g. Capra, Ascent 18 Apex">
-    <label class="f">Only these models <span class="muted">(optional)</span></label><input type="text" class="cl-only" data-i="${i}" maxlength="300" value="${esc(f.only)}" placeholder="Leave blank for any model"></fieldset>`;
+    <div class="f">Trucks not allowed <span class="muted">(optional)</span></div><p class="sub">Drivers can\u2019t register these in this class. An organizer can still allow one at check-in.</p>
+    <div class="fitcars" data-list="not" data-i="${i}">${l('not')}</div>
+    <div class="f">Only these trucks <span class="muted">(optional)</span></div><p class="sub">Leave empty for any truck. Others get a warning, and tech decides at check-in.</p>
+    <div class="fitcars" data-list="only" data-i="${i}">${l('only')}</div></fieldset>`;
+}
+// The truck lists: the garage's brand and model menus, one row per truck, with + and \u2212. While the form is open a row is
+// what its boxes say: {b: brand or '_other', k: model, '_any' or '_other', t: typed text}, each '' until chosen.
+const rowOf = x => ('b' in x ? x : !x.brand ? {b: '_other', k: '', t: x.kit} : !x.kit ? {b: x.brand, k: '_any', t: ''} : findModel(x.brand, x.kit) ? {b: x.brand, k: x.kit, t: ''} : {b: x.brand, k: '_other', t: x.kit});
+const carOfRow = r => (r.b === '_other' ? {brand: '', kit: r.t} : {brand: r.b, kit: r.k === '_any' ? '' : r.k === '_other' ? r.t : r.k});
+const rowGap = r => (!r.b ? '' : r.b === '_other' ? (r.t.trim() ? '' : 'Type the truck') : !r.k ? `Choose the ${r.b} model, or \u201cAny model\u201d` : r.k === '_other' && !r.t.trim() ? `Type the ${r.b} model` : '');
+function carRows(list, which) {
+  const o = (v, t, on) => `<option value="${esc(v)}" ${v === on ? 'selected' : ''}>${esc(t)}</option>`, opts = (l, on) => l.map(m => o(m.name, m.name, on)).join('');
+  return list.map(rowOf).map((r, n) => {
+    const ms = modelsOf(r.b), now = ms.filter(m => !m.older), old = ms.filter(m => m.older), text = ph => `<input type="text" class="fc-t" maxlength="60" aria-label="${ph}" placeholder="${ph}" value="${esc(r.t)}">`;
+    return `<div class="fitcar" data-n="${n}"><select class="fc-b" aria-label="Brand">${o('', 'Brand\u2026', r.b)}${BRANDS.map(b => o(b, b, r.b)).join('')}${o('_other', 'Other brand', r.b)}</select>
+      ${r.b === '_other' ? text('Type the truck') : `<select class="fc-k" aria-label="Model" ${r.b ? '' : 'disabled'}>${o('', 'Model\u2026', r.k)}${o('_any', 'Any model', r.k)}${old.length ? `<optgroup label="Current">${opts(now, r.k)}</optgroup><optgroup label="Older">${opts(old, r.k)}</optgroup>` : opts(now, r.k)}${o('_other', 'Other', r.k)}</select>`}
+      <button type="button" class="btn sm" data-fc="del" aria-label="Remove this truck">\u2212</button>${r.b !== '_other' && r.k === '_other' ? text('Type the model') : ''}</div>`; }).join('')
+    + `<button type="button" class="btn sm" data-fc="add">+ ${which === 'not' ? 'Add a truck that isn\u2019t allowed' : 'Add a truck'}</button>`;
+}
+const readRows = box => [...box.querySelectorAll('.fitcar')].map(el => { const v = c => el.querySelector(c)?.value || ''; return {b: v('.fc-b'), k: v('.fc-k'), t: v('.fc-t')}; });
+const drawRows = (box, rows) => { box.innerHTML = carRows(rows, box.dataset.list); };
+function rowChanged(t) {
+  const box = t.closest('.fitcars'), n = Number(t.closest('.fitcar').dataset.n), rows = readRows(box), brand = t.classList.contains('fc-b');
+  if (brand) Object.assign(rows[n], {k: '', t: ''});
+  drawRows(box, rows); const el = box.querySelector(`.fitcar[data-n="${n}"]`);
+  (rows[n].b === '_other' || rows[n].k === '_other' ? el.querySelector('.fc-t') : el.querySelector(brand ? '.fc-b' : '.fc-k'))?.focus({preventScroll: true});
+}
+function rowButton(t) {
+  const box = t.closest('.fitcars'), rows = readRows(box), add = t.dataset.fc === 'add';
+  if (add) rows.push({b: '', k: '', t: ''}); else rows.splice(Number(t.closest('.fitcar').dataset.n), 1);
+  drawRows(box, rows); (add ? [...box.querySelectorAll('.fc-b')].pop() : box.querySelector('[data-fc=add]')).focus({preventScroll: true});
+}
+// A truck that is only half chosen: says what's missing and goes there. '' when all is well. Empty rows are left out.
+export function fitGap() {
+  for (const box of document.querySelectorAll('.fitcars')) for (const [n, r] of readRows(box).entries()) { const gap = rowGap(r); if (!gap) continue;
+    const el = box.querySelector(`.fitcar[data-n="${n}"]`), at = el.querySelector('.fc-t') || el.querySelector('.fc-k'); at.scrollIntoView({block: 'center'}); at.focus({preventScroll: true}); return gap + ', or tap \u2212 to remove that truck.'; }
+  return '';
 }
 // What the form says. A class nobody has set keeps going by its name, until something here differs from that.
-export function readFit(k, i) {
+// done = saving; before that, rows still being filled in are kept as they are, for a redraw.
+export function readFit(k, i, done) {
   const q = c => document.querySelector(`.${c}[data-i="${i}"]`); if (!q('cl-build')) return k.fit;
-  const f = cleanFit({scales: [...document.querySelectorAll(`.cl-sc[data-i="${i}"]:checked`)].map(x => x.value), build: q('cl-build').value, only: q('cl-only').value, not: q('cl-not').value});
-  return !k.fit && JSON.stringify(f) === JSON.stringify(guessFit(k.name)) ? undefined : f;
+  const rows = w => readRows(document.querySelector(`.fitcars[data-list="${w}"][data-i="${i}"]`)), form = {scales: [...document.querySelectorAll(`.cl-sc[data-i="${i}"]:checked`)].map(x => x.value), build: q('cl-build').value};
+  if (!done) return {...form, only: rows('only'), not: rows('not'), guess: !k.fit || !!k.fit.guess};
+  const f = cleanFit({...form, only: rows('only').map(carOfRow), not: rows('not').map(carOfRow)});
+  return (!k.fit || k.fit.guess) && JSON.stringify(f) === JSON.stringify(guessFit(k.name)) ? undefined : f;
 }
 export {buildText};

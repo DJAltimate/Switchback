@@ -13,7 +13,8 @@ import {totals, nick} from './lib/youth.js';
 import {calEvents, icsText, googleLinks} from './lib/ics.js';
 import {tzOf, eventDays, regState, regLine, fmtWhen, closeShown} from './lib/regwindow.js';
 import {ssRegInit, ssRegHTML, ssCheck, ssSnapshot, ssSaveFromForm} from './showshine.js';
-import {truckOptions, truckNote, onlyTruck, fitLine} from './classfit.js';
+import {truckOptions, truckNote, onlyTruck, fitLine, fitFor} from './classfit.js';
+import {fits, truckSnap} from './lib/fit.js';
 import {initQuick, quickOn, quickStart, quickHTML, quickSubmit, quickNext} from './regquick.js';
 import {syncReg} from './regsync.js';
 import {initDates, moreDatesCheck, moreDatesSave} from './multidate.js';
@@ -107,6 +108,8 @@ function classPicker(F) {
       ${any > 0 && k.rules ? `<details><summary>Rules for ${G.esc(k.name)}</summary><div class="rules">${G.esc(k.rules)}</div></details>` : ''}</div>`;
   }).join('');
 }
+// The garage, with a truck an organizer allowed in this entry at check-in marked as such.
+const okCars = (kid, key) => { const x = G.ST.mine?.carsFor?.[kid]?.[key]; return x?.allowed ? G.ST.cars.map(c => (c.id === x.id ? {...c, allowed: true} : c)) : G.ST.cars; };
 // One truck picker per entry. The same truck can run for more than one driver ("shared with ...").
 function carPickers(k, mine, kc) {
   if (!G.ST.cars?.length) return '';
@@ -120,9 +123,9 @@ function carPickers(k, mine, kc) {
   const pick = reg.carsFor?.[k.id] || {}, dflt = G.ST.profile?.carNumber || '';
   const lab = x => `${carNum(x, dflt) ? '#' + carNum(x, dflt) + ' ' : ''}${x.name}`;
   return `<div class="carpicks">${rows.map(r => { const v = pick[r.key] || (r.key === 's0' ? reg.cars?.[k.id] || '' : ''), shared = v ? rows.filter(o => o.key !== r.key && (pick[o.key] || (o.key === 's0' ? reg.cars?.[k.id] : '')) === v).map(o => o.who) : [];
-    const car = v && G.ST.cars.find(x => x.id === v), cc = ccFor(k), own = reg.numFor?.[k.id]?.[r.key];
+    const cars = okCars(k.id, r.key), car = v && cars.find(x => x.id === v), cc = ccFor(k), own = reg.numFor?.[k.id]?.[r.key];
     const numIn = car && cc ? `<label class="sub numin"># in ${G.esc(k.name)} <input inputmode="numeric" maxlength="3" data-rnum="${k.id}" data-key="${r.key}" value="${G.esc(own ?? car.classNumbers?.[cc.id] ?? '')}" placeholder="${G.esc(carNum(car, dflt))}"></label>` : '';
-    return `<div class="regrow carrow"><span class="sub">${G.esc(r.who)}: truck</span><select data-rcar="${k.id}" data-key="${r.key}"><option value="">Not picked yet</option>${truckOptions(G.ST.cars, k, v, lab)}</select>${numIn}</div>${truckNote(car, k)}${numIn ? `<div class="numnote" data-nn="${k.id}|${r.key}"></div>` : ''}${shared.length ? `<div class="sharednote">Shared with ${G.esc(shared.join(', '))}</div>` : ''}`; }).join('')}</div>`;
+    return `<div class="regrow carrow"><span class="sub">${G.esc(r.who)}: truck</span><select data-rcar="${k.id}" data-key="${r.key}"><option value="">Not picked yet</option>${truckOptions(cars, k, v, lab)}</select>${numIn}</div>${truckNote(car, k)}${numIn ? `<div class="numnote" data-nn="${k.id}|${r.key}"></div>` : ''}${shared.length ? `<div class="sharednote">Shared with ${G.esc(shared.join(', '))}</div>` : ''}`; }).join('')}</div>`;
 }
 // The competition class an event class races for numbers in (none for event-only classes or one-off events).
 function ccFor(k, c = G.ST.c) {
@@ -300,10 +303,13 @@ async function prepareEntry(c, r, {mine = null, usage = {}, other = false, kidId
     const num = k ? slotNumber(k, key, x, c, r) : carNum(x, G.ST.profile?.carNumber), cc = k && ccFor(k, c);
     // A number typed for this class is remembered on the truck for next time.
     if (cc && String(r.numFor?.[kid]?.[key] ?? '').trim() !== '') { const n = normNumber(num); if (n && n !== normNumber(carNum(x))) (classNums[x.id] ||= {})[cc.id] = n; }
-    const desk = !other && !String(r.numFor?.[kid]?.[key] ?? '').trim() && deskCar(mine, kid, key, x.id); if (desk) return {...desk, name: x.name};
-    return {id: x.id, name: x.name, number: normNumber(num) ?? num, build: x.build || '', scale: x.scale || ''}; };
+    const was = mine?.carsFor?.[kid]?.[key], desk = !other && !String(r.numFor?.[kid]?.[key] ?? '').trim() && deskCar(mine, kid, key, x.id); if (desk) return {...desk, name: x.name};
+    return {id: x.id, name: x.name, number: normNumber(num) ?? num, ...truckSnap(x), ...(was?.allowed && was.id === x.id ? {allowed: true} : {})}; };
   Object.keys(counts).forEach(k => { const keys = [...Array.from({length: Number(self[k]) || 0}, (_, t) => `s${t}`), ...(kidCounts[k] || []).flatMap((n, j) => Array.from({length: Number(n) || 0}, (_, t) => `k${j}_${t}`))];
     keys.forEach(key => { const id = r.carsFor?.[k]?.[key] || (key === 's0' ? r.cars?.[k] : ''), x = id ? carOf(id, k, key) : !other && deskCar(mine, k, key, ''); if (x) carsFor[k] = {...(carsFor[k] || {}), [key]: x}; }); });
+  // Trucks on a class's "not allowed" list can't be registered in it (an organizer can allow one at check-in).
+  for (const k of c.classes || []) for (const x of Object.values(carsFor[k.id] || {})) { const v = fits(x, fitFor(k, ccFor(k, c)));
+    if (v.banned) return bad(`${x.name || 'That truck'} can\u2019t be entered in ${k.name}: ${v.why}. Pick another truck for that class. If its model is wrong, fix it in My garage.`); }
   if (!r.ack) return bad('Please confirm you read the rules.');
   // Car numbers: 1 to 999, and one driver per number in each competition class (first claim wins).
   const nums = await numberCheck(c, counts, self, kidCounts, carsFor, kidIds, kidNames, `${r.first.trim()} ${r.last.trim()}`); if (typeof nums === 'string') return bad(nums);

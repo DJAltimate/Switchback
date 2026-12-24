@@ -25,7 +25,7 @@ const LIST = {
   'Hobby Plus': {'1/18': ['CR18P|CR18P Arktos 6x6|CR18P EVO|CR18P EVO 2|CR18P EVO Pro|CR18P Pro|CR18P Terranaut 8x8', 'CR18'], '1/24': ['', 'CR24']},
   'HPI Racing': {'1/10': ['Venture', 'Crawler King|Venture FJ Cruiser'], '1/18': ['Venture18|Venture18 CC|Venture18 U4']},
   'RC4WD': {'1/10': ['Bully II|C2X|Gelande II|Miller Motorsports Pro Rock Racer|Trail Finder 2|Trail Finder 2 LWB'], '1/18': ['Gelande II (1/18)'], '1/24': ['', 'Trail Finder 2 (1/24)']},
-  'Redcat Racing': {'1/6': ['Vertex-6'], '1/10': ['Ascent|Ascent Fusion|Everest-10|Everest Gen7|Gen9 Scout 800A|Ridgerock|Vertex-10|Vertex-10W', 'Gen8 Scout II|Wendigo'], '1/16': ['', 'Everest-16'], '1/18': ['Ascent-18'], '1/32': ['Ascent-32']},
+  'Redcat Racing': {'1/6': ['Vertex-6'], '1/10': ['Ascent|Ascent Fusion|Everest-10|Everest Gen7|Gen9 Scout 800A|Ridgerock|Vertex-10|Vertex-10W', 'Gen8 Scout II|Wendigo'], '1/16': ['', 'Everest-16'], '1/18': ['Ascent-18|Ascent-18 Apex'], '1/32': ['Ascent-32']},
   'Rlaarlo': {'1/7': ['JK07 Pro|MK-07|TK-07|UM07 Unimog']},
   'Traxxas': {'1/10': ['TRX-4|TRX-4 High Trail|TRX-4 Sport|TRX-6'], '1/18': ['TRX-4M|TRX-4M High Trail|TRX-4MT|TXC-4M']},
   'UDI RC': {'1/18': ['Bharal|UCX18 Land Cruiser'], '1/24': ['Snow Leopard|UCX24']},
@@ -44,6 +44,11 @@ export function truckText({brand, kit, body}) {
   if (brand === CUSTOM) return [`${CUSTOM}${kit ? ` (${kit} chassis)` : ''}`, body].filter(Boolean).join(' ');
   return [brand === OTHER ? '' : brand, kit, body].filter(Boolean).join(' ');
 }
+// A truck saved as an Ascent-18 with "Apex" typed as its version, from before the Apex was in the list, is an Ascent-18 Apex.
+export function listModel(c) {
+  if (c?.brand !== 'Redcat Racing' || c.kit !== 'Ascent-18' || !/\bapex\b/i.test(c.body || '')) return c;
+  return {...c, kit: 'Ascent-18 Apex', body: c.body.replace(/\bapex\b/i, ' ').replace(/\s+/g, ' ').trim()};
+}
 const tidy = (s, n) => String(s || '').trim().replace(/\s+/g, ' ').slice(0, n);
 
 // What to save, from the form's (or a match's) choices. A typed brand or model that is on the list is saved with the
@@ -53,7 +58,8 @@ export function truckFields({brand, kit, body, scale, keepScale}) {
   let b = tidy(brand, 40), k = tidy(kit, 60);
   b = BRANDS.find(x => same(x, b)) || b;
   k = modelsOf(b).find(m => same(m.name, k))?.name || k;
-  const known = findModel(b, k), d = {brand: b, kit: k, body: tidy(body, 60), typed: !known, scale: keepScale || known?.scale || scale || ''};
+  const now = listModel({brand: b, kit: k, body: tidy(body, 60)}); k = now.kit;
+  const known = findModel(b, k), d = {brand: b, kit: k, body: now.body, typed: !known, scale: keepScale || known?.scale || scale || ''};
   return {...d, model: truckText(d)};
 }
 
@@ -64,10 +70,10 @@ const BRAND_WORDS = {'Axial': ['axial', 'axialracing'], 'Carisma': ['carisma'], 
 // Other ways people write a model. One word can mean two sizes ("Capra"): the scale then decides.
 const ALSO = {'SCX10 II': ['scx102'], 'SCX10 III': ['scx103'], 'AXP8 Gilamon': ['axp8', 'gilamon'], 'RBX10 Ryft': ['rbx10', 'ryft'], 'RR10 Bomber': ['rr10', 'bomber'], 'UTB10 Capra': ['utb10', 'capra'], 'UTB18 Capra': ['utb18', 'capra'],
   'FX118 Fury Wagon': ['fx118', 'furywagon'], 'Krawl 30': ['krawl'], 'Gelande II (1/18)': ['gelandeii', 'gelande2', 'gelande'], 'Gelande II': ['gelande2', 'gelande'], 'Trail Finder 2': ['tf2'], 'Trail Finder 2 (1/24)': ['trailfinder2', 'tf2'], 'Trail Finder 2 LWB': ['tf2lwb'],
-  'Everest Gen7': ['gen7'], 'Gen8 Scout II': ['gen8'], 'Gen9 Scout 800A': ['gen9'], 'UM07 Unimog': ['um07'], 'JK07 Pro': ['jk07'], 'VS4-10 Phoenix': ['phoenix'], 'URB Moonbuggy': ['urb', 'moonbuggy'], 'UCX18 Land Cruiser': ['ucx18'],
+  'Ascent-18 Apex': ['ascentapex', 'apex'], 'Everest Gen7': ['gen7'], 'Gen8 Scout II': ['gen8'], 'Gen9 Scout 800A': ['gen9'], 'UM07 Unimog': ['um07'], 'JK07 Pro': ['jk07'], 'VS4-10 Phoenix': ['phoenix'], 'URB Moonbuggy': ['urb', 'moonbuggy'], 'UCX18 Land Cruiser': ['ucx18'],
   'EMO X': ['emox'], 'FCX10 Mod': ['fcx10'], 'CR18P Mod': ['cr18p'], 'FCX18 II Mod': ['fcx18ii', 'fcx182'], 'FCX18S Mod': ['fcx18s'], 'FCX24M Mod': ['fcx24m'], 'FCX24S Mod': ['fcx24s'], 'FCX18 II': ['fcx182']};
 // These words only mean the model when the brand is written too ("Venture", "Pro Rock Racer"...).
-const NEEDS_BRAND = new Set(['venture', 'ascent', 'phoenix', 'bomber', 'gen7', 'gen8', 'gen9', 'urb', 'bharal', 'snowleopard', 'wraith', 'yeti', 'enduro', 'krawl']);
+const NEEDS_BRAND = new Set(['venture', 'ascent', 'ascentapex', 'apex', 'phoenix', 'bomber', 'gen7', 'gen8', 'gen9', 'urb', 'bharal', 'snowleopard', 'wraith', 'yeti', 'enduro', 'krawl']);
 // A size written in the text: "1/24", "1:24", "1/24th scale".
 const SIZE = /(?:^|[\s(,-])1\s?[/:]\s?(\d{1,2})(?:st|nd|rd|th)?\b\)?(?:[\s-]*scale\b)?/i;
 export function matchTruck(text, scale = '') {
@@ -88,12 +94,20 @@ export function matchTruck(text, scale = '') {
   const top = Math.max(0, ...hits.map(x => x.n)); hits = hits.filter(x => x.n === top);
   let hit = hits.filter(x => x.m.scale === want)[0] || (new Set(hits.map(x => x.m.name)).size === 1 ? hits[0] : hits.find(x => compact(x.m.name).length === top)) || null;
   const rest = () => words.filter((w, i) => { const mine = bits.map((x, j) => [x, j]).filter(([x]) => x.i === i); return !mine.length ? false : mine.some(([, j]) => !used.has(j)); }).join(' ').replace(/^[\s,/-]+|[\s,/-]+$/g, '');
-  if (hit) { use(hit.h); return {brand: hit.b, kit: hit.m.name, body: rest(), scale: hit.m.scale, listScale: hit.m.scale, sure: true}; }
+  if (hit) { use(hit.h); return {...listModel({brand: hit.b, kit: hit.m.name, body: rest()}), scale: hit.m.scale, listScale: hit.m.scale, sure: true}; }
   if (brand) return {brand, kit: rest(), body: '', scale: want, listScale: '', sure: false};
   return {brand: OTHER, kit: raw, body: '', scale: want, listScale: '', sure: false};
 }
 // A truck still waiting for its driver to confirm the match (or null).
 export const pendingMatch = c => (!c || c.brand || !String(c.model || '').trim() ? null : matchTruck(c.model, c.scale));
+
+// Which listed model a truck is, however it was saved: {brand, kit}, each '' when it can't be told. A custom build goes by its chassis.
+export function truckModel(c) {
+  if (findModel(c?.brand, c?.kit)) { const {brand, kit} = listModel(c); return {brand, kit}; }
+  const own = isBrand(c?.brand) ? c.brand : '', text = c?.brand === CUSTOM ? [c.kit, c.body].filter(Boolean).join(' ') : c?.model || truckText(c || {});
+  const m = matchTruck(text, c?.scale) || {}, brand = own || (isBrand(m.brand) ? m.brand : '');
+  return {brand, kit: m.sure && m.brand === brand ? m.kit : ''};
+}
 
 // ---- sorting ----
 export const SORTS = [['model', 'Scale, brand, model'], ['num', 'Car number'], ['name', 'Name']];
