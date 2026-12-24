@@ -128,7 +128,16 @@ await edit({[E + '/runs/V']: {state: 'done'}, [E + '/seats/c1']: {lead: seat('de
 // One judge, on an iPhone SE, with 30 gates and a point out.
 await page.setViewportSize({width: 375, height: 548});
 await edit({[E]: {judgesPerRun: 1, pointOut: 40, courses: [{id: 'c1', name: 'Course 1', gateCount: 30}]}, [E + '/runs/C']: going()}); await go('judge'); await page.waitForSelector('#gc_29');
-check(await fits() && await apart(), '30 gates fit an iPhone SE'); { const wide = await page.addStyleTag({content: "*{font-family:'DejaVu Sans'!important}"}); check(await fits(), 'and with a wider font'); await wide.evaluate(e => e.remove()); } await tap('[data-a=jchrome]'); check(await page.isVisible('a[href="#/c/gg/info"]'), 'Menu still opens the tabs'); await tap('[data-a=jchrome]'); await clear(11); await page.waitForTimeout(100);
+check(await fits() && await apart(), '30 gates fit an iPhone SE' + (await fits() ? '' : ': on screen are ' + await page.evaluate(() => [...document.body.children].filter(x => x.getBoundingClientRect().height).map(x => `${x.id || x.tagName} ${x.innerText.slice(0, 80)}`).join(' | ')))); { const wide = await page.addStyleTag({content: "*{font-family:'DejaVu Sans'!important}"}); check(await fits(), 'and with a wider font'); await wide.evaluate(e => e.remove()); } await tap('[data-a=jchrome]'); check(await page.isVisible('a[href="#/c/gg/info"]'), 'Menu still opens the tabs'); await tap('[data-a=jchrome]'); 
+// The published schedule can be a step behind (it comes from an organizer's phone) and still list this run as next. That
+// used to put a seat message above the card in the middle of the run, leaving two of the five scoring rows on screen.
+const stale = {id: 'C', courseId: 'c1', state: 'waiting', present: true, uid: 'C', display: 'Jordan C', judges: [null]};
+await edit({[E + '/live/schedule']: {rows: [stale], at: Date.now()}});
+check(!(await page.isVisible('#swp')) && await fits(), 'no seat message in the middle of a run');
+await page.evaluate(() => { for (const id of ['brk', 'swp']) { const el = document.getElementById(id); el.hidden = false; el.textContent = 'Someone needs a break'; } });
+check(!(await page.isVisible('#brk')) && await fits(), 'other messages wait too'); await tap('[data-a=jchrome]'); check(await page.isVisible('#brk'), 'and are there under Menu'); await tap('[data-a=jchrome]');
+await page.evaluate(() => { for (const id of ['brk', 'swp']) { const el = document.getElementById(id); el.hidden = true; el.textContent = ''; } });
+await clear(11); await page.waitForTimeout(100);
 check(await page.$eval('#gc_11', e => { const a = e.getBoundingClientRect(); return a.left > 0 && a.right < innerWidth; }), 'the strip follows the driver to gate 12'); await shot('se');
 await tap('#gc_16'); await tap('[data-a=gmark][data-v=c]'); await until(async () => /POINT OUT/.test(await text()), 'five gates passed over reach the point out');
 await tap('[data-a=jundo]'); await page.waitForSelector('.gstrip'); await until(async () => (await get(E + '/runs/C')).stoppedMs === null && (await get(E + '/scores/C')).gates === 'c'.repeat(11) + '.'.repeat(19), 'undo takes back the tap and restarts the clock');
