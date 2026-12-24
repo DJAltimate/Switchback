@@ -309,7 +309,7 @@ function contestPage(cid, tab) {
   clearSubs(); ST = {cid, tab, runs: [], allRuns: [], entries: [], scores: [], live: null, c: null, loaded: {}};
   unsubs.push(db.watch('contests/' + cid, c => { ST.c = c = withSkipButton(c); if (!c) { app.innerHTML = '<p class="muted">Event not found.</p>'; return; } settleSoon(); liveSync(cid, c); followPack(c.compId || '', c.soundSet || ''); if ((c.compId || '') !== ST.spComp) { ST.spUn?.(); ST.spComp = c.compId || ''; ST.spUn = watchSponsors(ST.spComp); } staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/ssEntries`, x => { ST.ssEntries = x; ssRegSync(); ssRefresh(); }));
-  unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.allRuns = r; shownRuns(); ST.loaded.runs = true; settleSoon(); syncJudgeRivals(); resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.allRuns = r; shownRuns(); ST.loaded.runs = true; settleSoon(); syncJudgeRivals(); resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); swapBanner(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/classes`, u => { ST.classUse = u?.use || null; ST.loaded.classUse = true; settleSoon(); if (ST.tab === 'register') document.querySelectorAll('.spots[data-k]').forEach(el => { const k = (ST.c.classes || []).find(x => x.id === el.dataset.k); if (k) el.innerHTML = spotsPill(k); }); }));
   unsubs.push(db.watch(`contests/${cid}/live/schedule`, s => { const prev = ST.sched; ST.sched = s; schedArrived(prev, s); }));
@@ -499,11 +499,12 @@ let swapSeen = new Set();
 function swapBanner() {
   const el = $('#swp'); if (!el) return;
   const rows = ST.sched?.rows, iJudge = !!ST.judgeDoc || (ST.seats || []).some(s => s.lead?.uid === user?.uid || s.second?.uid === user?.uid);
-  if (!user || !ST.c || !iJudge) { el.hidden = true; el.innerHTML = ''; return; }
+  // Someone scoring a run is left alone until it ends: nobody swaps mid-run, and the message would cover the scoring rows.
+  if (!user || !ST.c || !iJudge || (seatCourse(user.uid) && courseBusy(seatCourse(user.uid)))) { el.hidden = true; el.innerHTML = ''; return; }
   const items = [];
   (ST.c.courses || []).forEach(co => {
     if (!rows) return;
-    if (rows.some(r => r.courseId === co.id && r.state === 'running')) return;   // never swap mid-run
+    if (courseBusy(co.id) || rows.some(r => r.courseId === co.id && r.state === 'running')) return;   // never swap mid-run (the published rows can be a step behind the run itself)
     const r = rows.find(x => x.courseId === co.id && x.state === 'called') || rows.find(x => x.courseId === co.id && x.state === 'waiting' && x.present);
     if (!r) return; const sd = seatDoc(co.id);
     (r.judges || []).forEach((u, s) => {
