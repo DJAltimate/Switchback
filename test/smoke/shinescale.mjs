@@ -71,6 +71,16 @@ for (const [id, label] of [['old', 'standard form'], ['new', 'new form']]) {
   await submit(); await page.waitForTimeout(900); check((await entry(id))?.scale === '1/30' && (await entry(id)).carId === 'b32', `${label}: and is saved there`);
 }
 
+// Photo age: a photo from before registration opened, or from before photos were dated, is fine; an old one isn't.
+await edit({...car('p1', 'Before Opening', '1/24'), ...car('p2', 'Undated', '1/24'), ...car('p3', 'Old Photo', '1/24'), ...event('late', 'Just Opened', {regFrom: Date.now()})});
+await edit({[`profiles/${me}/cars/p1`]: {photoAt: Date.now() - 20 * 864e5}, [`profiles/${me}/cars/p2`]: {photoAt: 0, ts: Date.now() - 864e5}, [`profiles/${me}/cars/p3`]: {photoAt: Date.now() - 120 * 864e5}});
+await page.goto(base + '#/'); await settle(); await page.goto(base + '#/c/late/register'); await page.waitForSelector('#rf', {timeout: 12000}); await settle(); await page.check('[data-ssf=on]');
+const photoSays = () => page.innerText('#ssphoto');
+await pick('p1'); check((await photoSays()).includes('goes on the ballot'), 'a 20-day-old photo is fine when registration opened today');
+await pick('p3'); check((await photoSays()).includes('more than 90 days old'), 'a 120-day-old photo asks for a new one'); await shot('old-photo', '#ssreg');
+// Undated photos date from Dec 21, 2026 at the latest, so this one passes only while that is within 90 days.
+await pick('p2'); check((await photoSays()).includes('goes on the ballot') === (Date.now() - 90 * 864e5 <= Date.UTC(2026, 11, 22)), 'an undated photo counts from the day the truck was added');
+
 check(!errors.length, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
 await browser.close(); server.close();
 console.log(fails ? `${fails} failed` : 'all passed');
