@@ -7,7 +7,7 @@ import {fileURLToPath} from 'url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const eslint = new ESLint({cwd: root, overrideConfigFile: true, overrideConfig: [{
   files: ['public/**/*.js'],
-  ignores: ['public/lib/morphdom.js'],
+  ignores: ['public/lib/morphdom.js', 'public/lib/html2canvas-pro.js'],
   languageOptions: {ecmaVersion: 'latest', sourceType: 'module', globals: {...globals.browser, ...globals.serviceworker}},
   rules: {'no-undef': 'error', 'no-redeclare': 'error', 'no-import-assign': 'error', 'no-const-assign': 'error'}
 }]});

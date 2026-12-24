@@ -265,6 +265,7 @@ body.nosel{user-select:none;-webkit-user-select:none}
 .syncrow{display:flex;justify-content:flex-end;margin:-4px 0 6px}.sync{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px}.sync.ok{color:var(--ok)}.sync.busy{background:var(--wbg);color:var(--warn)}.sync.off{background:#b3261e;color:#fff}
 /* bug report extras */
 .bugpre{max-height:320px;overflow:auto;font-size:12px;background:var(--panel,#f5f5f5);border:1px solid var(--line,#ccc);border-radius:8px;padding:8px;white-space:pre-wrap;word-break:break-word}
+.bugshotbox{max-height:420px;overflow:auto}#bg-shotbox .bugshotbox{max-height:240px}
 .bugshot{max-width:100%;border:1px solid var(--line,#ccc);border-radius:8px;margin-top:6px}
 /* Phones: no double-tap zoom (fast taps on + would zoom the page). Pinch zoom still works. */
 html,body,button,a,input,select,label,summary,.btn,[data-a]{touch-action:manipulation}
