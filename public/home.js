@@ -4,6 +4,7 @@ import {onComps, compById, myComps, myModComps, onTeamOf, isOrgOf, comps, contes
 import {applyPlan} from './prizes.js';
 import {listOrder} from './lib/recap.js';
 import {doneOr, latestHTML} from './recapcard.js';
+import {nextEventBox, followNext, stopNext} from './nextevent.js';
 let G = {};
 export function initHome(g) { G = g; }
 // ---------- contest list ----------
@@ -24,14 +25,15 @@ function listPage() {
       const sg = seasonGroups(g.k.id, evs, when, staff), several = sg.length > 1 || sg.some(x => x.season);
       return `${seasonsOf(g.k.id).length ? seasonPicker('h:' + g.k.id, when) : ''}${sg.map(x => (several ? seasonHead(x.season) : '') + seasonBody('h:' + g.k.id, x, doneOr(card, when))).join('') || `<p class="muted">${seasonsOf(g.k.id).length ? `No ${when} events.` : 'No events yet.'}</p>`}`; };
     const latest = latestHTML(CONTESTS.filter(c => c.published && seasonById(contestSeasonId(c))?.published !== false), draw);
-    G.app.innerHTML = `${latest ? '<div class="homecols"><div>' : ''}<h1>Events</h1>${mine.length && !G.user?.admin ? `<p class="sub">You organize ${mine.map(k => `<a href="#/k/${k.id}">${G.esc(k.name)}</a>`).join(', ')}.</p>` : ''}${helps.length && !G.user?.admin ? `<p class="sub">You help run ${helps.map(k => G.esc(k.name)).join(', ')} as a moderator. Open an event and use its Manage tab.</p>` : ''}
+    G.app.innerHTML = `${latest ? '<div class="homecols"><div>' : ''}${nextEventBox(G, CONTESTS)}<h1>Events</h1>${mine.length && !G.user?.admin ? `<p class="sub">You organize ${mine.map(k => `<a href="#/k/${k.id}">${G.esc(k.name)}</a>`).join(', ')}.</p>` : ''}${helps.length && !G.user?.admin ? `<p class="sub">You help run ${helps.map(k => G.esc(k.name)).join(', ')} as a moderator. Open an event and use its Manage tab.</p>` : ''}
       ${groups.map(g => `<div class="compgrp"><div class="row" style="justify-content:space-between;align-items:baseline"><h2><a href="#/k/${g.k.id}">${G.esc(g.k.name)}</a></h2>${mine.includes(g.k) ? `<a class="btn sm" href="#/k/${g.k.id}">Manage</a>` : ''}</div>${compHTML(g)}</div>`).join('')}
       ${loose.length ? `${groups.length ? '<h2>Other events</h2>' : ''}${loose.map(doneOr(card)).join('')}` : ''}
       ${!vis.length && !groups.length ? '<div class="empty">No events yet.</div>' : ''}
       ${G.user?.admin ? '<button class="btn pri" data-a="newc">+ New event</button> ' : ''}${latest ? `</div>${latest}</div>` : ''}
       <div class="card applycta"><b>Run RC crawling events?</b> Set up your own competition on Switchback: registration, check-in, judging and live results. <a href="#/apply">Apply to run a competition</a></div>`;
+    followNext(G, () => CONTESTS);
   };
-  draw(); G.unsubs.push(onContests(draw)); G.unsubs.push(onComps(draw));
+  stopNext(); draw(); G.unsubs.push(stopNext, onContests(draw)); G.unsubs.push(onComps(draw));
 }
 async function newContest(base = {}) {
   const id = G.slug('contest') + '-' + G.uid8();
