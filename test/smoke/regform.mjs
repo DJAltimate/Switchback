@@ -71,10 +71,21 @@ check(await page.isChecked('[data-rself=ksmar]') && await page.isChecked('[data-
 await page.check('[data-q=qlunch][value=No]'); await page.check('[name=ack]'); await next(); await page.waitForFunction(() => document.querySelector('#rmsg')?.innerText.toLowerCase().includes('in!')); check((await entry('mar')).counts.ksmar === 2, 'the second event takes a few taps');
 await settle(); check(!(await page.$('[data-rq=next]')), 'nothing left to offer');
 
+// ---- "Update registration" only when something changed (every save sends an email) ----
+const off = () => page.isDisabled('[data-regsave]'), stamp = async id => (await entry(id)).ts, press = () => page.$eval('#rf', f => f.requestSubmit());   // past the button, like an old tap
+check(await off() && await page.isVisible('#regsame'), 'right after registering there is nothing to update, and it says so'); await shot('5b-up-to-date', '#regsame');
+await open('mar'); let ts = await stamp('mar'); check(await off(), 'nor when the form is opened again'); await press(); await settle(); check(await stamp('mar') === ts && (await page.innerText('#rmsg')).includes('already up to date'), 'an unchanged form is not saved again');
+await page.check('[data-rself=kmmar]'); await settle(); check(!(await off()) && !(await page.isVisible('#regsame')), 'a class added turns the button on'); await page.uncheck('[data-rself=kmmar]'); await settle(); check(await off(), 'and taking it off again turns it off');
+await radio('judge', 'no'); await settle(); await next(); await page.waitForFunction(() => document.querySelector('#rmsg')?.innerText.toLowerCase().includes('in!')); await settle(); check(await stamp('mar') !== ts && (await entry('mar')).judge === 'no' && await off(), 'a real change is saved, and then it is up to date again');
+await page.fill('[data-rnum=ksmar][data-key=s0]', '44'); await settle(); check(!(await off()), 'so does another car number'); await next(); await settle(); await settle(); await open('mar'); check((await entry('mar')).carsFor.ksmar.s0.number === '44' && await off(), 'which is still up to date after coming back');
+ts = await stamp('mar');
+
 // ---- change who, and switch back to the standard form ----
-await page.click('[data-rq=who]'); await page.fill('[name=last]', 'Leeds'); await next(); await settle(); await next(); await settle(); await settle(); check((await entry('mar')).name === 'Pat Leeds' && (await entry('mar')).counts.ksmar === 2, 'editing the name keeps the classes');
+await page.click('[data-rq=who]'); await page.fill('[name=last]', 'Leeds'); await next(); await settle(); await next(); await settle(); await settle(); check((await entry('mar')).name === 'Pat Leeds' && (await entry('mar')).counts.ksmar === 2, 'editing the name keeps the classes'); check(await stamp('mar') !== ts && await off(), 'and a new name counts as a change');
 await edit({'contests/feb': {regNew: false}}); await page.goto(base + '#/'); await settle(); await page.goto(base + '#/c/feb/register'); await page.waitForSelector('#rf'); await settle();
-check(!(await page.$('.rq')) && await page.inputValue('[name=first]') === 'Pat' && await page.isChecked('[data-rself=ksfeb]'), 'switched back, the standard form opens the same registration');
+check(!(await page.$('.rq')) && await page.inputValue('[name=first]') === 'Pat' && await page.isChecked('[data-rself=ksfeb]'), 'switched back, the standard form opens the same registration'); await settle(); check(!(await off()), 'the number 44 typed for March can be brought over here');
+await next(); await page.waitForFunction(() => document.querySelector('#rmsg')?.innerText.toLowerCase().includes('in!')); await settle(); check((await entry('feb')).carsFor.ksfeb.s0.number === '44' && await off(), 'then the standard form is up to date too');
+await page.fill('[name=first]', 'Patt'); await settle(); check(!(await off()), 'until something is typed'); await page.fill('[name=first]', 'Pat'); await settle(); check(await off(), 'and put back');
 
 // ---- someone who registered for January on the standard form ----
 await edit({[`contests/feb/entries/${me}`]: null, [`contests/mar/entries/${me}`]: null, 'contests/feb': {regNew: true}}); await settle(); await page.goto(base + '#/'); await settle();

@@ -35,7 +35,7 @@ import {initQrCheckin, ckCodeHTML, ckTab, ckScan, ckScanStop, myCard, myAlerts} 
 import {initSchedTable, schedHTML, notReady, rosterStatus, judgeRoster, removeJudge, scheduleTab, nudgeRun, pinJudge} from './schedtable.js';
 import {initPublish, publishSoon, sendPush, schedArrived} from './publish.js';
 import {initSeriesForm, seriesFormHTML, afterSetupSave} from './seriesform.js';
-import {initRegister, reg, register, isMinor, isAdultReg, ccFor, liveNumbers, regRedraw, spotsPill, submitReg, calKey, calUpdate} from './register.js';
+import {initRegister, reg, register, isMinor, isAdultReg, ccFor, liveNumbers, regRedraw, spotsPill, submitReg, regCheck, calKey, calUpdate} from './register.js';
 import {initCheckin, checkin, publishClassUse, ckList, entryById, slotById, setPresent} from './checkin.js';
 import {initRunControl, dn, runsNow, queueNow, runControl, truckPick, setTruck, kidNamesHTML, saveKidName, collectedOf, noShowTimer, setState, callRun, callNextAfter, pushCalled, judgeEdit} from './runcontrol.js';
 import {initInfoTab, gateCountText, courseMapSVG, info} from './infotab.js';
@@ -334,7 +334,7 @@ function draw(tab) {
   if (tab === 'judge' && ST.drawn === 'judge' && J.runId && !J.finishing) { const r = curRun(); if (r && r.state === 'running') return; }
   // Do not redraw a form the person is typing in.
   if (tab === 'register' && ST.mine && !ST.mineApplied) { ST.mineApplied = true; reg.init = false; ST.drawn = null; }
-  if (['setup', 'register'].includes(tab) && ST.drawn === tab) { if (tab === 'setup') updateSetupBar(); return; }
+  if (['setup', 'register'].includes(tab) && ST.drawn === tab) { if (tab === 'setup') updateSetupBar(); else regCheck(); return; }
   $('#tabbody')?.classList.remove('judgev'); wake(tab === 'judge' || tab === 'tv'); document.body.dataset.tab = tab; nameTab(tab);
   const tabs = [['info', 'Info'], ['register', 'Register'], ['live', 'Live'], ['schedule', 'Schedule'], ['results', 'Results'], ['media', 'Videos'], ['tv', 'TV']];
   if (user) tabs.push(['judge', 'Judge']);

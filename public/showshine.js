@@ -61,6 +61,7 @@ export function ssRegSync() {
   const cid = ST().cid, el = document.getElementById('ssreg'); if (ST().tab !== 'register' || !el || REG.cid !== cid) return;
   const was = REG; ssRegInit(cid, (ST().ssEntries || []).find(x => x.id === G.user()?.uid));
   if (REG !== was) el.outerHTML = ssRegHTML(ST().cars);
+  document.dispatchEvent(new Event('regcheck'));   // register.js: is there anything to update?
 }
 // The chosen truck's scale comes from My garage. The driver is only asked when the garage has none, or one this event has no group for.
 const regCar = () => (ST().cars || []).find(x => x.id === REG.carId);
@@ -92,7 +93,7 @@ function photoBit() {
 const photoPaint = () => { const el = document.getElementById('ssphoto'); if (el) el.innerHTML = photoBit(); };
 async function newPhoto(t) {
   const f = t.files?.[0], car = (ST().cars || []).find(x => x.id === REG.carId), uid = G.user()?.uid; if (!f || !car || !uid) return;
-  try { const photo = await G.shrink(f), photoAt = Date.now(); await G.db().set(`profiles/${uid}/cars/${car.id}`, {photo, photoAt}); Object.assign(car, {photo, photoAt}); photoPaint(); G.toast('Photo saved to My garage.'); }
+  try { const photo = await G.shrink(f), photoAt = Date.now(); await G.db().set(`profiles/${uid}/cars/${car.id}`, {photo, photoAt}); Object.assign(car, {photo, photoAt}); photoPaint(); document.dispatchEvent(new Event('regcheck')); G.toast('Photo saved to My garage.'); }
   catch (x) { G.toast('Could not save the photo: ' + (x?.message || x)); }
 }
 // The registration form's truck, when it already won this season.
@@ -121,6 +122,14 @@ export function ssCheck() {
   if (!regScale()) return 'Choose the Show and Shine scale.';
   { const why = photoProblem(car, C()); if (why) return 'Show and Shine: ' + why; }
   return '';
+}
+// Would saving the form change this contestant's entry? A new photo, name or scale in My garage counts too.
+export function ssChanged() {
+  if (!C().showShine?.on) return false;
+  const was = (ST().ssEntries || []).find(x => x.id === G.user()?.uid), car = regCar();
+  if (!REG.on || !was) return REG.on !== !!was;
+  if (REG.carId !== (was.carId || '')) return true;
+  return !!car && (regScale() !== (was.scale || '') || car.name.slice(0, 40) !== was.carName || (car.photo || '') !== (was.photo || '') || (was.model !== undefined && carModel(car) !== was.model));
 }
 // After the registration saves: write or remove this contestant's one entry.
 // Take the form's choices before saving: saving the entry redraws the form.

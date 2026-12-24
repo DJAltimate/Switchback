@@ -65,7 +65,8 @@ for (const [id, label] of [['old', 'standard form'], ['new', 'new form']]) {
   await page.check('[name=ack]'); await submit(); await settle(); check((await page.innerText('#rmsg')).includes('Choose the Show and Shine scale') && !(await entry(id)), `${label}: it can\u2019t be sent without one`);
   await page.selectOption('[data-ssf=scale]', '1/18'); await submit(); await page.waitForTimeout(900); check((await entry(id))?.scale === '1/18' && (await entry(id)).carId === 'c0', `${label}: the driver\u2019s own answer is saved`);
   check(await page.isChecked('[data-ssf=on]') && await page.inputValue('[data-ssf=carId]') === 'c0' && await page.inputValue('[data-ssf=scale]') === '1/18', `${label}: the form still shows the saved entry`);
-  await submit(); await page.waitForTimeout(900); check((await entry(id))?.carId === 'c0', `${label}: updating the registration again keeps it`);
+  await settle(); check(await page.isDisabled('#rf button[type=submit]'), `${label}: nothing to update right after saving`); const ts = (await doc(`contests/${id}/entries/${me}`)).ts;
+  await page.selectOption(`[data-rcar=ks${id}]`, ''); await submit(); await page.waitForTimeout(900); check((await entry(id))?.carId === 'c0' && (await doc(`contests/${id}/entries/${me}`)).ts > ts, `${label}: updating the registration again keeps it`);
   await pick('d10'); check(!!(await menu()) && (await said()).includes('1/10'), `${label}: a scale this event has no group for still asks`);
   await pick('b32'); check(!(await menu()) && (await said()).includes('1/32') && (await said()).includes('1/30'), `${label}: a 1/32 truck is told it competes with 1/30`);
   await submit(); await page.waitForTimeout(900); check((await entry(id))?.scale === '1/30' && (await entry(id)).carId === 'b32', `${label}: and is saved there`);
