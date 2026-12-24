@@ -56,7 +56,7 @@ This repo deploys as a Cloudflare Worker with static assets (see `wrangler.jsonc
 
 ## Bug reports
 
-- Every page has a **Report a bug** link at the bottom. Reports are saved to Firestore (`bugs`) with the page, device, theme and recent error messages. No name or registration data is included.
+- Every page has a **Report a bug** link at the bottom. Reports are saved to Firestore (`bugs`) with the page, device, theme and recent error messages. No name or registration data is included. A screenshot is added only if the person ticks the box, and may show names; the form shows it before sending. In the Bugs inbox, **Copy for Claude** copies the text and **Copy screenshot** copies the picture.
 - Admins see a **Bugs** button (with a count of new reports) in the header, where each report can be marked new / seen / fixed or deleted.
 - **Re-paste `firestore.rules`** into Firebase (Firestore Database > Rules > Publish) so reports can be saved.
 - Optional email for each report: in Cloudflare (Worker > Settings > Variables and Secrets) add `BUG_EMAIL` (where reports go). It reuses `RESEND_API_KEY` and `MAIL_FROM`. Without `BUG_EMAIL`, reports still land in the Bugs inbox.
