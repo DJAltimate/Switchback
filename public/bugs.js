@@ -47,12 +47,21 @@ function isBlank(src) {
   const d = x.getImageData(0, 0, 40, 40).data; for (let i = 4; i < d.length; i++) if (Math.abs(d[i] - d[i % 4]) > 4) return false;
   return true;
 }
+// The picture tool draws what is folded away inside a closed <details> over whatever comes next, and numbers the headings.
+// This runs on its copy of the page: the folded parts go, and each heading gets a plain arrow.
+function tidyFolds(doc) {
+  for (const d of doc.querySelectorAll('details')) {
+    const head = d.querySelector(':scope > summary');
+    if (!d.open) for (const n of [...d.childNodes]) if (n !== head) n.remove();
+    if (head) { head.style.listStyle = 'none'; head.prepend(d.open ? '\u25be ' : '\u25b8 '); }
+  }
+}
 // Both give {url} or {why}: a picture that failed is always said out loud, never sent as if it were there.
 async function takeShot() {
   try {
     const draw = async () => {
       const h2c = await loadShotLib(), target = document.querySelector('main') || document.body, w = target.clientWidth, h = target.scrollHeight;
-      return h2c(target, {scale: Math.min(1, 700 / w, 16000 / h, Math.sqrt(12e6 / (w * h))), useCORS: true, imageTimeout: 5000, logging: false, backgroundColor: getComputedStyle(document.body).backgroundColor, ignoreElements: el => el.id === 'bugm'});
+      return h2c(target, {scale: Math.min(1, 700 / w, 16000 / h, Math.sqrt(12e6 / (w * h))), useCORS: true, imageTimeout: 5000, logging: false, backgroundColor: getComputedStyle(document.body).backgroundColor, ignoreElements: el => el.id === 'bugm', onclone: tidyFolds});
     };
     const cv = await Promise.race([draw(), new Promise((ok, no) => setTimeout(() => no(new Error('it took too long')), 20000))]);
     if (!cv.width || !cv.height || isBlank(cv)) throw new Error('the picture came out blank');
