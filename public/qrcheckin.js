@@ -8,8 +8,8 @@ export function initQrCheckin(g) { G = g; }
 // ---------- QR check-in ----------
 // Each registrant's code is a link: /#/c/<event>/ck/<their id>. An organizer who scans it (in the app, or with the
 // phone's camera app, which opens the link) checks that person in. Anyone else opening it just sees the event.
-const ckLink = uid => `${location.origin}/#/c/${G.ST.cid}/ck/${uid}`;
-function ckCodeHTML(uid) { return `<div class="qrbox">${qrSVG(ckLink(uid), {px: 5})}<div class="sub">Show this at the check-in table</div></div>`; }
+const ckLink = (uid, cid) => `${location.origin}/#/c/${cid}/ck/${uid}`;
+function ckCodeHTML(uid, cid = G.ST.cid) { return `<div class="qrbox">${qrSVG(ckLink(uid, cid), {px: 5})}<div class="sub">Show this at the check-in table</div></div>`; }
 async function ckTab() {
   const body = G.$('#tabbody'), id = location.hash.split('/')[4] || '';
   if (!G.CAN('present')) { paint(body, G.user && id === G.user.uid ? `<div class="card center"><h2>Your check-in code</h2>${ckCodeHTML(G.user.uid)}</div>` : '<div class="card">This is a check-in code. Show it at the check-in table.</div>'); return; }
