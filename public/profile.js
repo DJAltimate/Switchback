@@ -1,3 +1,4 @@
+import {photoDate} from './lib/shine.js';
 import {eventStart} from './lib/regwindow.js';
 import {normNumber, numberError} from './lib/numbers.js';
 import {pedigreeFrom, mergePedigree, pedigreeLine, pedigreeSummary, validEmail} from './lib/pedigree.js';
@@ -378,7 +379,7 @@ async function garageClick(a, t) {
     const me = `${GAR.pr.first || ''} ${GAR.pr.last ? GAR.pr.last[0] + '.' : ''}`.trim();
     const mine = [...pedigreeFrom((GAR.hist || []).flatMap(x => x.rows.map(r => ({...r, c: x.c}))), G.contests(), c.id, hide ? '' : me, eventStart), ...await truckHistory(user.uid, c.id, hide ? '' : me)];
     const id = 'tr' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    const rec = {fromUid: user.uid, fromName: hide ? '' : me, toEmail: to, carId: c.id, car: {name: c.name || '', number: c.number || '', model: c.model || '', brand: c.brand || '', kit: c.kit || '', body: c.body || '', typed: !!c.typed, scale: c.scale || '', build: c.build || '', notes: c.notes || '', photo: c.photo || ''}, pedigree: mergePedigree(c.pedigree, mine), status: 'offered', at: Date.now()};
+    const rec = {fromUid: user.uid, fromName: hide ? '' : me, toEmail: to, carId: c.id, car: {name: c.name || '', number: c.number || '', model: c.model || '', brand: c.brand || '', kit: c.kit || '', body: c.body || '', typed: !!c.typed, scale: c.scale || '', build: c.build || '', notes: c.notes || '', photo: c.photo || '', photoAt: c.photo ? photoDate(c) : 0}, pedigree: mergePedigree(c.pedigree, mine), status: 'offered', at: Date.now()};
     try { await G.db().set('transfers/' + id, rec, false); } catch (e) { G.toast('Could not send: ' + (e.message || e)); return true; }
     GAR.out = [...(GAR.out || []), {id, ...rec}]; GAR.giving = null; redrawCar(c.id); G.toast(`Offered to ${to}. Tell them to open My garage to accept.`); return true;
   }

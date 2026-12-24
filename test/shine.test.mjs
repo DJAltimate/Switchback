@@ -39,13 +39,18 @@ const labeled = contests.map(c => ({...c, season: '2026-27'}));
 assert.deepEqual(priorEvents(labeled, {compId: 'mrr', start: '2027-03-06', season: '2026-27'}, 'mar').map(x => x.id).sort(), ['dec', 'feb', 'jan']);
 // No competition: no season.
 assert.deepEqual(priorEvents(contests, {start: '2027-03-06'}, 'x'), []);
-// Fresh photos: on or after the later of registration opening and 90 days before the event.
-const ev = {start: '2027-03-01', regFrom: Date.parse('2026-12-15T00:00:00Z')};
-assert.equal(freshSince(ev), Date.parse('2026-12-15T00:00:00Z'), 'registration opened later than 90 days out');
-assert.equal(freshSince({start: '2027-03-01', regFrom: Date.parse('2026-10-01T00:00:00Z')}), Date.parse('2026-12-01T00:00:00Z'), '90 days before');
-assert.equal(photoProblem({photo: 'x', photoAt: Date.parse('2026-12-20T00:00:00Z')}, ev), '');
-assert.match(photoProblem({photo: 'x', photoAt: Date.parse('2026-12-01T00:00:00Z')}, ev), /older than/);
-assert.match(photoProblem({photo: 'x'}, ev), /older than/, 'no date: take a new one');
+// Fresh photos: added no more than 90 days before the event, or before today while the event is still ahead.
+const at = d => Date.parse(d + 'T00:00:00Z'), now = at('2026-12-24');
+const ev = {start: '2027-01-09', regFrom: at('2026-12-23')};
+assert.equal(freshSince(ev, now), at('2026-09-25'), '90 days before today');
+assert.equal(freshSince(ev, at('2027-02-01')), at('2026-10-11'), '90 days before the event once it has started');
+assert.equal(photoProblem({photo: 'x', photoAt: at('2026-12-01')}, ev, now), '', 'older than registration opening is fine');
+assert.equal(photoProblem({photo: 'x', photoAt: now}, {start: '2027-06-01'}, now), '', 'a new photo passes for an event months away');
+assert.match(photoProblem({photo: 'x', photoAt: at('2026-09-01')}, ev, now), /more than 90 days old/);
+// Photos saved before the app dated them count from the day the truck was added, never later than when dating began.
+assert.equal(photoProblem({photo: 'x', ts: at('2026-12-19')}, ev, now), '', 'no photo date, truck added lately');
+assert.match(photoProblem({photo: 'x', ts: at('2027-06-01')}, {start: '2027-06-05'}, at('2027-06-02')), /more than 90 days old/, 'a truck given later doesn\u2019t make its old photo new');
+assert.match(photoProblem({photo: 'x'}, ev, now), /more than 90 days old/, 'no dates at all: take a new one');
 assert.match(photoProblem({name: 'T'}, ev), /no photo/);
 // 1/32 trucks compete with 1/30 for Best in Show
 const S3 = ['1/18', '1/24', '1/30'];

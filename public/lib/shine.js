@@ -53,16 +53,21 @@ export const needEntries = (contests, c, cid) => priorEvents(contests, c, cid).f
 // The past win that rules this entry out, or null.
 export const pastWinOf = (entry, past) => { const k = truckKey(entry); return (k && (past || []).find(p => p.key === k)) || null; };
 
-// A Best in Show photo has to be fresh: taken on or after the later of the day registration opened and 90 days before
-// the event (photoAt, ms, saved when the photo is added in My garage). Returns '' when it's fine, or why not.
-export function freshSince(c) {
-  const start = startOf(c), d90 = start ? Date.parse(start + 'T00:00:00Z') - 90 * 864e5 : 0;
-  return Math.max(Number(c?.regFrom) || 0, d90 || 0);
+// A Best in Show photo has to be fresh: added no more than 90 days before the event, or before today while the event is
+// still ahead (otherwise no photo could pass for an event months away). When registration opened doesn't matter.
+export function freshSince(c, now = Date.now()) {
+  const start = Date.parse(startOf(c) + 'T00:00:00Z');
+  return start ? Math.min(start, now) - 90 * 864e5 : 0;
 }
-export function photoProblem(car, c) {
+// When the truck's photo was added (ms). Photos have carried their own date (photoAt) since Dec 21, 2026; one without
+// was added before that, and is counted from the day the truck went into the garage.
+const STAMPED = Date.parse('2026-12-22T00:00:00Z');
+export const photoDate = car => Number(car?.photoAt) || Math.min(Number(car?.ts) || 0, STAMPED);
+// Returns '' when the photo is fine, or why not.
+export function photoProblem(car, c, now = Date.now()) {
   if (!car) return 'Choose a truck from My garage.';
   if (!car.photo) return 'This truck has no photo yet. Add one: it goes on the ballot.';
-  const since = freshSince(c);
-  if (since && !(Number(car.photoAt) >= since)) return `This truck\u2019s photo is older than ${new Date(since).toLocaleDateString([], {month: 'short', day: 'numeric', year: 'numeric'})}. Take a new one so voters see the truck as it is now.`;
+  const since = freshSince(c, now);
+  if (since && photoDate(car) < since) return `This truck\u2019s photo is more than 90 days old (added before ${new Date(since).toLocaleDateString([], {month: 'short', day: 'numeric', year: 'numeric'})}). Take a new one so voters see the truck as it is now.`;
   return '';
 }
