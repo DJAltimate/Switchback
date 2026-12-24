@@ -18,7 +18,7 @@ export const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : (u && /^[\w-]+(\
 export const MAKE = [['todo', 'Not started'], ['progress', 'In progress'], ['made', 'Complete'], ['delivered', 'Delivered']];
 // How a finished prize reached the organizer. Details that could be private (tracking, photo, notes) live in
 // contests/{cid}/prizeDelivery/{pid}, readable only by the organizers and that prize's sponsor.
-export const HOW = [['handoff', 'Handed off to the contest organizer'], ['hq', 'Dropped off at contest headquarters'], ['shipped', 'Shipped']];
+export const HOW = [['handoff', 'Handed off to the event organizer'], ['hq', 'Dropped off at event headquarters'], ['shipped', 'Shipped']];
 export const howName = h => (HOW.find(x => x[0] === h) || [, ''])[1];
 export const COURIERS = [['ups', 'UPS'], ['usps', 'USPS'], ['fedex', 'FedEx'], ['dhl', 'DHL'], ['other', 'Other']];
 export function trackUrl(courier, n) {
@@ -189,7 +189,7 @@ async function load(l) {
 }
 // ---------- the checklist ----------
 const STATUS_ORDER = ['progress', 'todo', 'made', 'delivered'];
-const SEC = {progress: ['In progress', ''], todo: ['Not started', ''], made: ['Complete, but not delivered', 'Mark these as delivered once they have been handed off to the contest organizer, or shipped.'], delivered: ['Delivered', '']};
+const SEC = {progress: ['In progress', ''], todo: ['Not started', ''], made: ['Complete, but not delivered', 'Mark these as delivered once they have been handed off to the event organizer, or shipped.'], delivered: ['Delivered', '']};
 const st = p => STATUS_ORDER.includes(p.make?.status) ? p.make.status : 'todo';
 const groupBy = () => { try { return localStorage.getItem('spgroup') || 'event'; } catch (e) { return 'event'; } };
 const SEL = new Set();

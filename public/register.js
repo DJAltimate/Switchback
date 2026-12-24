@@ -60,7 +60,7 @@ function register() {
   ${F.setup ? `<label class="f">${G.esc(F.setupLabel)}</label>${radio('setup', ['Yes, happy to help', 'No'])}` : ''}
   ${F.judge ? `<label class="f">${G.esc(F.judgeLabel)}</label>${radio('judge', [['confident', 'Yes, I feel confident judging'], ['learn', "I haven't judged before but I'm willing to learn"], ['no', 'No']])}` : ''}
   ${F.freeAsk && F.freeAskLabel ? `<label class="f"><input type="checkbox" name="freeAsk" ${reg.freeAsk ? 'checked' : ''}> ${G.esc(F.freeAskLabel)}</label>` : ''}
-  <h2>Classes</h2>${G.ST.cars && !G.ST.cars.length ? '<p class="sub">Tip: add your cars in <a href="#/me">My garage</a> to pick which car runs each class, and keep your car number between events.</p>' : ''}${F.classIntro ? `<p>${G.esc(F.classIntro)}</p>` : ''}<p class="sub">${perClass(F) > 1 ? `Choose how many entries (trucks) each driver enters in each class, up to ${perClass(F)}.` : 'Tick the classes each driver enters.'}</p>
+  <h2>Classes</h2>${G.ST.cars && !G.ST.cars.length ? '<p class="sub">Tip: add your trucks in <a href="#/me">My garage</a> to pick which truck runs each class, and keep your car number between events.</p>' : ''}${F.classIntro ? `<p>${G.esc(F.classIntro)}</p>` : ''}<p class="sub">${perClass(F) > 1 ? `Choose how many entries (trucks) each driver enters in each class, up to ${perClass(F)}.` : 'Tick the classes each driver enters.'}</p>
   <div id="regcls">${classPicker(F)}</div>
   <div class="regtot" id="regtot">${regTotalHTML()}</div>
   ${ssRegHTML(G.ST.cars)}
@@ -122,7 +122,7 @@ function carPickers(k, mine, kc) {
   return `<div class="carpicks">${rows.map(r => { const v = pick[r.key] || (r.key === 's0' ? reg.cars?.[k.id] || '' : ''), shared = v ? rows.filter(o => o.key !== r.key && (pick[o.key] || (o.key === 's0' ? reg.cars?.[k.id] : '')) === v).map(o => o.who) : [];
     const car = v && G.ST.cars.find(x => x.id === v), cc = ccFor(k), own = reg.numFor?.[k.id]?.[r.key];
     const numIn = car && cc ? `<label class="sub numin"># in ${G.esc(k.name)} <input inputmode="numeric" maxlength="3" data-rnum="${k.id}" data-key="${r.key}" value="${G.esc(own ?? car.classNumbers?.[cc.id] ?? '')}" placeholder="${G.esc(carNum(car, dflt))}"></label>` : '';
-    return `<div class="regrow carrow"><span class="sub">${G.esc(r.who)}: car</span><select data-rcar="${k.id}" data-key="${r.key}"><option value="">Not picked yet</option>${truckOptions(G.ST.cars, k, v, lab)}</select>${numIn}</div>${truckNote(car, k)}${numIn ? `<div class="numnote" data-nn="${k.id}|${r.key}"></div>` : ''}${shared.length ? `<div class="sharednote">Shared with ${G.esc(shared.join(', '))}</div>` : ''}`; }).join('')}</div>`;
+    return `<div class="regrow carrow"><span class="sub">${G.esc(r.who)}: truck</span><select data-rcar="${k.id}" data-key="${r.key}"><option value="">Not picked yet</option>${truckOptions(G.ST.cars, k, v, lab)}</select>${numIn}</div>${truckNote(car, k)}${numIn ? `<div class="numnote" data-nn="${k.id}|${r.key}"></div>` : ''}${shared.length ? `<div class="sharednote">Shared with ${G.esc(shared.join(', '))}</div>` : ''}`; }).join('')}</div>`;
 }
 // The competition class an event class races for numbers in (none for event-only classes or one-off events).
 function ccFor(k, c = G.ST.c) {

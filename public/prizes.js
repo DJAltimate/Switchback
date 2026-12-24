@@ -201,7 +201,7 @@ function notifyRow(ps, attr) {
 }
 function classCard(k) {
   const fin = isFinal(k.id), n = (ST().scores || []).filter(s => s.classId === k.id && s.status === 'final').length;
-  return `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">${esc(k.name)}</h3>
+  return `<div class="card" id="pzclass_${esc(k.id)}"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">${esc(k.name)}</h3>
     ${fin ? `<span><span class="pill">Results final</span> <button class="btn sm" data-pz="reopen" data-k="${esc(k.id)}">Reopen</button></span>` : `<button class="btn sm pri" data-pz="final" data-k="${esc(k.id)}">Results are final</button>`}</div>
     ${fin ? notifyRow(P().filter(p => p.award?.type === 'place' && p.award.classId === k.id), `data-k="${esc(k.id)}"`) : `<p class="sub">${n} finished run${n === 1 ? '' : 's'} so far.</p>`}
     ${PLACES.map(pl => { const ps = forPlace(k.id, pl); return `<div class="pzplace"><div class="pzph">${ord(pl)}</div><div class="grow">${winnerBlock(k, pl, ps)}${ps.map(prizeChip).join('')}<button class="btn sm" data-pz="add" data-k="${esc(k.id)}" data-pl="${pl}">+ Prize</button></div></div>`; }).join('')}</div>`;

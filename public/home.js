@@ -28,14 +28,14 @@ function listPage() {
       ${groups.map(g => `<div class="compgrp"><div class="row" style="justify-content:space-between;align-items:baseline"><h2><a href="#/k/${g.k.id}">${G.esc(g.k.name)}</a></h2>${mine.includes(g.k) ? `<a class="btn sm" href="#/k/${g.k.id}">Manage</a>` : ''}</div>${compHTML(g)}</div>`).join('')}
       ${loose.length ? `${groups.length ? '<h2>Other events</h2>' : ''}${loose.map(doneOr(card)).join('')}` : ''}
       ${!vis.length && !groups.length ? '<div class="empty">No events yet.</div>' : ''}
-      ${G.user?.admin ? '<button class="btn pri" data-a="newc">+ New contest</button> ' : ''}${latest ? `</div>${latest}</div>` : ''}
+      ${G.user?.admin ? '<button class="btn pri" data-a="newc">+ New event</button> ' : ''}${latest ? `</div>${latest}</div>` : ''}
       <div class="card applycta"><b>Run RC crawling events?</b> Set up your own competition on Switchback: registration, check-in, judging and live results. <a href="#/apply">Apply to run a competition</a></div>`;
   };
   draw(); G.unsubs.push(onContests(draw)); G.unsubs.push(onComps(draw));
 }
 async function newContest(base = {}) {
   const id = G.slug('contest') + '-' + G.uid8();
-  await G.db.set('contests/' + id, {name: 'New contest', location: '', about: '', published: false, regOpen: false,
+  await G.db.set('contests/' + id, {name: 'New event', location: '', about: '', published: false, regOpen: false,
     dates: [{date: '', label: 'Contest day'}], courses: [{id: 'c1', name: 'Course 1'}, {id: 'c2', name: 'Course 2'}],
     classes: [], generalRules: '', playlistUrl: '', timeLimitSec: 180, timePenalty: 10, penaltyNote: '', requireTech: false, deckSize: 2, judgesPerRun: 2,
     scoreButtons: [{id: 'b1', label: 'Gate touch', pts: 1}, {id: 'b2', label: 'Missed gate', pts: 5}, {id: 'b3', label: 'Rescue / hand touch', pts: 3}], createdBy: G.user.uid, ...base, published: false, regOpen: false, dates: [], start: '', end: '', tz: base.tz || G.browserTz(), regMode: 'auto', regOpenAt: {date: '', time: ''}, regCloseAt: {date: '', time: ''}, regFrom: 0, regUntil: 0, regAnnounced: 0}, false);
