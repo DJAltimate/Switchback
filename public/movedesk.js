@@ -2,8 +2,8 @@
 // Move that entry to another class, or take it out when the driver doesn't want to move. Logic: lib/moveentry.js.
 import {moveEntry, moveRuns} from './lib/moveentry.js';
 import {freshId} from './lib/runmatch.js';
-import {fits, moveTargets} from './lib/fit.js';
-import {slotCar, kidName} from './lib/youth.js';
+import {fits, moveTargets, truckSnap} from './lib/fit.js';
+import {slotCar, slotWho, carKey, kidName} from './lib/youth.js';
 import {classUsage} from './lib/waitlist.js';
 import {normNumber, numberError, numberDocId} from './lib/numbers.js';
 import {driverOf} from './lib/season.js';
@@ -21,18 +21,30 @@ export function initMove(deps) { G = deps;
 }
 // Under an entry on Check-in: what we know about its truck, and the button to move it.
 export function moveBit(e, s) {
-  const car = slotCar(e, s.k.id, s.i), f = fitFor(s.k), bad = car?.id && (car.scale || car.build) && fits(car, f).ok === false, note = checkinNote(car, s.k);
+  const car = slotCar(e, s.k.id, s.i), f = fitFor(s.k), v = car?.id && (car.scale || car.build || car.model) ? fits(car, f) : {}, bad = v.ok === false, note = checkinNote(car, s.k);
   const can = G.can('walkin') && G.ST().c.classes.length > 1 && (f.build === 'stock' || bad) && (s.run.state || 'waiting') === 'waiting';
-  return note || can ? `<div class="fitck">${note}${can ? `<button class="linkbtn" data-mv="open" data-id="${esc(e.id)}" data-s="${esc(s.id)}">${f.build === 'stock' ? 'Not box stock?' : 'Move to another class'}</button>` : ''}</div>` : '';
+  const allow = G.isOrg() && (v.banned || car?.allowed) ? `<button class="linkbtn" data-mv="allow" data-id="${esc(e.id)}" data-s="${esc(s.id)}">${car.allowed ? 'Undo: don\u2019t allow this truck' : 'Allow this truck here'}</button>` : '';
+  return note || can || allow ? `<div class="fitck">${note}${allow}${can ? `<button class="linkbtn" data-mv="open" data-id="${esc(e.id)}" data-s="${esc(s.id)}">${f.build === 'stock' && !v.banned ? 'Not box stock?' : 'Move to another class'}</button>` : ''}</div>` : '';
+}
+// Why tech can't pass this truck yet: it's on the class's "not allowed" list and no organizer allowed it. '' = go ahead.
+export function techStop(e, s) {
+  const car = slotCar(e, s.k.id, s.i), v = car?.id ? fits(car, fitFor(s.k)) : {};
+  return v.banned ? `${v.why[0].toUpperCase() + v.why.slice(1)}. ${G.isOrg() ? 'Tap \u201cAllow this truck here\u201d first' : 'Ask an organizer to allow it'}, or pick another truck or class.` : '';
+}
+async function allowTruck(e, s) {
+  const car = slotCar(e, s.k.id, s.i), allowed = !car.allowed;
+  await G.db().set(`contests/${G.ST().cid}/entries/${e.id}`, {carsFor: {[s.k.id]: {[carKey(slotWho(e, s.k.id, s.i))]: {...car, allowed}}}});
+  G.log('walkin', `${who(e, s)}, ${s.k.name}: ${allowed ? 'allowed' : 'no longer allowed'} ${car.name || 'their truck'} (${car.model || 'model on the not allowed list'})`);
+  G.toast(allowed ? `${car.name || 'This truck'} is allowed in ${s.k.name} at this event.` : `${car.name || 'This truck'} is no longer allowed in ${s.k.name}.`);
 }
 const classes = () => G.ST().c.classes.map(k => ({...k, fit: fitFor(k)}));
-const truck = (e, s) => ({...(slotCar(e, s.k.id, s.i) || {}), ...(M.notStock ? {build: 'modified'} : {})});
+const truck = (e, s) => ({...(slotCar(e, s.k.id, s.i) || {}), allowed: false, ...(M.notStock ? {build: 'modified'} : {})});
 const targets = (e, s) => moveTargets(s.k, classes(), truck(e, s)).filter(k => !G.ST().c.prizeFinal?.[k.id]);
 const numOf = (e, s) => { const c = slotCar(e, s.k.id, s.i); return String(c?.number || e.carNumber || ''); };
 
 function open(eid, sid) {
   M = {eid, sid, holders: {}}; const e = entry(), s = e && slot(e); if (!s) { M = null; return; }
-  M.notStock = fitFor(s.k).build === 'stock'; M.to = targets(e, s)[0]?.id || ''; M.num = null;
+  M.notStock = fitFor(s.k).build === 'stock' && !fits(slotCar(e, s.k.id, s.i), fitFor(s.k)).banned; M.to = targets(e, s)[0]?.id || ''; M.num = null;
   const ov = document.createElement('div'); ov.className = 'modal'; ov.id = 'mvm'; ov.innerHTML = '<div class="modalbox" role="dialog" aria-modal="true" aria-label="Move to another class" style="max-width:480px"></div>'; document.body.appendChild(ov); draw();
 }
 const close = () => { $('#mvm')?.remove(); M = null; };
@@ -80,13 +92,14 @@ async function click(t) {
   const a = t.dataset.mv;
   if (a === 'open') { open(t.dataset.id, t.dataset.s); return; }
   if (a === 'x') { close(); return; }
+  if (a === 'allow') { const e = G.ST().entries.find(x => x.id === t.dataset.id), s = e && G.slotsFor(e).find(x => x.id === t.dataset.s); if (s && G.isOrg()) { t.disabled = true; try { await allowTruck(e, s); } finally { t.disabled = false; } } return; }
   if (!M || M.busy || !['go', 'out'].includes(a)) return;
   read(); M.err = ''; M.busy = true; draw();
   const e = entry(), s = slot(e), to = a === 'go' ? classes().find(k => k.id === M.to) : null, stop = err => { if (M) { M.err = err; M.busy = false; draw(); } };
   const raw = M.num ?? numOf(e, s);
   if (to) { const bad = await numberTaken(e, s, to, raw); if (!M) return; if (bad) return stop(bad); }
   const old = slotCar(e, s.k.id, s.i), number = normNumber(raw) || '', name = who(e, s), paid = !s.free && s.run.paid;
-  const car = old?.id || number ? {id: old?.id || '', name: old?.name || '', number, build: M.notStock ? 'modified' : old?.build || '', scale: old?.scale || '', ...(M.notStock ? {moved: true} : {})} : null;
+  const car = old?.id || number ? {id: old?.id || '', name: old?.name || '', number, ...truckSnap(old), ...(M.notStock ? {build: 'modified'} : {}), ...(M.notStock ? {moved: true} : {})} : null;
   const cid = G.ST().cid, r = moveEntry(e, s.k.id, s.i, to?.id || null, car), all = G.slotsFor(e);
   const runs = Object.fromEntries(G.ST().allRuns.map(x => [x.id, x]));
   const p = moveRuns(r.map, (k, i) => all.find(x => x.k.id === k && x.i === i)?.id, (k, i) => freshId(e, k, G.ST().allRuns, i), runs, to && {classId: to.id, courseId: to.courseId || '', carId: car?.id || '', carName: car?.name || '', carNumber: number || String(e.carNumber || ''), tech: false});

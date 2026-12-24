@@ -30,4 +30,4 @@ export function deskCar(mine, k, key, id) {
 }
 // The parts the desk can change, to notice when they changed while the form was open.
 export const deskKey = e => (e ? stable([Object.fromEntries(Object.entries(e.self || {}).filter(([, n]) => Number(n))), Object.fromEntries(Object.entries(e.kidCounts || {}).map(([k, l]) => [k, trim(l)]).filter(([, l]) => l.length)), e.kidNames || [],
-  Object.fromEntries(Object.entries(e.carsFor || {}).map(([k, m]) => [k, Object.fromEntries(Object.entries(m || {}).map(([key, x]) => [key, [x?.id || '', x?.number || '', !!x?.moved]]))]).filter(([, m]) => Object.keys(m).length))]) : '');
+  Object.fromEntries(Object.entries(e.carsFor || {}).map(([k, m]) => [k, Object.fromEntries(Object.entries(m || {}).map(([key, x]) => [key, [x?.id || '', x?.number || '', !!x?.moved, ...(x?.allowed ? [true] : [])]]))]).filter(([, m]) => Object.keys(m).length))]) : '');

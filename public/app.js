@@ -73,7 +73,7 @@ import {initPrizes, prizesTab, prizeInfoHTML, prizeLine, applyPlan, setBisWinner
 import {initSS, ssRegSync, ssRegInit, ssRegHTML, ssCheck, ssSnapshot, ssSaveFromForm, ssCheckinBit, shineTab, voteTvHTML, votePage, bisWinnersHTML} from './showshine.js';
 import {initRaffle, perksDriverHTML} from './raffle.js';
 import {initFit, truckOptions, truckNote, onlyTruck, fitLine} from './classfit.js';
-import {initMove, moveBit} from './movedesk.js';
+import {initMove, moveBit, techStop} from './movedesk.js';
 import {initWalkins, walkIn, addDriver, classSteps} from './walkins.js';
 import {initWalkLinks, watchAsks, askNote} from './walklinks.js';
 import {initPay, payCheckinHTML, byMethod, PAY, methodsOf} from './payments.js';
@@ -135,7 +135,7 @@ async function main() {
   initPay({db: () => db, log: (a, w) => logAct(a, w), esc, toast, ST: () => ST, user: () => user, slotsFor: e => slotsFor(e), patchRun: (e, s, p) => patchRun(e, s, p), shrink: (f, m, t) => shrinkPhoto(f, m, t),
     setPayTo: () => { if (!D) return; D.payTo = {uid: user.uid, name: user.name || jName()}; ST.drawn = null; setup(); }});
   initFit({db: () => db, user: () => user, esc, toast, state: () => ST, compClass: k => ST.c && ccFor(k), redrawReg: () => regRedraw('cls'), garage: buildSaved});
-  initMove({db: () => db, esc, toast, ST: () => ST, can: p => CAN(p), log: (a, w) => logAct(a, w), slotsFor: e => slotsFor(e), baseRun: (e, s) => baseRun(e, s), compClass: k => ccFor(k)});
+  initMove({db: () => db, esc, toast, ST: () => ST, can: p => CAN(p), isOrg: () => STAFF(), log: (a, w) => logAct(a, w), slotsFor: e => slotsFor(e), baseRun: (e, s) => baseRun(e, s), compClass: k => ccFor(k)});
   initWalkins({db: () => db, esc, toast, ST: () => ST, slotsFor: e => slotsFor(e), baseRun: (e, s) => baseRun(e, s), entry: id => entryById(id), added: name => { ST.q = name; ST.ckf = 'all'; const qi = $('#q'); if (qi) qi.value = name; checkin(); }});
   initWalkLinks({db: () => db, user: () => user, esc, toast, contests: () => CONTESTS || [], compName: id => compById(id)?.name || ''});
   initRaffle({db: () => db, esc, toast, ST: () => ST, redraw: () => draw(ST.tab), addUnsub: f => unsubs.push(f), addPrize});
@@ -1596,6 +1596,7 @@ document.addEventListener('change', e => {
   if (t.dataset.a === 'addj') { if (t.value) judgeEdit(0, j => (j[t.dataset.c] = [...(j[t.dataset.c] || []), t.value])); }
   if (t.dataset.a === 'ck') { const en = entryById(t.dataset.id), s = slotById(en, t.dataset.s), f = t.dataset.f, v = t.checked;
     if (!actOk({dataset: t.dataset, checked: !v})) { t.checked = !v; return toast('Your organizer hasn\u2019t given you this job.'); }
+    const stop = f === 'tech' && v ? techStop(en, s) : ''; if (stop) { t.checked = false; return toast(stop, null, 8000); }
     logAct(f, `${en.name}, ${s.k.name}: ${f === 'paid' ? (v ? 'marked paid' : 'marked unpaid') : (v ? 'passed tech' : 'tech unticked')}`);
     patchRun(en, s, {[f]: v}); checkTick();
     if (f === 'paid') toast(`${v ? 'Paid' : 'Unpaid'}: ${en.name}, ${s.k.name} ($${s.fee}).`, () => patchRun(en, s, {paid: !v}), 5000); }

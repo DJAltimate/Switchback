@@ -1,4 +1,4 @@
-import {guessFit, cleanFit, fitOf, fitText, fits, modelHit, groupTrucks, moveTargets, stockHint, cleanBuild} from '../public/lib/fit.js';
+import {cleanCars, truckSnap, guessFit, cleanFit, fitOf, fitText, fits, modelHit, groupTrucks, moveTargets, stockHint, cleanBuild} from '../public/lib/fit.js';
 import assert from 'node:assert/strict';
 const g = n => { const f = guessFit(n); return [f.scales.join(' '), f.build]; };
 // The Mini Rock Rumble class names, before and after the rename.
@@ -10,7 +10,7 @@ assert.deepEqual(g('1/18th Scale Modified'), ['1/18', 'any']);
 assert.deepEqual(g('Small Tile MAX'), ['1/32 1/30', 'any']);
 assert.deepEqual(g('XL Tile MAX'), ['1/24 1/18', 'any']);
 assert.deepEqual(g('Night Crawl'), ['', 'any']);
-assert.deepEqual(fitOf({name: 'SCX30 Stock', fit: {scales: ['1/24', 'bogus'], build: 'x', not: ' Capra ,, Apex'}}), {scales: ['1/24'], build: 'any', only: '', not: 'Capra, Apex'}, 'saved settings win over the name');
+assert.deepEqual(fitOf({name: 'SCX30 Stock', fit: {scales: ['1/24', 'bogus'], build: 'x', not: ' Capra ,, Apex'}}), {scales: ['1/24'], build: 'any', only: [], not: [{brand: '', kit: 'Capra'}, {brand: '', kit: 'Apex'}]}, 'saved settings win over the name');
 assert.equal(fitText(guessFit('SCX30 Stock')), '1/30 and 1/32 \u00b7 box stock only');
 assert.equal(fitText(cleanFit({not: 'Capra'})), 'Any scale \u00b7 stock or modified \u00b7 not Capra');
 // Does it fit?
@@ -26,11 +26,23 @@ assert.equal(fits(t({scale: '', build: 'stock'}), stock).ask, 'scale');
 assert.match(fits(t({scale: '1/24', build: 'stock'}), stock).why, /1\/24.*1\/30 and 1\/32/);
 // Models.
 const c18 = cleanFit({scales: ['1/18'], build: 'stock', not: 'Capra, Ascent 18 Apex'});
-assert.equal(modelHit({brand: 'Axial', kit: 'UTB18 Capra'}, 'Capra UTB18'), 'Capra UTB18');
+assert.deepEqual(modelHit({brand: 'Axial', kit: 'UTB18 Capra'}, 'Capra UTB18'), {brand: '', kit: 'Capra UTB18'});
 assert.equal(fits({scale: '1/18', build: 'stock', brand: 'Axial', kit: 'UTB18 Capra'}, c18).ok, false);
 assert.equal(fits({scale: '1/18', build: 'stock', brand: 'Redcat', kit: 'Ascent-18'}, c18).ok, true, 'the plain Ascent is fine');
 assert.equal(fits({scale: '1/18', build: 'stock', brand: 'Redcat', kit: 'Ascent-18', body: 'Apex'}, c18).ok, false);
-assert.equal(modelHit({model: 'Axial SCX30'}, 'scx 30'), 'scx 30');
+assert.deepEqual(modelHit({model: 'Axial SCX30'}, 'scx 30'), {brand: 'Axial', kit: 'SCX30'});
+// Text from before the menus becomes menu choices where it names one model; the rest stays as words.
+assert.deepEqual(cleanCars('Capra, Ascent 18 Apex, UTB18 Capra; Traxxas'), [{brand: '', kit: 'Capra'}, {brand: 'Redcat Racing', kit: 'Ascent-18 Apex'}, {brand: 'Axial', kit: 'UTB18 Capra'}, {brand: 'Traxxas', kit: ''}]);
+assert.deepEqual(cleanCars([{brand: 'Axial', kit: 'SCX24'}, {brand: 'Axial', kit: 'SCX24'}, {brand: '', kit: ' '}, {brand: 'bogus', kit: ''}, null]), [{brand: 'Axial', kit: 'SCX24'}], 'no doubles, no empty ones');
+// Exactly that model, a whole brand, a typed model, a typed truck.
+const RR = 'Redcat Racing', plain = {brand: RR, kit: 'Ascent-18'}, apex = {brand: RR, kit: 'Ascent-18 Apex'}, hit = (car, x) => !!modelHit(car, [x]);
+assert.deepEqual([hit(plain, plain), hit(apex, apex), hit(plain, apex), hit(apex, plain), hit({...plain, body: 'Apex'}, apex), hit({model: 'redcat ascent 18 apex'}, apex)], [true, true, false, false, true, true]);
+assert.deepEqual([hit(apex, {brand: RR, kit: ''}), hit({brand: RR, kit: 'New one'}, {brand: RR, kit: ''}), hit({brand: 'Axial', kit: 'SCX24'}, {brand: RR, kit: ''})], [true, true, false]);
+assert.deepEqual([hit({brand: 'Axial', kit: 'Mini 2'}, {brand: 'Axial', kit: 'mini2'}), hit({brand: 'Losi', kit: 'Mini2'}, {brand: '', kit: 'Mini 2'}), hit({brand: 'Losi', kit: 'Mini 24'}, {brand: '', kit: 'Mini 2'}), hit({brand: 'Traxxas', kit: 'TRX-4M'}, {brand: 'Traxxas', kit: 'TRX-4'})], [true, true, false, false]);
+const ban = cleanFit({not: [apex, {brand: 'Axial', kit: ''}]}), b1 = fits(truckSnap({...plain, body: 'Apex', model: 'Redcat Racing Ascent-18 Apex', scale: '1/18'}), ban);
+assert.deepEqual([b1.ok, b1.banned, b1.why], [false, true, 'Redcat Racing Ascent-18 Apex isn\u2019t allowed in this class'], 'an entry keeps enough to tell at check-in');
+assert.equal(fits({brand: 'Axial', kit: 'SCX24'}, ban).why, 'Axial trucks aren\u2019t allowed in this class'); assert.equal(fits({...apex, allowed: true}, ban).ok, true, 'an organizer allowed it');
+assert.ok(!fits(apex, cleanFit({only: 'SCX24'})).banned, 'not on the only list = a warning'); assert.equal(groupTrucks([apex], ban).ban.length, 1); assert.match(fitText(ban), /not Redcat Racing Ascent-18 Apex or any Axial$/);
 assert.equal(fits(t({build: 'stock'}), cleanFit({only: 'SCX24'})).ok, false);
 const gr = groupTrucks([t({id: 'a', build: 'stock'}), t({id: 'b'}), t({id: 'c', scale: '1/18'})], stock);
 assert.deepEqual([gr.yes.map(x => x.car.id), gr.ask.map(x => x.car.id), gr.no.map(x => x.car.id)], [['a'], ['b'], ['c']]);
