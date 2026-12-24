@@ -93,7 +93,7 @@ function sortBar() {
     <label><input type="checkbox" data-gs="group" ${SORT.group ? 'checked' : ''}> Group by scale</label></div>`;
 }
 function carsHTML() {
-  const cars = GAR?.cars || []; if (!cars.length) return `<p class="muted" id="nocars">${GAR?.partial ? 'Your cars haven\u2019t loaded yet.' : 'No cars yet.'}</p>`;
+  const cars = GAR?.cars || []; if (!cars.length) return `<p class="muted" id="nocars">${GAR?.partial ? 'Your trucks haven\u2019t loaded yet.' : 'No trucks yet.'}</p>`;
   if (cars.length < 2) return cars.map(carCard).join('');
   return sortTrucks(cars, SORT, c => carNum(c, dflt())).map(g => `${g.scale === null ? '' : `<h3 class="scalehd">${g.scale ? esc(scaleText(g.scale)) : 'No scale set'} <span class="sub">${g.cars.length}</span></h3>`}${g.cars.map(carCard).join('')}`).join('');
 }
@@ -111,7 +111,7 @@ const movedDraw = () => { const m = $('#movednote'); if (m) m.innerHTML = movedN
 const cardFollows = c => syncTruckCard(GAR.uid, c).then(on => { if (on) G.toast('Saved. Its share card is updated too.'); }).catch(() => {});
 // Box stock or modified was answered with one tap (classfit.js).
 export function buildSaved(id, build) { const c = GAR?.cars.find(x => x.id === id); if (!c) return; c.build = build; EDITS++; cardFollows(c); movedDraw(); swap($('#car_' + CSS.escape(id)), carCard(c)); }
-const formOpen = () => { if (!document.querySelector('.carform')) return false; G.toast('Save or cancel the car you\u2019re editing first.'); return true; };
+const formOpen = () => { if (!document.querySelector('.carform')) return false; G.toast('Save or cancel the truck you\u2019re editing first.'); return true; };
 function setSort(d) { if (!formOpen()) { SORT = {...SORT, ...d}; try { localStorage.setItem(SORTKEY, JSON.stringify(SORT)); } catch (e) {} drawCars(); } else { const b = $('#carsort'); if (b) b.innerHTML = sortBar(); } }
 const sortChanged = t => setSort(t.dataset.gs === 'group' ? {group: t.checked} : {by: t.value, desc: false});
 // ---- giving a truck to someone else ----
@@ -185,14 +185,14 @@ function pickFields() {
 }
 function carForm(c) {
   PICK = pickFrom(c);
-  return `<div class="card carform" id="${c?.id ? 'carf_' + esc(c.id) : 'carf_new'}"><h3>${c?.id ? 'Edit car' : 'Add a car'}</h3>
+  return `<div class="card carform" id="${c?.id ? 'carf_' + esc(c.id) : 'carf_new'}"><h3>${c?.id ? 'Edit truck' : 'Add a truck'}</h3>
     <div class="row wrap"><div class="grow"><label class="f">Name</label><input type="text" id="cf_name" maxlength="40" value="${esc(c?.name || '')}" placeholder="e.g. Blue Bronco or Turbo\u2019s TRX-4M"></div>
     <div><label class="f">Car number</label><input type="text" id="cf_num" maxlength="3" inputmode="numeric" style="width:90px" value="${esc(c?.number ?? (c?.id || GAR?.cars?.length ? '' : dflt()))}" placeholder="${esc(dflt())}"></div></div>
     <div id="cf_pick" style="margin-top:10px">${pickHTML()}</div>
     ${buildField(c)}
     <label class="f">Build details</label><textarea id="cf_notes" rows="3" maxlength="600" placeholder="Motor, tires, weights, upgrades…">${esc(c?.notes || '')}</textarea>
     <label class="f">Photo</label>${c?.photo ? `<img class="carphoto" src="${esc(c.photo)}" alt="">` : ''}<input type="file" id="cf_photo" accept="image/*">
-    <p><button class="btn pri" data-a="carsave" data-id="${esc(c?.id || '')}">Save car</button> <button class="btn" data-a="carcancel" data-id="${esc(c?.id || '')}">Cancel</button>${c?.id ? ` <button class="btn warn" data-a="cardel" data-id="${esc(c.id)}">Remove</button>` : ''}</p></div>`;
+    <p><button class="btn pri" data-a="carsave" data-id="${esc(c?.id || '')}">Save truck</button> <button class="btn" data-a="carcancel" data-id="${esc(c?.id || '')}">Cancel</button>${c?.id ? ` <button class="btn warn" data-a="cardel" data-id="${esc(c.id)}">Remove</button>` : ''}</p></div>`;
 }
 // Adding a truck from the registration form: the same boxes, without notes and photo (those can wait). A page never has
 // this and My garage's form at once.
@@ -238,7 +238,7 @@ function netNote(kind) {
 
 export async function profilePage(app) {
   const user = G.user();
-  if (!user) { GAR = null; app.innerHTML = '<div class="card"><h1>My garage</h1><p>Sign in to keep your details, car number and cars between events.</p><a class="btn pri" href="#/signin">Sign in</a></div>'; return; }
+  if (!user) { GAR = null; app.innerHTML = '<div class="card"><h1>My garage</h1><p>Sign in to keep your details, car number and trucks between events.</p><a class="btn pri" href="#/signin">Sign in</a></div>'; return; }
   if (GAR && GAR.uid !== user.uid) GAR = null;
   const v = ++VISIT, here = () => v === VISIT && G.user()?.uid === user.uid && onGarage();
   // The driver and cars are asked for before the rest of the page, so they are answered first.
@@ -295,12 +295,12 @@ function drawGarage(app, user, here) {
     <p><button class="btn pri" data-a="pfsave">Save</button></p></div>
   <h2>My prizes</h2><div id="myprizes"><p class="muted">Loading…</p></div>
   <div id="orgpay"></div>
-  <h2>Cars</h2>
+  <h2>Trucks</h2>
   <div id="badnote">${badNote()}</div><div id="dupnote">${dupNote()}</div><div id="matchnote">${matchNote()}</div>
   <div id="movednote"></div>
   <div id="carsort">${sortBar()}</div>
   <div class="cars">${carsHTML()}</div>
-  <p id="addcar"><button class="btn" data-a="caradd">+ Add a car</button></p>
+  <p id="addcar"><button class="btn" data-a="caradd">+ Add a truck</button></p>
   <h2>My events</h2><div id="hist">${GAR.hist ? histHTML(GAR.hist) : '<p class="muted">Loading your results…</p>'}</div><div id="walkask"></div>`;
   movedDraw(); newVisit(); garageRest(user, here);
 }
@@ -409,21 +409,21 @@ async function garageClick(a, t) {
     GAR.cars = GAR.cars.map(x => x.id === c.id ? {...x, ...d} : x); drawCars(c.id); G.toast('Thanks, that\u2019s saved.'); cardFollows(GAR.cars.find(x => x.id === c.id)); return true;
   }
   if (a === 'carcancel') { closeOpenForm(); return true; }
-  if (a === 'cardel') { if (!confirm('Remove this car from your garage? Past results keep its name.')) return true;
-    try { await dropTruckCard(user.uid, t.dataset.id); } catch (e) { G.toast('Couldn\u2019t take down its share card, so the car is still here. Try again when you have a signal.'); return true; }
-    await G.db().del(`profiles/${user.uid}/cars/${t.dataset.id}`); GAR.cars = GAR.cars.filter(x => x.id !== t.dataset.id); drawCars(); G.toast('Car removed.'); return true; }
+  if (a === 'cardel') { if (!confirm('Remove this truck from your garage? Past results keep its name.')) return true;
+    try { await dropTruckCard(user.uid, t.dataset.id); } catch (e) { G.toast('Couldn\u2019t take down its share card, so the truck is still here. Try again when you have a signal.'); return true; }
+    await G.db().del(`profiles/${user.uid}/cars/${t.dataset.id}`); GAR.cars = GAR.cars.filter(x => x.id !== t.dataset.id); drawCars(); G.toast('Truck removed.'); return true; }
   if (a === 'carsave') {
-    const name = $('#cf_name').value.trim(); if (!name) { G.toast('Give the car a name.'); return true; }
+    const name = $('#cf_name').value.trim(); if (!name) { G.toast('Give the truck a name.'); return true; }
     const pick = pickFields(); if (pick.err) { G.toast(pick.err); return true; }
     const old = t.dataset.id, id = old || 'car' + Date.now().toString(36), f = $('#cf_photo').files[0], d = {name: name.slice(0, 40), number: normNumber($('#cf_num').value), notes: $('#cf_notes').value.trim().slice(0, 600), ...pick.d, build: readBuild(), ...(old ? {} : {ts: Date.now()})};
     if (d.number === null) { G.toast(numberError($('#cf_num').value)); return true; }
     if (f) { try { d.photo = await shrinkPhoto(f); d.photoAt = Date.now(); } catch (e) { G.toast(e.message); return true; } }
     t.disabled = true; t.textContent = 'Saving\u2026';
-    try { await G.db().set(`profiles/${user.uid}/cars/${id}`, d); } catch (e) { t.disabled = false; t.textContent = 'Save car'; throw e; }
+    try { await G.db().set(`profiles/${user.uid}/cars/${id}`, d); } catch (e) { t.disabled = false; t.textContent = 'Save truck'; throw e; }
     const c = {...(GAR.cars.find(x => x.id === id) || {}), ...d, id};
     GAR.cars = old ? GAR.cars.map(x => x.id === id ? c : x) : [...GAR.cars, c];
     document.querySelector('.carform')?.remove(); const ad = $('#addcar'); if (ad) ad.hidden = false; drawCars(id);
-    G.toast('Car saved.'); if (old) cardFollows(c); return true;
+    G.toast('Truck saved.'); if (old) cardFollows(c); return true;
   }
   return false;
 }

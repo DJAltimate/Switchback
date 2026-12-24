@@ -64,10 +64,10 @@ export async function onPushTest({request, env}) {
   let uid = ''; try { uid = JSON.parse(atob(idToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).user_id || ''; } catch (e) {}
   if (!/^[\w-]{1,128}$/.test(uid)) return json({error: 'bad sign-in'}, 401);
   const r = await fetch(fsUrl(env, `contests/${cid}/push/${uid}`), {headers: {authorization: 'Bearer ' + idToken}});
-  if (r.status === 404) return json({sent: 0, error: 'No devices with alerts turned on for you in this contest.'}, 404);
+  if (r.status === 404) return json({sent: 0, error: 'No devices with alerts turned on for you in this event.'}, 404);
   if (!r.ok) return json({sent: 0, error: 'Could not read your alert settings (' + r.status + ').'}, 502);
   const subs = Object.values(fromFirestore(await r.json()).subs || {}).filter(s => s?.endpoint && s.keys?.p256dh && s.keys?.auth && /^https:\/\//.test(s.endpoint));
-  if (!subs.length) return json({sent: 0, error: 'No devices with alerts turned on for you in this contest.'}, 404);
+  if (!subs.length) return json({sent: 0, error: 'No devices with alerts turned on for you in this event.'}, 404);
   const url = `${new URL(request.url).origin}/#/c/${cid}/schedule`, results = [];
   for (const s of subs.slice(0, 10)) {
     let status = 0; try { status = await sendOne(env, s, {title: 'Switchback test alert', body: 'Phone alerts work on this device. You\u2019ll get one when your run order changes, when you\u2019re 2 runs away, and when you\u2019re up.', tag: 'test', url}); } catch (e) { status = -1; }
@@ -94,7 +94,7 @@ export async function onPushPost({request, env}) {
       catch (e) { failed++; }
     }
   }));
-  if (denied && !sent) return json({sent, failed, error: 'not an organizer of this contest'}, 403);
+  if (denied && !sent) return json({sent, failed, error: 'not an organizer of this event'}, 403);
   return json({sent, failed});
 }
 

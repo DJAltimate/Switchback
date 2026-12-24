@@ -12,7 +12,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
 const TZ = 'America/Chicago';
 export const STATUS = {todo: 'Not started', progress: 'In progress', made: 'Complete', delivered: 'Delivered'};
-const HOW = {handoff: 'handed off to the organizer', hq: 'dropped off at contest headquarters', shipped: 'shipped'};
+const HOW = {handoff: 'handed off to the organizer', hq: 'dropped off at event headquarters', shipped: 'shipped'};
 const COURIER = {ups: 'UPS', usps: 'USPS', fedex: 'FedEx', dhl: 'DHL', other: 'Other'};
 const ord = n => ['', '1st', '2nd', '3rd'][n] || n + 'th';
 export function trackUrl(courier, n) {

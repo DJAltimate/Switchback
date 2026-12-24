@@ -6,6 +6,14 @@ import {gateEditHTML, isGateButton} from './gates.js';
 import {historyHTML, disputesHTML} from './scorehist.js';
 let G = {};
 export function initScoreEdit(g) { G = g; }
+// Marking a class final hands out its prizes, so the button stays on Prizes; this gets people there from the scores.
+const finalLink = (c, k, rows) => c.prizeFinal?.[k.id] ? ' <span class="pill">Results final</span>'
+  : G.canFinal && rows.some(r => r.status === 'final') ? ` <a class="btn sm" href="#/c/${G.esc(G.ST.cid)}/prizes" data-gofinal="${G.esc(k.id)}">Mark final \u2192</a>` : '';
+document.addEventListener('click', e => {
+  const k = e.target.closest?.('[data-gofinal]')?.dataset.gofinal; if (!k) return;
+  let n = 0; const find = () => { const el = document.getElementById('pzclass_' + k); if (el) el.scrollIntoView({block: 'center'}); else if (n++ < 20) setTimeout(find, 100); };
+  setTimeout(find, 50);
+});
 // ---------- admin score editing ----------
 function scoresTab() {
   const c = G.ST.c, body = G.$('#tabbody'), runs = G.queueNow().runs, scoreOf = id => G.ST.scores.find(s => s.id === id);
@@ -28,6 +36,6 @@ function scoresTab() {
   const missing = runs.filter(r => r.state === 'done' && !scoreOf(r.id));
   paint(body, disputesHTML() + (missing.length ? `<h2>Finished without a score</h2>${missing.map(r => `<div class="card row"><div class="grow">${G.esc(r.display)}</div><button class="btn sm" data-a="editscore" data-r="${r.id}">Enter score</button></div>`).join('')}` : '')
   + (c.classes || []).map(k => { const rows = G.ST.scores.filter(s => s.classId === k.id).sort((a, b) => a.total - b.total);
-    return `<div class="sec"><b>${G.esc(k.name)}</b></div><div class="card">${rows.map(r => `<div class="deck row"><div class="grow">${G.esc(r.display)} ${r.status === 'live' ? '<span class="pill w">in progress</span>' : ''}${r.edited ? '<span class="pill w">edited</span>' : ''}${r.status === 'final' ? (r.signed ? '<span class="pill">signed</span>' : r.signed === false ? '<span class="pill w">unsigned</span>' : '') : ''}${r.twoJudge ? `<span class="pill">2 judges</span>${r.disagreed ? '<span class="pill w">reconciled</span>' : ''}` : ''}</div><b>${r.total}</b><span class="sub" style="width:60px;text-align:right">${fmtTime(r.timeMs)}</span><button class="btn sm" data-a="editscore" data-r="${r.id}">Edit</button></div>`).join('') || '<div class="muted">No scores yet</div>'}</div>`; }).join(''));
+    return `<div class="sec seclink"><b>${G.esc(k.name)}</b>${finalLink(c, k, rows)}</div><div class="card">${rows.map(r => `<div class="deck row"><div class="grow">${G.esc(r.display)} ${r.status === 'live' ? '<span class="pill w">in progress</span>' : ''}${r.edited ? '<span class="pill w">edited</span>' : ''}${r.status === 'final' ? (r.signed ? '<span class="pill">signed</span>' : r.signed === false ? '<span class="pill w">unsigned</span>' : '') : ''}${r.twoJudge ? `<span class="pill">2 judges</span>${r.disagreed ? '<span class="pill w">reconciled</span>' : ''}` : ''}</div><b>${r.total}</b><span class="sub" style="width:60px;text-align:right">${fmtTime(r.timeMs)}</span><button class="btn sm" data-a="editscore" data-r="${r.id}">Edit</button></div>`).join('') || '<div class="muted">No scores yet</div>'}</div>`; }).join(''));
 }
 export {scoresTab};

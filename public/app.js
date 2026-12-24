@@ -21,6 +21,8 @@ import {BUILD} from './build.js';
 import {setupBase, mergeSetup, unsavedKeys} from './lib/setupmerge.js';
 import {initSetupBar, setupBarHTML, updateSetupBar, setupSaved, setupSaveFailed, mayLeaveSetup} from './setupbar.js';
 import {manageHeadHTML} from './managehead.js';
+import {topButtonsHTML, setTopCount} from './topbar.js';
+import {pageTitle} from './lib/pagetitle.js';
 import {paint, afterPaint} from './lib/paint.js';
 import {initResultsMail} from './resultsmail.js';
 import {initContacts, saveWithEmail, watchMine as watchMyEntry} from './contacts.js';
@@ -93,7 +95,7 @@ initPublish({get saveJudgeBars() { return saveJudgeBars; }, get db() { return db
 initJudgeBars({get personName() { return personName; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get draw() { return draw; }, get runsNow() { return runsNow; }, get samePerson() { return samePerson; }, get swapBanner() { return swapBanner; }});
 initSchedTable({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get STAFF() { return STAFF; }, get CAN() { return CAN; }, get draw() { return draw; }, get logAct() { return logAct; }, get lateSlots() { return lateSlots; }, get dn() { return dn; }, get runsNow() { return runsNow; }, get judgeEdit() { return judgeEdit; }, get personName() { return personName; }, get samePerson() { return samePerson; }, get isMe() { return isMe; }, get shortName() { return shortName; }, get judgeLabel() { return judgeLabel; }, get fmtClock() { return fmtClock; }, get onDutyJudges() { return onDutyJudges; }, get seatsNow() { return seatsNow; }, get freeRunIds() { return freeRunIds; }, get checkStatus() { return checkStatus; }, get PLAN() { return PLAN; }, get schedRows() { return schedRows; }, get dutyMap() { return dutyMap; }, get seatCourse() { return seatCourse; }, get dutyCourse() { return dutyCourse; }, get courseName() { return courseName; }, get courseBusy() { return courseBusy; }, get now() { return now; }, get TWO() { return TWO; }, get seatDoc() { return seatDoc; }, get toast() { return toast; }});
 initQrCheckin({get $() { return $; }, get esc() { return esc; }, get user() { return user; }, get ST() { return ST; }, get CAN() { return CAN; }, get slotsFor() { return slotsFor; }, get entryById() { return entryById; }, get setPresent() { return setPresent; }, get noShowTimer() { return noShowTimer; }, get myRuns() { return myRuns; }, get toast() { return toast; }});
-initScoreEdit({get $() { return $; }, get esc() { return esc; }, get ST() { return ST; }, get queueNow() { return queueNow; }, get toLabel() { return toLabel; }});
+initScoreEdit({get $() { return $; }, get esc() { return esc; }, get ST() { return ST; }, get queueNow() { return queueNow; }, get toLabel() { return toLabel; }, get canFinal() { return tabOk('prizes') && CAN('prizes'); }});
 initScoreHist({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get queueNow() { return queueNow; }, get pauseTxt() { return pauseTxt; }, get toast() { return toast; }, get rulesOf() { return rulesOf; }, get scoresTab() { return scoresTab; }});
 initDevCheck({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get DEVICE() { return DEVICE; }, get OFFSET() { return OFFSET; }, get now() { return now; }, get CLOCK_RTT() { return CLOCK_RTT; }, get syncClock() { return syncClock; }, get jName() { return jName; }, get sigPad() { return sigPad; }, get wl() { return wl; }, get wake() { return wake; }, get rulesOf() { return rulesOf; }});
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -120,7 +122,7 @@ async function main() {
   initMyStats({db: () => db, user: () => user, esc, toast, seasons: () => allSeasons().filter(s => s.published), seasonsNow: () => allSeasons().filter(s => s.published && !s.final && seasonStatus(s, todayDate()) !== 'past').sort((a, b) => String(a.start).localeCompare(String(b.start))), contests: () => CONTESTS || [], contestsReady: () => !!CONTESTS, onContests, onComps, seasonKey: c => contestSeasonId(c), seasonName: id => seasonById(id)?.name || '', titles: titlesOf, onTeam: onTeamOf, today: todayDate, seasonOver: id => { const s = seasonById(id); return !!s && (!!s.final || seasonStatus(s, todayDate()) === 'past'); }});
   initProfile({db: () => db, user: () => user, hello: (f, l) => setHelloName(f, l), esc, toast, contests: () => CONTESTS || [], contestsReady: () => !!CONTESTS, onContests, onComps, rankClass, fmtTime, state: ST, isOrg: () => !!user?.admin || myComps().length > 0});
   document.addEventListener('click', e => { const t = e.target.closest?.('[data-a],[data-bug],button,a.tab'); if (t) blog('tap ' + (t.dataset.a || t.dataset.bug || '') + ' "' + (t.textContent || '').trim().slice(0, 30) + '"'); }, true);
-  initOrgs({db: () => db, user: () => user, esc, toast, idToken: () => db.idToken(), sk: n => skLines(n), setApps: n => { const b = $('#appn'); if (b) { b.textContent = n || ''; b.hidden = !n; } },
+  initOrgs({db: () => db, user: () => user, esc, toast, idToken: () => db.idToken(), sk: n => skLines(n), setApps: n => setTopCount('appn', n),
     addUnsub: f => unsubs.push(f), theme: t => applyTheme(t), titleHtml: c => titleHtml(c), themes: () => THEMES, dateStr: c => dateStr(c).replace(/&amp;/g, '&'), contests: () => CONTESTS, onContests,
     newContest: base => newContest(base)});
   document.addEventListener('click', orgClick);
@@ -140,12 +142,12 @@ async function main() {
   initSponsors({db: () => db, demo: () => DEMO, idToken: () => db.idToken(), esc, toast, dn, user: () => user, sk: n => skLines(n), comp: id => compById(id), isStaffComp: id => !!user?.admin || isOrgOf(id), onComps, contests: () => CONTESTS || [], onContests});
   onMine(() => who());
   onSets(() => { const el = $('#ssel'); if (el && D) el.innerHTML = soundSetOptions(); });
-  watchComps(); watchContests(); onContests(() => { if (ST.c && ['shine', 'vote'].includes(ST.tab)) ssRefresh(); }); onComps(() => { if (ST.c) { staffSubs(); draw(ST.tab); } who(); });
+  watchComps(); watchContests(); onContests(() => { if (ST.c && ['shine', 'vote'].includes(ST.tab)) ssRefresh(); }); onComps(() => { if (ST.c) { staffSubs(); draw(ST.tab); } else nameTab(); who(); });
   initSetupBar({open: () => ST.tab === 'setup' && ST.drawn === 'setup' && !!D && D._cid === ST.cid, dirty: setupDirty, home: () => `#/c/${ST.cid}/setup`});
   if (DEMO) { $('#demo').hidden = false; seedDemo(); }
   let bugSub = null;
   netBanner();
-  db.onAuth(u => { user = u; watchTeam(); watchMine(u); ST.profile = undefined; ST.cars = undefined; if (u) syncClock(); bugSub?.(); bugSub = null; clearSubs(); who(); if (u?.admin) bugSub = watchBugCount(n => { const b = $('#bugn'); if (b) { b.textContent = n || ''; b.hidden = !n; } }); route(); });
+  db.onAuth(u => { user = u; watchTeam(); watchMine(u); ST.profile = undefined; ST.cars = undefined; if (u) syncClock(); bugSub?.(); bugSub = null; clearSubs(); who(); if (u?.admin) bugSub = watchBugCount(n => setTopCount('bugn', n)); route(); });
   addEventListener('hashchange', () => { if (mayLeaveSetup()) route(); });
 }
 // "Hi, Alton" in the top bar, so it's plain you're signed in. First name from My garage, else the Google name, else the email.
@@ -160,9 +162,7 @@ function helloName() {
 function who() {
   // "Hi, Alton" and the email sit beside the logo, apart from the buttons.
   { const h = $('#hello'); if (h) { h.hidden = !user; h.innerHTML = user ? `<b>Hi, ${esc(helloName())}</b><span>${esc(user.email)}${user.admin ? ' \u00b7 admin' : myComps().length ? ' \u00b7 organizer' : myModComps().length ? ' \u00b7 moderator' : ''}</span>` : ''; if (user) h.title = 'Signed in as ' + user.email + ': My garage'; } }
-  const snd = '<a class="btn sm home" href="#/">\u2302 Home</a> <button class="btn sm" data-a="sndpanel">♪ Sound</button> ';
-  const spb = user && mySponsorLinks().length ? '<a class="btn sm" href="#/sponsor">Sponsor</a> ' : '';
-  $('#who').innerHTML = snd + spb + (user ? `${user.admin ? '<a class="btn sm" href="#/admin">Admin <b id="appn" class="bugn" hidden></b></a> <a class="btn sm" href="#/bugs">Bugs <b id="bugn" class="bugn" hidden></b></a> ' : ''}<a class="btn sm" href="#/me">My garage</a> <button class="btn sm" data-a="out">Sign out</button>` : `<a class="btn sm" href="#/signin">Sign in</a>`);
+  $('#who').innerHTML = topButtonsHTML(user, !!user && mySponsorLinks().length > 0);
 }
 let lastHash = '';
 const THEMES = {'': 'Switchback (default)', rumble: 'Mini Rock Rumble'};
@@ -180,7 +180,12 @@ const cachedTheme = cid => { try { return localStorage.getItem('sb_theme_' + cid
 const WM = '<img class="wm" src="mrr/wordmark.png" alt="Mini Rock Rumble">';
 const titleHtml = (c) => c.theme === 'rumble' ? esc(c.name).replace(/mini\s+rock\s+rumble/i, WM) : esc(c.name);
 let ST_last = null;
+function nameTab(tab = '') {
+  const p = location.hash.split('/'), t = pageTitle(location.hash, {tab, event: p[1] === 'c' && ST.cid === p[2] ? ST.c?.name : '', comp: p[1] === 'k' ? compById(p[2])?.name : ''});
+  if (document.title !== t) document.title = t;
+}
 function route() {
+  nameTab();
   if (!location.hash.startsWith('#/signin')) lastHash = location.hash;
   const p = location.hash.replace(/^#\/?/, '').split('/');
   // Switching tabs inside the same contest keeps the live data connections open and redraws at once from what
@@ -302,7 +307,7 @@ function judgeWatch(cid) {
 }
 function contestPage(cid, tab) {
   clearSubs(); ST = {cid, tab, runs: [], allRuns: [], entries: [], scores: [], live: null, c: null, loaded: {}};
-  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c = withSkipButton(c); if (!c) { app.innerHTML = '<p class="muted">Contest not found.</p>'; return; } settleSoon(); liveSync(cid, c); followPack(c.compId || '', c.soundSet || ''); if ((c.compId || '') !== ST.spComp) { ST.spUn?.(); ST.spComp = c.compId || ''; ST.spUn = watchSponsors(ST.spComp); } staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
+  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c = withSkipButton(c); if (!c) { app.innerHTML = '<p class="muted">Event not found.</p>'; return; } settleSoon(); liveSync(cid, c); followPack(c.compId || '', c.soundSet || ''); if ((c.compId || '') !== ST.spComp) { ST.spUn?.(); ST.spComp = c.compId || ''; ST.spUn = watchSponsors(ST.spComp); } staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/ssEntries`, x => { ST.ssEntries = x; ssRegSync(); ssRefresh(); }));
   unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.allRuns = r; shownRuns(); ST.loaded.runs = true; settleSoon(); syncJudgeRivals(); resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
@@ -330,7 +335,7 @@ function draw(tab) {
   // Do not redraw a form the person is typing in.
   if (tab === 'register' && ST.mine && !ST.mineApplied) { ST.mineApplied = true; reg.init = false; ST.drawn = null; }
   if (['setup', 'register'].includes(tab) && ST.drawn === tab) { if (tab === 'setup') updateSetupBar(); return; }
-  $('#tabbody')?.classList.remove('judgev'); wake(tab === 'judge' || tab === 'tv'); document.body.dataset.tab = tab;
+  $('#tabbody')?.classList.remove('judgev'); wake(tab === 'judge' || tab === 'tv'); document.body.dataset.tab = tab; nameTab(tab);
   const tabs = [['info', 'Info'], ['register', 'Register'], ['live', 'Live'], ['schedule', 'Schedule'], ['results', 'Results'], ['media', 'Videos'], ['tv', 'TV']];
   if (user) tabs.push(['judge', 'Judge']);
   const ADM = [['dash', 'Dashboard'], ['checkin', 'Check-in'], ['run', 'Run control'], ['scores', 'Scores'], ['prizes', `Prizes${photosWaiting() ? ` (${photosWaiting()})` : ''}`], ['shine', 'Show & Shine'], ['setup', 'Setup']].filter(x => tabOk(x[0])), inAdm = ADM.some(x => x[0] === tab);
@@ -739,7 +744,7 @@ async function shareLink(kind, id) {
 // Copies the saved setup of this event to a new one. Not copied: entries, runs, scores, check-ins and other event-day
 // data (they live in sub-collections), the announcement record, and publishing (asked in the dialog).
 // Setup: which season this event is in (by its date unless the organizer picks one, or its series' season), which
-// series, and whether it counts toward the season. src is the Setup draft (organizers, saved with Save contest) or the
+// series, and whether it counts toward the season. src is the Setup draft (organizers, saved with Save event) or the
 // event itself (moderators with Event setup: each change saves at once, data-ms).
 function seasonSetupHTML(src = D, attr = 'data-p') {
   const list = seasonsOf(src?.compId || ''); if (!src?.compId) return '';
@@ -865,7 +870,7 @@ function setup() {
   if (!D && setDrafts.has(ST.cid)) { ({D, setBase} = setDrafts.get(ST.cid)); setDrafts.delete(ST.cid); }
   if (!D) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.regForm = JSON.parse(JSON.stringify(formOf(D))); D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; D.pointOut = D.pointOut ?? 0; migrateDates(D); setBase = setupBase(ST.c, D); db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = setBase.pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
   const t = (path, label, type = 'text') => `<label class="f">${label}</label><input type="${type}" data-p="${path}" value="${esc(get(D, path))}">`;
-  $('#tabbody').innerHTML = `${user?.admin || isOrgOf(D.compId || '') ? '' : '<!--'}<div class="card dupbar"><div><b>Running this event again?</b><div class="sub">Copy its setup (classes, courses, scoring, registration form, theme, sounds) to a new date.</div></div><button class="btn" data-a="dupe">Duplicate event\u2026</button></div>${user?.admin || isOrgOf(D.compId || '') ? '' : '-->'}<div class="card"><h3>Basics</h3>${t('name', 'Contest name')}${t('location', 'Location')}${t('bannerUrl', 'Banner image link (optional, https://)', 'url')}<label class="f">Theme</label><select data-p="theme">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}" ${(D.theme || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select><label class="f">Accent color <span class="muted">(${D.accent ? 'custom' : 'using the theme\u2019s color'})</span></label><div class="row"><input type="color" data-p="accent" value="${esc(D.accent || (D.theme === 'rumble' ? '#44d62c' : '#c4501b'))}">${D.accent ? '<button class="btn sm" data-a="accreset">Use theme color</button>' : ''}</div>
+  $('#tabbody').innerHTML = `${user?.admin || isOrgOf(D.compId || '') ? '' : '<!--'}<div class="card dupbar"><div><b>Running this event again?</b><div class="sub">Copy its setup (classes, courses, scoring, registration form, theme, sounds) to a new date.</div></div><button class="btn" data-a="dupe">Duplicate event\u2026</button></div>${user?.admin || isOrgOf(D.compId || '') ? '' : '-->'}<div class="card"><h3>Basics</h3>${t('name', 'Event name')}${t('location', 'Location')}${t('bannerUrl', 'Banner image link (optional, https://)', 'url')}<label class="f">Theme</label><select data-p="theme">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}" ${(D.theme || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select><label class="f">Accent color <span class="muted">(${D.accent ? 'custom' : 'using the theme\u2019s color'})</span></label><div class="row"><input type="color" data-p="accent" value="${esc(D.accent || (D.theme === 'rumble' ? '#44d62c' : '#c4501b'))}">${D.accent ? '<button class="btn sm" data-a="accreset">Use theme color</button>' : ''}</div>
   <label class="f">About</label><textarea data-p="about">${esc(D.about)}</textarea>
   <h4 style="margin:16px 0 4px">Contest days</h4>
   <div class="row wrap"><label class="f2">Start<input type="date" data-p="start" value="${esc(D.start || '')}"></label><label class="f2">End<input type="date" data-p="end" value="${esc(D.end || '')}" min="${esc(D.start || '')}"></label>
@@ -885,7 +890,7 @@ function setup() {
     <p class="sub">A blank time means midnight for opening, and the end of that day for closing. When registration opens on a set date, drivers from this competition’s past events get an email and a phone alert (if they turned alerts on) the day before, saying when it opens.</p></div>
   <p class="sub">${D.regMode === 'open' ? 'Open now still closes by itself when the last contest day ends.' : D.regMode === 'closed' ? 'Nobody can register until you change this. Staff can still add walk-ups at check-in.' : ''}</p>
   <div id="regnow">${regNowHTML(D)}</div></div>
-  ${user?.admin ? `<div class="card"><h3>Competition</h3><p class="sub">Which competition this event belongs to. Its moderators can run it. Only admins can change this.</p><select data-p="compId"><option value="">None (admins only)</option>${comps().map(k => `<option value="${k.id}" ${D.compId === k.id ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</select></div>` : (compById(D.compId) ? `<p class="sub">Part of <a href="#/k/${D.compId}">${esc(compById(D.compId).name)}</a>.</p>` : '')}
+  ${user?.admin ? `<div class="card"><h3>Competition</h3><p class="sub">Which competition this event belongs to. Its organizers run it, with the moderators they add. Only admins can change this.</p><select data-p="compId"><option value="">None (admins only)</option>${comps().map(k => `<option value="${k.id}" ${D.compId === k.id ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</select></div>` : (compById(D.compId) ? `<p class="sub">Part of <a href="#/k/${D.compId}">${esc(compById(D.compId).name)}</a>.</p>` : '')}
   <div class="card"><h3>Sounds</h3><p class="sub">${compById(D.compId) ? `By default this event uses the ${esc(compById(D.compId).name)} sound pack for the countdown, timer and call sounds. Pick a saved set to give just this event different sounds.` : 'Pick a saved set of sounds for this event, or keep the built-in sounds.'}</p>
   <label class="f">Sounds for this event</label><select id="ssel" data-p="soundSet">${soundSetOptions()}</select><p class="sub">Changes apply right away on every device.</p>
   ${compById(D.compId) ? `<a class="btn sm" href="#/k/${D.compId}/sounds">Edit sound pack and sets</a>` : ''}</div>
@@ -910,7 +915,7 @@ function setup() {
   ${builderHTML(D.regForm, esc, formTemplates())}
   <div class="card"><h3>Scoring (lowest total wins)</h3>
   <div class="rsbox"><label class="f" style="margin-top:0">Start from a ruleset</label><div class="row"><select id="rssel" class="grow">${rulesetOptions(D.compId || '')}</select><button class="btn sm" data-a="applyrs">Apply</button></div>
-  ${D.ruleset?.name ? `<p class="sub">Using <b>${esc(D.ruleset.name)}</b>${D.ruleset.version ? ` (${esc(D.ruleset.version)})` : ''}. Changes below are fine: they only affect this contest.</p>` : ''}
+  ${D.ruleset?.name ? `<p class="sub">Using <b>${esc(D.ruleset.name)}</b>${D.ruleset.version ? ` (${esc(D.ruleset.version)})` : ''}. Changes below are fine: they only affect this event.</p>` : ''}
   <div id="rsnew">${newerRulesetHTML(D, rulesLocked())}</div>
   <button class="btn sm" data-a="savers">Save this scoring as a ruleset</button>${D.compId ? ` <a class="btn sm" href="#/k/${esc(D.compId)}">Manage rulesets</a>` : ''}</div>
   <p class="sub">Each button adds its points per tap; the judge can also tap minus. Negative points are awards, such as gate progress.</p><div id="sbrows">${(D.scoreButtons || []).map((b, i) => `<div class="row sbrow" data-i="${i}"><button type="button" class="grip" data-grip="${i}" aria-label="Drag to reorder ${esc(b.label)} (or use the arrow keys)" title="Drag to reorder">\u2630</button><input type="text" class="grow" data-p="scoreButtons.${i}.label" value="${esc(b.label)}"><span class="sub">pts</span><input type="number" style="width:80px" data-p="scoreButtons.${i}.pts" data-n="1" value="${b.pts}"><button class="rm" data-a="delbtn" data-i="${i}">remove</button></div>`).join('')}</div><p class="sub">Drag \u2630 to change the order judges see the buttons in.</p><button class="btn sm" data-a="addbtn">+ Add scoring button</button>
@@ -1232,7 +1237,7 @@ function cardBack(run, two) {
 function judge() {
   const c = ST.c, body = $('#tabbody'); clearInterval(tmr); body.classList.add('judgev');
   if (!(STAFF() || ST.judgeDoc)) {
-    paint(body, `<div class="card"><h3>Judge sign-in</h3><p class="sub">Enter the judge PIN from the contest organizer.</p><div class="row"><input type="text" id="pinin" inputmode="numeric" autocomplete="off" class="grow" placeholder="PIN"><button class="btn pri" data-a="pin">Unlock</button></div><div id="pinmsg" class="note" hidden></div></div>`); return;
+    paint(body, `<div class="card"><h3>Judge sign-in</h3><p class="sub">Enter the judge PIN from the event organizer.</p><div class="row"><input type="text" id="pinin" inputmode="numeric" autocomplete="off" class="grow" placeholder="PIN"><button class="btn pri" data-a="pin">Unlock</button></div><div id="pinmsg" class="note" hidden></div></div>`); return;
   }
   const courses = c.courses || [];
   { const want = jPick || dutyCourse(user.uid); if (want && courses.find(x => x.id === want) && want !== J.courseId && !J.runId) J = {courseId: want}; }

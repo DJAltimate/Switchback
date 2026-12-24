@@ -34,7 +34,7 @@ This repo deploys as a Cloudflare Worker with static assets (see `wrangler.jsonc
 6. Edit `public/config.js` with your Firebase keys (you can do this on GitHub); Cloudflare redeploys automatically.
 
 ## 4. First run
-1. Sign in with your admin account > **+ New contest** > Setup tab: fill in dates, courses, classes, rules, playlist link > check Published and Registration open > Save.
+1. Sign in with your admin account > **+ New event** > Setup tab: fill in dates, courses, classes, rules, playlist link > check Published and Registration open > Save.
 2. Register as a test contestant from another account and confirm the email arrives.
 3. Day of: Check-in tab (present, paid, tech), then Run control to call people.
 

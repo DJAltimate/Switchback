@@ -716,3 +716,7 @@ body:has(.jl:not(.jlmenu)) #net:is(.off,.on){display:none}
 /* The event banner's address stays clear of the jeep */
 :root[data-theme="rumble"] .hero .where{padding-right:148px}
 @media(max-width:480px){:root[data-theme="rumble"] .hero::after{width:120px;height:80px}:root[data-theme="rumble"] .hero .where{padding-right:112px}}
+/* The account menu in the top bar (topbar.js) */
+.acct{position:relative}.acctm{position:absolute;right:0;top:calc(100% + 6px);z-index:12;display:flex;flex-direction:column;gap:6px;min-width:160px;padding:8px;background:var(--card);border:1.5px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.acctm[hidden]{display:none}.acctm .btn{text-align:left;min-height:42px;display:flex;align-items:center;gap:6px}
+.seclink{display:flex;justify-content:space-between;align-items:center;gap:8px}.seclink .btn,.seclink .pill{flex:none;font-family:var(--body);text-transform:none;letter-spacing:0}
