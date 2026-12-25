@@ -8,6 +8,8 @@ import {sponsorStrip} from './sponsors.js';
 import {prizeInfoHTML} from './prizes.js';
 import {bisWinnersHTML} from './showshine.js';
 import {perksDriverHTML} from './raffle.js';
+import {linksPath, linksFrom, linksOpen} from './lib/courselinks.js';
+import {fmtWhen, tzOf} from './lib/regwindow.js';
 let G = {};
 export function initInfoTab(g) { G = g; }
 // ---------- course maps (from the Crawlagon builder) ----------
@@ -33,13 +35,27 @@ function perksWatch() {
   if (!G.ST.mine?.present || G.ST.perkW || G.STAFF()) return; G.ST.perkW = true;
   G.unsubs.push(G.db.watch(`contests/${G.ST.cid}/perks`, l => { G.ST.perks = l || []; if (G.ST.tab === 'info') { G.ST.drawn = null; G.draw('info'); } }));
 }
+// Links that open a course in 3D: organizers always have them (app.js watches them); everyone else asks once they're open,
+// and a page left open gets them at that moment.
+function linksWatch(c) {
+  const st = G.ST, now = G.now(), from = linksFrom(c); clearTimeout(st.linkT);
+  if (G.STAFF() || st.courseLinks || !from || !(c.courses || []).some(co => co.map)) return;
+  const again = ms => { st.linkT = setTimeout(() => { if (G.ST === st && st.tab === 'info') { st.drawn = null; G.draw('info'); } }, ms); };
+  if (now < from) { if (from - now < 864e5) again(from - now + 1500); return; }
+  if (st.linkAsk) return; st.linkAsk = true;
+  G.db.get(linksPath(st.cid)).then(x => { st.courseLinks = x?.links || {}; again(0); }, () => { st.linkAsk = false; if ((st.linkTries = (st.linkTries || 0) + 1) < 4) again(15000); });
+}
+function linkHTML(c, co) {
+  const link = G.ST.courseLinks?.[co.id] || co.crawlagon, open = linksOpen(c, G.now()); if (!link || !(open || G.STAFF())) return '';
+  return `<p><a href="${G.esc(link)}" target="_blank" rel="noopener">Open in the Crawlagon builder (3D)</a>${open ? '' : `<br><span class="sub">Only organizers see this link${linksFrom(c) ? ` until ${G.esc(fmtWhen(linksFrom(c), tzOf(c)))}` : '. Add the contest days in Setup to open it to drivers'}.</span>`}</p>`;
+}
 const voteBanner = c => c.showShine?.on && c.vote?.state === 'open' ? `<div class="card good"><b>Best in Show voting is open!</b> <a class="btn pri" href="#/c/${G.esc(G.ST.cid)}/vote">Vote now</a></div>` : '';
 function info() {
-  const c = G.ST.c; perksWatch();
+  const c = G.ST.c; perksWatch(); linksWatch(c);
   paint(G.$('#tabbody'), `${G.ST.mine && !G.ST.mine.present && G.user ? `<details class="card ckcode"><summary><b>My check-in code</b> <span class="sub">show it at the check-in table</span></summary>${ckCodeHTML(G.user.uid)}</details>` : ''}${voteBanner(c)}${myCard()}${G.ST.mine?.present ? perksDriverHTML(G.ST.perks) : ''}<div class="card"><div>${G.dateStr(c)}</div><div class="sub">${G.esc(c.location)}</div><p class="rules">${G.esc(c.about)}</p>
    ${regBlock(c)}</div>
    ${c.theme === 'rumble' ? '<div class="mrrlogo"><img src="mrr/logo-full.jpg" alt="Mini Rock Rumble"></div>' : ''}${c.scoringSummary ? `<details class="card"><summary><b>How scoring works</b>${c.ruleset?.name ? ` <span class="sub">\u00b7 ${G.esc(c.ruleset.name)}${c.ruleset.version ? ' ' + G.esc(c.ruleset.version) : ''}</span>` : ''}</summary><div class="rules">${G.esc(c.scoringSummary)}</div>${c.ruleset?.source ? `<p class="sub"><a href="${G.esc(c.ruleset.source)}" target="_blank" rel="noopener">Official rules</a></p>` : ''}</details>` : ''}
-   ${(c.courses || []).some(co => co.map) ? `<h2>Courses</h2>${(c.courses || []).filter(co => co.map).map(co => `<details class="card"><summary><b>${G.esc(co.name)}</b> <span class="sub">${G.esc(gateCountText(co.map))}</span></summary>${courseMapSVG(co.map)}${co.crawlagon ? `<p><a href="${G.esc(co.crawlagon)}" target="_blank" rel="noopener">Open in the Crawlagon builder (3D)</a></p>` : ''}</details>`).join('')}` : ''}
+   ${(c.courses || []).some(co => co.map) ? `<h2>Courses</h2>${(c.courses || []).filter(co => co.map).map(co => `<details class="card"><summary><b>${G.esc(co.name)}</b> <span class="sub">${G.esc(gateCountText(co.map))}</span></summary>${courseMapSVG(co.map)}${linkHTML(c, co)}</details>`).join('')}` : ''}
    ${c.generalRules ? `<h2>General rules</h2><div class="card rules">${G.esc(c.generalRules)}</div>` : ''}
    ${prizeInfoHTML()}${bisWinnersHTML()}${c.compId ? sponsorStrip(c.compId) : ''}
    <h2>Classes &amp; Class Rules</h2>${(c.classes || []).map(k => `<details class="card"><summary>${G.esc(k.name)} <span class="sub">· $${k.feeAdult} (18+) / $${k.feeYoung} (17 &amp; under)</span></summary><div class="rules">${G.esc(k.rules || 'No class rules posted.')}</div></details>`).join('') || '<p class="muted">Classes coming soon.</p>'}`);

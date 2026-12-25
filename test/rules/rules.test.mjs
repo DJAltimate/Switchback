@@ -213,6 +213,20 @@ test('organizers: are staff only for their own competition\'s events', async () 
   await assertSucceeds(getDoc(d(as(users.mod), 'contests/open/private/judging')));
 });
 
+test('course links: organizers any time, everyone else only once they open', async () => {
+  const p = 'contests/open/courseLinks/all', links = { c1: 'https://builder.crawlagon3d.com/c/x' }, org = as(users.mod);
+  const others = [anon(), as(users.driver), as(users.judge), as(users.desk), as(users.otherMod)];
+  for (const from of [NOW + 3600e3, 0]) {
+    await assertSucceeds(setDoc(d(org, p), { links, from }));
+    for (const db of others) { await assertFails(getDoc(d(db, p))); await assertFails(getDocs(collection(db, 'contests/open/courseLinks'))); }
+    await assertSucceeds(getDoc(d(org, p))); await assertSucceeds(getDoc(d(as(users.admin), p)));
+  }
+  await assertSucceeds(setDoc(d(org, p), { from: NOW - 60e3 }, { merge: true }));
+  for (const db of others) { await assertSucceeds(getDoc(d(db, p))); await assertFails(setDoc(d(db, p), { from: 1 }, { merge: true })); }
+  await assertSucceeds(getDoc(d(org, 'contests/closed/courseLinks/all')));   // none saved yet
+  await assertFails(getDoc(d(as(users.driver), 'contests/closed/courseLinks/all')));
+});
+
 test('organizers: manage sponsors, inventory and sponsor access for their own competition only', async () => {
   const mod = as(users.mod);
   await assertSucceeds(setDoc(d(mod, 'competitions/comp1/sponsors/sp1'), { name: 'Acme' }));

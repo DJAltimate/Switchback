@@ -5,6 +5,7 @@
 //   GET  /api/backups (admin)         list backups;  GET /api/backups/<name> (admin) download one;  POST /api/backups (admin) back up now
 //   cron (every 10 min)              results and prizes emails that are due (resultsmail.js), then registration timing (regjobs.js),
 //                                     then multi-date registration (multijobs.js)
+//   cron (every 10 min)              Crawlagon links saved on an event are moved to their own record (courselinks.js)
 //   cron (every 10 min), last        contact details are moved to their own records (contacts.js)
 //   cron (nightly)                    back up everything to R2, keep 30 days, and sweep every open registration's waitlist.
 import {digestTick} from './sponsorupdate.js';
@@ -16,6 +17,7 @@ import {regState} from '../public/lib/regwindow.js';
 import {regTick} from './regjobs.js';
 import {tidyTick, moveDetails, emailOf, sweep} from './contacts.js';
 import {resultsTick} from './resultsmail.js';
+import {courseLinksTick} from './courselinks.js';
 import {multiTick} from './multijobs.js';
 import {sponsorTick} from './sponsorjobs.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -151,6 +153,7 @@ export async function scheduled(event, env, ctx) {
       try { await resultsTick(env, Date.now(), budget); } catch (e) {}
       if (budget.left >= 20) { try { await regTick(env, Date.now(), budget); } catch (e) {} }
       if (budget.cs) { try { await multiTick(env, Date.now(), budget, budget.cs); } catch (e) {} }
+      if (budget.cs) { try { await courseLinksTick(env, budget, budget.cs); } catch (e) {} }
       if (budget.cs) { try { await tidyTick(env, Date.now(), budget, budget.cs); } catch (e) {} }
       return;
     }
