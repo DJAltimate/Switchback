@@ -84,6 +84,9 @@ async function firebase() {
     async guarded(paths, fn) {
       wlog(paths[0], 'sent');
       try {
+        // This phone's own saves go first (4 s at most). A run voided and started again at once was still "running" on the server,
+        // so the start was refused and the driver stayed at the line.
+        if (pending) await Promise.race([F.waitForPendingWrites(db), new Promise(r => setTimeout(r, 4000))]);
         const r = await F.runTransaction(db, async tx => {
           const docs = []; for (const p of paths) { const d = await tx.get(F.doc(db, p)); docs.push(d.exists() ? {id: d.id, ...d.data()} : null); }
           const patch = fn(docs); if (typeof patch === 'string' || !patch) return patch || 'refused';
