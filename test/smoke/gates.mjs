@@ -134,9 +134,9 @@ check(await fits() && await apart(), '30 gates fit an iPhone SE' + (await fits()
 const stale = {id: 'C', courseId: 'c1', state: 'waiting', present: true, uid: 'C', display: 'Jordan C', judges: [null]};
 await edit({[E + '/live/schedule']: {rows: [stale], at: Date.now()}});
 check(!(await page.isVisible('#swp')) && await fits(), 'no seat message in the middle of a run');
-await page.evaluate(() => { for (const id of ['brk', 'swp']) { const el = document.getElementById(id); el.hidden = false; el.textContent = 'Someone needs a break'; } });
-check(!(await page.isVisible('#brk')) && await fits(), 'other messages wait too'); await tap('[data-a=jchrome]'); check(await page.isVisible('#brk'), 'and are there under Menu'); await tap('[data-a=jchrome]');
-await page.evaluate(() => { for (const id of ['brk', 'swp']) { const el = document.getElementById(id); el.hidden = true; el.textContent = ''; } });
+// Shown, looked at and put away in one go: any save redraws these messages, which would take the made-up one away first.
+const msgShows = () => page.evaluate(() => { const el = document.getElementById('brk'); el.hidden = false; el.textContent = 'Someone needs a break'; const on = el.getBoundingClientRect().height > 0; el.hidden = true; el.textContent = ''; return on; });
+check(!(await msgShows()), 'other messages wait too'); await tap('[data-a=jchrome]'); check(await msgShows(), 'and are there under Menu'); await tap('[data-a=jchrome]');
 await clear(11); await page.waitForTimeout(100);
 check(await page.$eval('#gc_11', e => { const a = e.getBoundingClientRect(); return a.left > 0 && a.right < innerWidth; }), 'the strip follows the driver to gate 12'); await shot('se');
 await tap('#gc_16'); await tap('[data-a=gmark][data-v=c]'); await until(async () => /POINT OUT/.test(await text()), 'five gates passed over reach the point out');
@@ -150,8 +150,10 @@ await tap('[data-a=pexit]');
 await page.setViewportSize({width: 390, height: 844});
 await edit({[E]: {bonusAfter: 1, pointOut: 180, courses: [{id: 'c1', name: 'Course 1', gateCount: 4}]}, [E + '/runs/C']: {state: 'done'}, [E + '/runs/D']: {...run('D', 4), ...going()}}); await go('judge'); await page.waitForSelector('#gc_3');
 check(/Stopped early/.test(await page.textContent('#stopbtn')), 'the bottom button is for a run that stops early'); await clear(2); await tap('.gact .gmain'); await tap('.gact .gtouch'); await clear(1); await page.waitForSelector('.jlfin');
-await tap('[data-a=bmark][data-v=m]'); check(await score() === -9 + 10 - 5 && (await get(E + '/runs/D')).stoppedMs > 0, 'the finish goes to the bonus step');
-await tap('[data-a=junfin]'); await page.waitForSelector('.gstrip'); await until(async () => (await get(E + '/runs/D')).stoppedMs === null && (await get(E + '/scores/D')).gates === 'ccct' && await score() === 1, 'and back, with the gates as they were');
+// This failed once in some 500 runs (2026-12-25) and couldn't be repeated, so a failure prints what was saved for every run.
+const saved = () => page.evaluate(() => JSON.stringify([document.querySelector('#tabbody').innerText.slice(0, 200), Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem('rcc_demo'))).filter(([k]) => /^contests\/gg\/(runs|scores|seats)\//.test(k)).map(([k, v]) => [k.slice(12), [v.state, v.stoppedMs, v.gates, v.lead?.uid]]))]));
+await tap('[data-a=bmark][data-v=m]'); { const ok = await score() === -9 + 10 - 5 && (await get(E + '/runs/D')).stoppedMs > 0; check(ok, 'the finish goes to the bonus step' + (ok ? '' : ': ' + await saved())); }
+await tap('[data-a=junfin]'); await page.waitForSelector('.gstrip'); await until(async () => (await get(E + '/runs/D')).stoppedMs === null && (await get(E + '/scores/D'))?.gates === 'ccct' && await score() === 1, 'and back, with the gates as they were');
 await clear(1); await page.waitForSelector('.jlfin'); await tap('[data-a=bmark][data-v=m]'); await reopen(); await page.waitForSelector('.jlfin'); check(await score() === -4, 'a reload comes back to the bonus step');
 await tap('[data-a=jfinish]'); await page.waitForSelector('[data-a=jsubmit]'); check(/3 of 4 gates cleared, touched 4/.test(await text()), 'the review says which gate was touched');
 check(!errors.length, 'no errors' + (errors.length ? ': ' + errors.join('; ') : ''));
