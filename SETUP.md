@@ -219,7 +219,9 @@ Results tab (organizers): **Send me a sample**, then **Email everyone their resu
 
 ## Courses from Crawlagon
 
-Setup → Courses: paste a course's Crawlagon share link and tap **Import**. Both kinds of link work: the short one (`/c/6KFk08yT`) and the long one that holds the whole course (`#course=z1…`). The course map (start, numbered, finish and bonus gate markers as placed, and the driving line) shows on the Info tab and on the judge screen, with a link to open the course in 3D.
+Setup → Courses: paste a course's Crawlagon share link and tap **Import**. Both kinds of link work: the short one (`/c/6KFk08yT`) and the long one that holds the whole course (`#course=z1…`). The course map (start, numbered, finish and bonus gate markers as placed, and the driving line) shows on the Info tab and on the judge screen, for everyone.
+
+The link that opens the course in 3D (Info tab) stays hidden from drivers, judges and moderators until **3D course link opens to drivers** (under Courses): a date and time in the event's time zone, 10:00 AM on the first contest day unless you change it. Organizers and admins always see it. Links are saved in `contests/{cid}/courseLinks/all`, which the security rules keep closed until then; links on older events are moved there by the server within about 10 minutes. Someone who already has a link can still open it, because Crawlagon links aren't private themselves.
 
 ## Gate-by-gate scoring
 

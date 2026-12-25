@@ -1,5 +1,6 @@
 // Home page: the list of events, and creating a new event.
 // Moved out of app.js unchanged; app.js passes in what it owns through G (live getters).
+import {OPEN_TIME, linksPath, pullLinks} from './lib/courselinks.js';
 import {onComps, compById, myComps, myModComps, onTeamOf, isOrgOf, comps, contestSeasonId, seasonById, seasonsOf, seasonGroups, seasonPicker, seasonHead, seasonBody, SEASONVIEW} from './orgs.js';
 import {applyPlan} from './prizes.js';
 import {listOrder} from './lib/recap.js';
@@ -35,12 +36,16 @@ function listPage() {
   };
   stopNext(); draw(); G.unsubs.push(stopNext, onContests(draw)); G.unsubs.push(onComps(draw));
 }
-async function newContest(base = {}) {
+// from = the event its courses were copied from; their Crawlagon links are kept apart from the event (lib/courselinks.js).
+async function newContest(base = {}, from = '') {
   const id = G.slug('contest') + '-' + G.uid8();
+  const {courses, links: onEvent} = pullLinks(base.courses), links = from ? {...(await G.db.get(linksPath(from)).catch(() => null))?.links, ...onEvent} : onEvent;
+  if (base.courses) base = {...base, courses, courseOpenAt: {date: '', time: base.courseOpenAt?.time || OPEN_TIME}};
   await G.db.set('contests/' + id, {name: 'New event', location: '', about: '', published: false, regOpen: false,
     dates: [{date: '', label: 'Contest day'}], courses: [{id: 'c1', name: 'Course 1'}, {id: 'c2', name: 'Course 2'}],
     classes: [], generalRules: '', playlistUrl: '', timeLimitSec: 180, timePenalty: 10, penaltyNote: '', requireTech: false, deckSize: 2, judgesPerRun: 2,
     scoreButtons: [{id: 'b1', label: 'Gate touch', pts: 1}, {id: 'b2', label: 'Missed gate', pts: 5}, {id: 'b3', label: 'Rescue / hand touch', pts: 3}], createdBy: G.user.uid, ...base, published: false, regOpen: false, dates: [], start: '', end: '', tz: base.tz || G.browserTz(), regMode: 'auto', regOpenAt: {date: '', time: ''}, regCloseAt: {date: '', time: ''}, regFrom: 0, regUntil: 0, regAnnounced: 0}, false);
+  if (Object.keys(links).length) await G.db.set(linksPath(id), {links, from: 0}, false);   // no dates yet: saving Setup works out when they open
   // A competition's default prize plan starts the new event's prize table.
   const plan = base.compId && compById(base.compId)?.defaultPrizePlan;
   if (plan) { try { const r = await applyPlan(G.db, plan, id, {classes: base.classes || []}); if (r.added) G.toast(`Started with ${r.added} prize${r.added === 1 ? '' : 's'} from the competition's prize plan.`); } catch (e) {} }

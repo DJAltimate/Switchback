@@ -764,6 +764,12 @@ service cloud.firestore {
         allow read: if (doc == 'judging' && modCan(cid, 'judges')) || (doc == 'raffle' && modCan(cid, 'prizes'));
         allow write: if doc == 'raffle' && modCan(cid, 'prizes');
       }
+      // Links that open a course in the Crawlagon builder: organizers any time, everyone else once `from` has passed
+      // (worked out from the event's Setup, see public/lib/courselinks.js; 0 = not yet).
+      match /courseLinks/{doc} {
+        allow read: if (resource != null && resource.data.get('from', 0) > 0 && request.time.toMillis() >= resource.data.from) || isStaff(cid);
+        allow write: if isStaff(cid);
+      }
       // Public live boards (on deck, spots left): kept up to date by whoever on the team has the screen open.
       match /live/{doc}  { allow read: if true; allow write: if onTeam(cid); }
       // Activity log: every staff action, by name. Anyone on the team adds their own lines; nobody edits or deletes them.

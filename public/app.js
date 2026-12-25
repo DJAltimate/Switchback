@@ -39,6 +39,7 @@ import {initRegister, reg, register, isMinor, isAdultReg, ccFor, liveNumbers, re
 import {initCheckin, checkin, publishClassUse, ckList, entryById, slotById, setPresent} from './checkin.js';
 import {initRunControl, dn, runsNow, queueNow, runControl, truckPick, setTruck, kidNamesHTML, saveKidName, collectedOf, noShowTimer, setState, callRun, callNextAfter, pushCalled, judgeEdit} from './runcontrol.js';
 import {initInfoTab, gateCountText, courseMapSVG, info} from './infotab.js';
+import {OPEN_TIME, linksPath, linksFrom, pullLinks} from './lib/courselinks.js';
 import {initSlots, slotsFor, runCar, baseRun, lateSlots, regChangeAlert, joinLine, patchRun} from './slots.js';
 import {initHome, CONTESTS, watchContests, onContests, listPage, newContest} from './home.js';
 import {initAudio, audioState, oscCapture, oscTake, pauseSnd, resumeSnd, sset, saveSnd, audio, unlockAudio, stopPack, followPack, stopPreview, previewSlot, beepLow, beepHigh, clink, warnTick, doubleBeep, buzzerEnd, pointOutSnd, submitChime, undoBloop, dingDong, onDeckChime, deckSnd, reliefAlert, checkTick, presentTick, popNew, sndPanel, runSounds, resultSounds} from './audio.js';
@@ -124,7 +125,7 @@ async function main() {
   document.addEventListener('click', e => { const t = e.target.closest?.('[data-a],[data-bug],button,a.tab'); if (t) blog('tap ' + (t.dataset.a || t.dataset.bug || '') + ' "' + (t.textContent || '').trim().slice(0, 30) + '"'); }, true);
   initOrgs({db: () => db, user: () => user, esc, toast, idToken: () => db.idToken(), sk: n => skLines(n), setApps: n => setTopCount('appn', n),
     addUnsub: f => unsubs.push(f), theme: t => applyTheme(t), titleHtml: c => titleHtml(c), themes: () => THEMES, dateStr: c => dateStr(c).replace(/&amp;/g, '&'), contests: () => CONTESTS, onContests,
-    newContest: base => newContest(base)});
+    newContest: (...x) => newContest(...x)});
   document.addEventListener('click', orgClick);
   initSounds({db: () => db, user: () => user, esc, toast, sk: n => skLines(n), theme: t => applyTheme(t), preview: previewSlot, stop: stopPreview, unlock: unlockAudio,
     isMod: id => isOrgOf(id), isStaffOf: c => isStaffOf(c), compName: id => compById(id)?.name || '', contests: () => CONTESTS || []});
@@ -275,6 +276,8 @@ function staffSubs() {
   if (full) {
     const fresh = () => { const sel = $('#rssel'); if (sel) { const v = sel.value; sel.innerHTML = rulesetOptions(ST.c?.compId || ''); sel.value = v; } const n = $('#rsnew'); if (n && D) n.innerHTML = newerRulesetHTML(D, rulesLocked()); };
     unsubs.push(watchStandards(fresh), watchOwn(ST.c?.compId || '', fresh));
+    unsubs.push(db.watch(linksPath(cid), x => { ST.courseLinks = x?.links || {}; if (ST.tab === 'info') { ST.drawn = null; draw('info'); }
+      if (D && D._cid === cid) D.courses.forEach((co, i) => { const el = $('#cg_' + i); if (el && !el.value && el !== document.activeElement) el.value = courseLink(co); }); }));
   }
   unsubs.push(db.watch(`contests/${cid}/judges`, j => { ST.unlocked = j; if (ST.tab === 'run') draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/judgeBars/all`, b => { ST.judgeBars = b; swapBanner(); draw(ST.tab); }));
@@ -722,7 +725,11 @@ function migrateDates(d) {
   d.dates = (d.dates || []).filter(x => x && (x.date || x.label));
   if (!d.regMode) d.regMode = d.regOpen ? 'auto' : 'closed';
   d.tz = tzOf(d); d.regOpenAt = d.regOpenAt || {date: '', time: ''}; d.regCloseAt = d.regCloseAt || {date: '', time: ''}; d.regEarlyAt = d.regEarlyAt || {date: '', time: ''};
+  d.courseOpenAt = d.courseOpenAt || {date: '', time: OPEN_TIME};
 }
+// Setup: a course's Crawlagon link (they're saved apart from the event, see lib/courselinks.js). D._links holds the ones changed here (null = removed).
+const courseLink = co => (co.id in (D._links || {}) ? D._links[co.id] : ST.courseLinks?.[co.id]) || '';
+const linksOpenHTML = d => { const from = linksFrom(d), tz = tzOf(d); return from ? `Drivers, judges and moderators can open the 3D course from <b>${esc(fmtWhen(from, tz))}</b>. Until then they see only the map with the gates. Organizers can always open it.` : 'Add the contest days or a date here. Until then only organizers can open the 3D course.'; };
 const browserTz = () => { try { const z = Intl.DateTimeFormat().resolvedOptions().timeZone; return TZS.some(([k]) => k === z) ? z : DEFAULT_TZ; } catch (e) { return DEFAULT_TZ; } };
 function regNowHTML(d) {
   const s = regState({...d, ...regFields(d)}), {start} = eventDays(d), warn = [];
@@ -842,14 +849,15 @@ async function dupCreate() {
   const old = eventDays(c).start, shift = old ? dayDiff(old, start) : 0;
   const dates = old ? (c.dates || []).filter(d => d.date).map(d => ({...d, date: addDays(d.date, shift)})) : [];
   const keep = Object.fromEntries(Object.entries(c).filter(([k]) => !DUP_SKIP.includes(k)));
-  const doc = {...keep, name, about: $('#dp_about').value, start, end, tz, dates, published: $('#dp_pub').checked, regMode: 'auto', regOpenAt, regCloseAt, regAnnounced: 0, createdBy: user.uid, copiedFrom: ST.cid};
+  const {courses, links: onEvent} = pullLinks(keep.courses), links = {...(ST.courseLinks || (await db.get(linksPath(ST.cid)).catch(() => null))?.links), ...onEvent};
+  const doc = {...keep, courses, courseOpenAt: {date: '', time: c.courseOpenAt?.time || OPEN_TIME}, name, about: $('#dp_about').value, start, end, tz, dates, published: $('#dp_pub').checked, regMode: 'auto', regOpenAt, regCloseAt, regAnnounced: 0, createdBy: user.uid, copiedFrom: ST.cid};
   Object.assign(doc, regFields(doc), {regOpen: true});
   const w = regState(doc, now());
   if (w.until && w.until <= now()) return bad('Those contest days are already over.');
   if (at && w.from && w.until && w.from >= w.until) return bad('Registration would open after it closes. Check the dates.');
   const id = slug(name).slice(0, 24) + '-' + uid8();
   $('[data-a=dupgo]').disabled = true; msg.innerHTML = '<p class="muted">Creating…</p>';
-  try { await db.set('contests/' + id, doc, false); }
+  try { await db.set('contests/' + id, doc, false); if (Object.keys(links).length) await db.set(linksPath(id), {links, from: linksFrom(doc)}, false); }
   catch (e) { $('[data-a=dupgo]').disabled = false; return bad('Could not create the event: ' + e.message); }
   for (const p of ST.prizes || []) { const {id: _p, winner: _w, handoff: _h, handoffAt: _ha, tracking: _t, stockTaken: _st, ...plan} = dropSponsorPhoto(p); await db.set(`contests/${id}/prizes/${_p}`, {...plan, ...(plan.make?.needed ? {make: {...plan.make, status: 'todo', reminded: {}}} : {}), ts: Date.now()}, false).catch(() => {}); if (ST.costs?.[_p]) await db.set(`contests/${id}/prizeCosts/${_p}`, {cost: ST.costs[_p]}, false).catch(() => {}); }
   for (const g of (await db.list(`contests/${ST.cid}/commonPrizes`).catch(() => [])) || []) { const {id: gid, ...rest} = g; await db.set(`contests/${id}/commonPrizes/${gid}`, rest, false).catch(() => {}); }
@@ -864,12 +872,12 @@ function ssRefresh() {
 }
 let setBase = null;   // the event as it was when the Setup form opened
 const setDrafts = new Map();   // unsaved Setup edits of other events, kept while the app is open
-const setupDirty = () => !!D && !!setBase && ((D._pin || '') !== (setBase.pin || '') || unsavedKeys(D, setBase, ST.cid === D._cid ? ST.c : null, LIVE_KEYS).length > 0);
+const setupDirty = () => !!D && !!setBase && (JSON.stringify(D._links || {}) !== JSON.stringify(setBase.form._links || {}) || (D._pin || '') !== (setBase.pin || '') || unsavedKeys(D, setBase, ST.cid === D._cid ? ST.c : null, LIVE_KEYS).length > 0);
 function setup() {
   if (!STAFF()) return modSetup();
   if (D && ST.cid !== D._cid) { if (setupDirty()) setDrafts.set(D._cid, {D, setBase}); D = null; }
   if (!D && setDrafts.has(ST.cid)) { ({D, setBase} = setDrafts.get(ST.cid)); setDrafts.delete(ST.cid); }
-  if (!D) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.regForm = JSON.parse(JSON.stringify(formOf(D))); D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; D.pointOut = D.pointOut ?? 0; migrateDates(D); setBase = setupBase(ST.c, D); db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = setBase.pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
+  if (!D) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.regForm = JSON.parse(JSON.stringify(formOf(D))); D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; D.pointOut = D.pointOut ?? 0; migrateDates(D); { const p = pullLinks(D.courses); D.courses = p.courses; D._links = p.links; } setBase = setupBase(ST.c, D); db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = setBase.pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
   const t = (path, label, type = 'text') => `<label class="f">${label}</label><input type="${type}" data-p="${path}" value="${esc(get(D, path))}">`;
   $('#tabbody').innerHTML = `${user?.admin || isOrgOf(D.compId || '') ? '' : '<!--'}<div class="card dupbar"><div><b>Running this event again?</b><div class="sub">Copy its setup (classes, courses, scoring, registration form, theme, sounds) to a new date.</div></div><button class="btn" data-a="dupe">Duplicate event\u2026</button></div>${user?.admin || isOrgOf(D.compId || '') ? '' : '-->'}<div class="card"><h3>Basics</h3>${t('name', 'Event name')}${t('location', 'Location')}${t('bannerUrl', 'Banner image link (optional, https://)', 'url')}<label class="f">Theme</label><select data-p="theme">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}" ${(D.theme || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select><label class="f">Accent color <span class="muted">(${D.accent ? 'custom' : 'using the theme\u2019s color'})</span></label><div class="row"><input type="color" data-p="accent" value="${esc(D.accent || (D.theme === 'rumble' ? '#44d62c' : '#c4501b'))}">${D.accent ? '<button class="btn sm" data-a="accreset">Use theme color</button>' : ''}</div>
   <label class="f">About</label><textarea data-p="about">${esc(D.about)}</textarea>
@@ -905,8 +913,8 @@ function setup() {
     <p class="sub">When time runs out, run control shows it in red, and one tap on <b>No-show (to back)</b> moves them to the back of the line. The driver's phone shows how long they have.</p></div>
   <div class="card"><h3>Show and Shine</h3><p class="sub">${ST.c?.showShine?.on ? 'This event has a Show and Shine.' : 'No Show and Shine at this event yet.'} Turn it on, run the voting and see this season\u2019s past winners in <a href="#/c/${esc(ST.cid)}/shine">Manage \u2192 Show &amp; Shine</a>.</p></div>
   <div class="card"><h3>Courses</h3>${(D.courses || []).map((co, i) => `<div class="row"><input type="text" class="grow" data-p="courses.${i}.name" value="${esc(co.name)}"><button class="rm" data-a="delcourse" data-i="${i}">remove</button></div>
-    <div class="row cgrow"><input type="url" class="grow" id="cg_${i}" placeholder="Crawlagon share link (optional)" value="${esc(co.crawlagon || '')}"><button class="btn sm" data-a="cgimport" data-i="${i}">${co.map ? 'Re-import' : 'Import'}</button></div>
-    ${co.map ? `<details><summary class="sub">Course map from Crawlagon: ${esc(gateCountText(co.map))}</summary>${courseMapSVG(co.map)}<button class="btn sm" data-a="cgclear" data-i="${i}">Remove map</button></details>` : ''}${gateSetupHTML(co, i)}`).join('')}<button class="btn sm" data-a="addcourse">+ Add course</button></div>
+    <div class="row cgrow"><input type="url" class="grow" id="cg_${i}" placeholder="Crawlagon share link (optional)" value="${esc(courseLink(co))}"><button class="btn sm" data-a="cgimport" data-i="${i}">${co.map ? 'Re-import' : 'Import'}</button></div>
+    ${co.map ? `<details><summary class="sub">Course map from Crawlagon: ${esc(gateCountText(co.map))}</summary>${courseMapSVG(co.map)}<button class="btn sm" data-a="cgclear" data-i="${i}">Remove map</button></details>` : ''}${gateSetupHTML(co, i)}`).join('')}${(D.courses || []).some(co => co.map) ? `<label class="f">3D course link opens to drivers <span class="muted">(no date: the first contest day)</span></label><div class="row"><input type="date" data-p="courseOpenAt.date" aria-label="Date the 3D course opens" value="${esc(D.courseOpenAt?.date || '')}"><input type="time" data-p="courseOpenAt.time" aria-label="Time the 3D course opens" value="${esc(D.courseOpenAt?.time || OPEN_TIME)}"></div><p class="sub" id="cgopen">${linksOpenHTML(D)}</p>` : ''}<button class="btn sm" data-a="addcourse">+ Add course</button></div>
   <div class="card"><h3>Classes</h3>${classPickHTML(D)}${(D.classes || []).map((k, i) => { const only = eventOnly(k, compById(D.compId)?.classes, seasonById(contestSeasonId(D))); return `<div class="card"><div class="row"><input type="text" class="grow" data-p="classes.${i}.name" value="${esc(k.name)}" placeholder="Class name">${only ? '<span class="pill w">event-only</span>' : ''}<button class="rm" data-a="delclass" data-i="${i}">remove</button></div>${only ? `<label class="f" style="font-weight:400;margin-top:4px"><input type="checkbox" data-p="classes.${i}.counts" ${k.counts ? 'checked' : ''}> Counts toward season and series standings</label>` : ''}
    <div class="row"><select data-p="classes.${i}.courseId">${(D.courses || []).map(co => `<option value="${co.id}" ${k.courseId === co.id ? 'selected' : ''}>${esc(co.name)}</option>`).join('')}</select>
    <span class="sub">18+ $</span><input type="number" style="width:80px" data-p="classes.${i}.feeAdult" data-n="1" value="${k.feeAdult}"><span class="sub">17 &amp; under $</span><input type="number" style="width:80px" data-p="classes.${i}.feeYoung" data-n="1" value="${k.feeYoung}"><span class="sub">Limit (drivers, blank = none)</span><input type="number" min="0" style="width:80px" data-p="classes.${i}.limit" data-nn="1" value="${k.limit ?? ''}"></div>
@@ -1574,6 +1582,7 @@ document.addEventListener('input', e => {
   if (t.id === 'q') { ST.q = t.value; if (ST.drawn === 'checkin') ckList(); return; }
   if (t.dataset.lines && D) { put(D, t.dataset.lines, t.value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 30)); return; }
   if (t.dataset.p && D && /^(start|end|tz|regMode|regOpenAt|regCloseAt|published)/.test(t.dataset.p)) setTimeout(() => { if (t.dataset.p === 'start' && D.start && (!D.end || D.end < D.start)) { D.end = D.start; const en = $('[data-p=end]'); if (en) en.value = D.start; } { const en = $('[data-p=end]'); if (en) en.min = D.start || ''; } if (/^(start|end)$/.test(t.dataset.p)) redrawSeasonBox(); const el = $('#regnow'), ra = $('#regat'); if (el && D) el.innerHTML = regNowHTML(D); if (ra && D) ra.classList.toggle('off', D.regMode !== 'auto'); }, 0);
+  if (D && /^(start|end|tz|courseOpenAt)/.test(t.dataset.p || '')) setTimeout(() => { const el = $('#cgopen'); if (el && D) el.innerHTML = linksOpenHTML(D); }, 0);
   if (t.dataset.p && D) { let v = t.type === 'checkbox' ? t.checked : t.dataset.nn ? (t.value.trim() === '' ? null : Number(t.value)) : (t.dataset.n || t.type === 'number' ? Number(t.value) : t.value); put(D, t.dataset.p, v); }
   if (t.closest('#rf')) ST.regMsg = null;
   if (t.closest('#rf')) { if (t.dataset.q) readAnswer(t, reg.answers); else if (t.name === 'first' || t.name === 'last') { reg[t.name] = t.value; reg.typed = true; } else if (t.dataset.rself) { reg.self = {...(reg.self || {}), [t.dataset.rself]: t.type === 'checkbox' ? (t.checked ? 1 : 0) : Number(t.value)}; }
@@ -1778,17 +1787,17 @@ document.addEventListener('click', async e => {
     const i = Number(t.dataset.i), link = ($('#cg_' + i)?.value || '').trim(); if (!link) return toast('Paste the course\u2019s share link from the Crawlagon builder first.');
     t.disabled = true; t.textContent = 'Importing\u2026';
     try { const r = await fetch('/api/crawlagon', {method: 'POST', body: link}), j = await r.json(); if (!r.ok) throw new Error(j.error || 'error ' + r.status);
-      D.courses[i].crawlagon = j.link; D.courses[i].map = {gates: j.gates, line: j.line, forks: j.forks, bounds: j.bounds, counts: j.counts}; D.courses[i].bonus = j.bonus?.steps || []; toast(importMsg(j)); }
+      D._links = {...D._links, [D.courses[i].id]: j.link}; D.courses[i].map = {gates: j.gates, line: j.line, forks: j.forks, bounds: j.bounds, counts: j.counts}; D.courses[i].bonus = j.bonus?.steps || []; toast(importMsg(j)); }
     catch (e) { toast('Couldn\u2019t import: ' + (DEMO ? 'demo mode can\u2019t reach Crawlagon' : e.message)); }
     setup();
   }
-  else if (D && a === 'cgclear') { const i = Number(t.dataset.i); delete D.courses[i].map; delete D.courses[i].crawlagon; delete D.courses[i].bonus; setup(); }
+  else if (D && a === 'cgclear') { const i = Number(t.dataset.i); delete D.courses[i].map; D._links = {...D._links, [D.courses[i].id]: null}; delete D.courses[i].bonus; setup(); }
   else if (D && a === 'addbonus') { const co = D.courses[Number(t.dataset.i)]; co.bonus = [...(co.bonus || []), {after: Math.max(0, ...(co.bonus || []).map(f => Number(f.after) || 0)) + 1, a: 1, b: null}]; setup(); }
   else if (D && a === 'delbonus') { D.courses[Number(t.dataset.i)].bonus.splice(Number(t.dataset.k), 1); setup(); }
   else if (D && ['adddate', 'deldate', 'addcourse', 'delcourse', 'addclass', 'delclass', 'addbtn', 'delbtn', 'genpin'].includes(a)) {
     const i = Number(t.dataset.i);
     if (a === 'adddate') D.dates.push({date: '', label: ''}); if (a === 'deldate') D.dates.splice(i, 1);
-    if (a === 'addcourse') D.courses.push({id: 'c' + uid8(), name: 'Course ' + (D.courses.length + 1)}); if (a === 'delcourse') D.courses.splice(i, 1);
+    if (a === 'addcourse') D.courses.push({id: 'c' + uid8(), name: 'Course ' + (D.courses.length + 1)}); if (a === 'delcourse') { D._links = {...D._links, [D.courses[i].id]: null}; D.courses.splice(i, 1); }
     if (a === 'addclass') D.classes.push({id: 'k' + uid8(), name: 'New class', courseId: D.courses[0]?.id || '', feeAdult: 10, feeYoung: 5, rules: ''});
     if (a === 'delclass' && confirm('Remove this class?')) D.classes.splice(i, 1);
     if (a === 'addbtn') D.scoreButtons.push({id: 'b' + uid8(), label: 'New button', pts: 1}); if (a === 'delbtn') D.scoreButtons.splice(i, 1);
@@ -1815,7 +1824,7 @@ document.addEventListener('click', async e => {
     if ((ST.ssEntries || []).some(x => x.id === user.uid)) db.del(`contests/${ST.cid}/ssEntries/${user.uid}`).catch(() => {});
     ST.regMsg = null; Object.assign(reg, {init: false}); toast('You have withdrawn from this event.'); ST.drawn = null; draw(ST.tab);
   }
-  else if (a === 'savesetup') { const {_cid, id: _i, _pin, ...rest} = mergeSetup(D, setBase, ST.c); if (rest.end && rest.start && rest.end < rest.start) rest.end = rest.start; if (rest.start && !rest.end) rest.end = rest.start; Object.assign(rest, regFields(rest), {regOpen: rest.regMode !== 'closed'}); { const lw = liveWins(rest); if (lw) rest.liveWins = lw; else delete rest.liveWins; } LIVE_KEYS.forEach(k => { if (ST.c && ST.c[k] !== undefined) rest[k] = ST.c[k]; else delete rest[k]; }); const calChanged = ST.c && ST.c.published && calKey(ST.c) !== calKey(rest); rest.calSeq = (ST.c?.calSeq || 0) + (calChanged ? 1 : 0); try { const before = ST.c; await db.set('contests/' + ST.cid, rest, false); D = {...JSON.parse(JSON.stringify(rest)), _cid, _pin}; setBase = {...setupBase(rest, D), pin: setBase?.pin}; if (calChanged) calUpdate(); afterSetupSave(ST.cid, rest, before).catch(x => toast('Linked dates not updated: ' + x.message)); if (_pin) await db.set(`contests/${ST.cid}/private/judging`, {pin: String(_pin)}, false); setBase.pin = _pin; setupSaved(); } catch (x) { setupSaveFailed(x.message); } }
+  else if (a === 'savesetup') { const {_cid, id: _i, _pin, _links, ...rest} = mergeSetup(D, setBase, ST.c); const pulled = pullLinks(rest.courses), links = {...pulled.links, ..._links}; rest.courses = pulled.courses; if (rest.end && rest.start && rest.end < rest.start) rest.end = rest.start; if (rest.start && !rest.end) rest.end = rest.start; Object.assign(rest, regFields(rest), {regOpen: rest.regMode !== 'closed'}); { const lw = liveWins(rest); if (lw) rest.liveWins = lw; else delete rest.liveWins; } LIVE_KEYS.forEach(k => { if (ST.c && ST.c[k] !== undefined) rest[k] = ST.c[k]; else delete rest[k]; }); const calChanged = ST.c && ST.c.published && calKey(ST.c) !== calKey(rest); rest.calSeq = (ST.c?.calSeq || 0) + (calChanged ? 1 : 0); try { const before = ST.c; if (rest.courses.some(co => co.map) || Object.keys(links).length) await db.set(linksPath(ST.cid), {links, from: linksFrom(rest)}); await db.set('contests/' + ST.cid, rest, false); D = {...JSON.parse(JSON.stringify(rest)), _cid, _pin, _links: {}}; setBase = {...setupBase(rest, D), pin: setBase?.pin}; if (calChanged) calUpdate(); afterSetupSave(ST.cid, rest, before).catch(x => toast('Linked dates not updated: ' + x.message)); if (_pin) await db.set(`contests/${ST.cid}/private/judging`, {pin: String(_pin)}, false); setBase.pin = _pin; setupSaved(); } catch (x) { setupSaveFailed(x.message); } }
 });
 
 // ---------- demo seed ----------
