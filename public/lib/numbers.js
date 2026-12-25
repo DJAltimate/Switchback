@@ -33,7 +33,7 @@ export function keepMinimum(held) {
 // A claim is measured from the later of its claim date and the season start.
 export function lapsed(claims, seasonStart, ran, held) {
   return (claims || []).filter(c => {
-    const since = [seasonStart || '', String(c.at ? new Date(c.at).toISOString().slice(0, 10) : '')].sort().pop();
+    const since = [seasonStart || '', Number(c.at) > 0 ? new Date(Number(c.at)).toISOString().slice(0, 10) : ''].sort().pop();
     const h = held(c.classId, since); return ran(c.classId, c.holder, since) < keepMinimum(h);
   });
 }

@@ -10,7 +10,7 @@
 //   cron (nightly)                    back up everything to R2, keep 30 days, and sweep every open registration's waitlist.
 import {digestTick} from './sponsorupdate.js';
 import {hasSA, getDoc, listDocs, patchDoc, allDocs} from './gfs.js';
-import {promotions, classUsage} from '../public/lib/waitlist.js';
+import {promotions, classUsage, honestWaits} from '../public/lib/waitlist.js';
 import {regChanged} from './regchange.js';
 import * as gfs from './gfs.js';
 import {regState} from '../public/lib/regwindow.js';
@@ -54,7 +54,9 @@ async function settleSpots(env, cid, classes, entries, uid) {
 export async function syncContest(env, cid, site, moved = [], uid = '') {
   const c = await getDoc(env, `contests/${cid}`); if (!c) return {error: 'no such contest'};
   const classes = c.classes || [], done = []; let entries = await listDocs(env, `contests/${cid}/entries`);
+  const before = (await getDoc(env, `contests/${cid}/live/classes`))?.use;
   if (uid) entries = await settleSpots(env, cid, classes, entries, uid);
+  entries = honestWaits(entries, before, when);
   for (const p of promotions(entries, classes)) {
     const e = entries.find(x => x.id === p.entryId); if (!e?.wait?.[p.classId]) continue;
     const counts = {...(e.counts || {}), [p.classId]: (e.counts?.[p.classId] || 0) + p.n}, wait = {...e.wait}; delete wait[p.classId];

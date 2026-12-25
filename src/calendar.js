@@ -4,6 +4,7 @@
 //   gets the updated invite (same UIDs, higher SEQUENCE). Sent one email at a time (Resend's batch send has no
 //   attachments) in pages of 35 to stay inside the Worker's request budget; the page asks again with `next`.
 import {fromFirestore, calAttach} from './confirm.js';
+import {mailLimited} from './signinlink.js';
 import {withEmails} from '../public/lib/contacts.js';
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
 const base = env => `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/`;
@@ -28,7 +29,7 @@ export async function onCalendar({request, env}) {
     const er = await fetch(`${base(env)}contests/${cid}/entries/${uid}`, {headers: auth});   // Firestore checks the token
     if (!er.ok) return json({error: 'entry not found'}, er.status === 403 ? 403 : 404);
     const e = {uid, email, ...fromFirestore(await er.json())};
-    if (!e.withdrawn || !e.email) return json({sent: 0});
+    if (!e.withdrawn || !e.email || await mailLimited(env, uid)) return json({sent: 0});
     const st = await send(env, e.email, `Cancelled: ${c.name}`, `<div style="font-family:system-ui,sans-serif"><p>You withdrew from <b>${esc(c.name)}</b>, so it's been taken off your calendar.</p><p>Changed your mind? <a href="${site}/#/c/${cid}/register">Register again</a> while registration is open.</p></div>`, calAttach(c, e, cid, site, env, 'CANCEL'));
     return json({sent: st >= 200 && st < 300 ? 1 : 0});
   }

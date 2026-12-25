@@ -26,5 +26,12 @@ try{var m=location.hash.match(/^#\/c\/([^/]+)/),t=m&&localStorage.getItem('sb_th
 <div id="demo" hidden>Demo mode: nothing is shared or emailed. Add your Firebase keys in config.js to go live.</div>
 <main id="app"><div class="sk sk-card"><i class="sk-l w60"></i><i class="sk-l s w40"></i></div><div class="sk sk-card"><i class="sk-l w70"></i><i class="sk-l s w30"></i></div></main>
 <footer id="foot"><button class="linkbtn" data-bug="open">Report a bug</button></footer>
-<script type="module" src="app.js"></script>
+<script>/* The app needs a signal to start. If a part of it doesn't arrive, the page would stay on its grey boxes for good: say so,
+and start again once the server answers. Each try waits longer than the last. */
+(function(){var up=false,on=false,n=0;try{n=Number(sessionStorage.getItem('sb_starts'))||0;}catch(e){}
+window.sbUp=function(){up=true;try{sessionStorage.removeItem('sb_starts');}catch(e){}};
+window.sbStuck=function(){if(up||on)return;on=true;
+document.getElementById('app').innerHTML='<div class="card" id="stuck"><h3>Can\u2019t reach Switchback</h3><p>The app didn\u2019t finish loading. Check your signal. It tries again by itself.</p><button class="btn pri" onclick="location.reload()">Try again</button></div>';
+var wait=Math.min(60,3*Math.pow(2,n))*1000,go=function(){fetch('build.js?v='+Date.now(),{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;try{sessionStorage.setItem('sb_starts',n+1);}catch(e){}location.reload();}).catch(function(){setTimeout(go,3000);});};setTimeout(go,wait);};})();</script>
+<script type="module" src="app.js" onerror="sbStuck()"></script>
 </body></html>

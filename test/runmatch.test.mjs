@@ -52,4 +52,5 @@ p = syncRuns(both, K, [run(0, 0), run(1, 1)]); assert.deepEqual([p.set, p.del, p
 
 assert.deepEqual(changeAlert(E(), {added: [{label: 'Zoe, Stock'}], removed: [{label: 'Sam, Stock (was paid)'}]}), {title: 'Registration changed: Pat Lee', body: 'Added: Zoe, Stock. Removed: Sam, Stock (was paid). Tick the new ones on Check-in.'});
 assert.equal(changeAlert(E(), {withdrawn: true}).title, 'Pat Lee withdrew');
+assert.ok(matchClass({id: 'e', self: {s: 1e9}, counts: {s: 1e9}}, 's', []).slots.length <= 42, 'a made-up count can\u2019t freeze the check-in desk');
 console.log('runmatch ok');

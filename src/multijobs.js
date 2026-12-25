@@ -11,7 +11,7 @@ import {listEntries} from './contacts.js';
 import {splitAnswers, joinAnswers} from '../public/lib/contacts.js';
 import {truckSnap} from '../public/lib/fit.js';
 import {regState, eventStart, fmtDays, fmtWhen} from '../public/lib/regwindow.js';
-import {classUsage, splitRequest} from '../public/lib/waitlist.js';
+import {classUsage, splitRequest, honestWaits} from '../public/lib/waitlist.js';
 import {mapChoices, formKey} from '../public/lib/multidate.js';
 import {totals} from '../public/lib/youth.js';
 import {formOf} from '../public/forms.js';
@@ -95,7 +95,7 @@ export async function multiTick(env, now = Date.now(), budget = {left: 40}, cs =
     let ok = reqs;
     if (!general) { if (!use(1)) break; const ret = new Set((await queryEq(env, 'returning', 'compId', c.compId)).map(d => String(d.email).toLowerCase())); ok = reqs.filter(r => ret.has(String(r.email).toLowerCase())); }
     if (!ok.length) { if (general) { await patchDoc(env, `contests/${c.id}`, {requestsDone: c.regFrom}); } continue; }
-    const entries = await listDocs(env, `contests/${c.id}/entries`), ops = []; let done = 0;
+    let entries = await listDocs(env, `contests/${c.id}/entries`), done = 0; const ops = [];
     for (const r of ok) {
       if (!use(2)) break;   // the garage read, and a share of the write and the email
       const old = entries.find(e => e.id === r.id);
@@ -108,8 +108,9 @@ export async function multiTick(env, now = Date.now(), budget = {left: 40}, cs =
       tell(r.id, r.email, r.name, c.compId, {cid: c.id, title: `You\u2019re in: ${c.name}`, html: `Registration for <b>${esc(c.name)}</b>${c.start ? ` (${esc(fmtDays(c))})` : ''} just opened${!general ? ' for returning drivers' : ''}, and you\u2019re entered as you asked.${waited.length ? ` ${esc(waited.join(', '))} ${waited.length > 1 ? 'were' : 'was'} full, so you\u2019re on the waitlist there and will be moved in automatically if a spot opens.` : ''}${notes.length ? ' ' + notes.join(' ') : ''} You can check or change your entry until registration closes.`});
       done++; out.converted++;
     }
-    if (!ops.length || !use(2)) continue;
+    if (!ops.length || !use(3)) continue;
     await commit(env, ops);
+    entries = honestWaits(entries, (await getDoc(env, `contests/${c.id}/live/classes`))?.use, e => Date.parse(e._updateTime) || 0);
     const u = classUsage(entries.filter(e => !e.withdrawn), c.classes || []); Object.values(u).forEach(x => { x.line = x.line.map(w => ({id: w.id, n: w.n, ts: w.ts})); });
     await patchDoc(env, `contests/${c.id}/live/classes`, {use: u, at: now});
     if (general && done === reqs.length) await patchDoc(env, `contests/${c.id}`, {requestsDone: c.regFrom}).catch(() => {});

@@ -81,18 +81,28 @@ service cloud.firestore {
     function keepsStaffFields(d) {
       return d.get('payments', null) == (resource == null ? null : resource.data.get('payments', null))
         && d.get('donations', null) == (resource == null ? null : resource.data.get('donations', null))
-        && d.get('perkMailed', null) == (resource == null ? null : resource.data.get('perkMailed', null));
+        && d.get('perkMailed', null) == (resource == null ? null : resource.data.get('perkMailed', null))
+        // the server's note that this began as a request, which sets a place in the waitlist
+        && (!('fromRequest' in d) || d.fromRequest == (resource == null ? null : resource.data.get('fromRequest', null)));
     }
+    // Numbers of drivers {classId: n}: whole and no more than the app can make (six entries each for seven drivers).
+    function spots(m) {
+      return m is map && m.size() <= 80 && m.values().hasOnly([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+        23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42]);
+    }
+    // A picture as the app saves it: nothing but the picture itself.
+    function picture(s) { return s is string && (s == '' || s.matches('data:image/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+')); }
     function validEntry(d) {
       return d.name is string && d.name.size() > 1 && d.name.size() <= 80
         && d.get('email', request.auth.token.email) == request.auth.token.email   // older copies of the app; the server moves it to contacts
-        && d.counts is map && d.young is int && d.young >= 0 && d.young <= 6
+        && spots(d.counts) && (!('gain' in d) || spots(d.gain)) && (d.get('wait', null) == null || (d.wait is map && d.wait.size() <= 80))
+        && d.young is int && d.young >= 0 && d.young <= 6
         && d.adult is bool && d.ack == true
         && d.judge in ['confident', 'learn', 'no']
         && (!('answers' in d) || (d.answers is map && d.answers.size() <= 40))
         && (!('kidNames' in d) || (d.kidNames is list && d.kidNames.size() <= 6 && kidNameOk(d.kidNames, 0) && kidNameOk(d.kidNames, 1)
             && kidNameOk(d.kidNames, 2) && kidNameOk(d.kidNames, 3) && kidNameOk(d.kidNames, 4) && kidNameOk(d.kidNames, 5)))
-        && (!('kidCounts' in d) || d.kidCounts is map) && (!('self' in d) || d.self is map)
+        && (!('kidCounts' in d) || d.kidCounts is map) && (!('self' in d) || spots(d.self))
         && (!('kidIds' in d) || (d.kidIds is list && d.kidIds.size() <= 6))
         && (!('kidFirst' in d) || (d.kidFirst is list && d.kidFirst.size() <= 6)) && (!('firstTime' in d) || d.firstTime is bool);
     }
@@ -325,7 +335,7 @@ service cloud.firestore {
           && d.get('badges', []) is list && d.get('badges', []).size() <= 40
           && d.get('trophies', []) is list && d.get('trophies', []).size() <= 8
           && d.get('truck', {}) is map && d.get('truck', {}).keys().hasOnly(['name', 'number', 'model', 'scale', 'photo'])
-          && d.get('truck', {}).get('photo', '') is string && d.get('truck', {}).get('photo', '').size() <= 300000;
+          && picture(d.get('truck', {}).get('photo', '')) && d.get('truck', {}).get('photo', '').size() <= 300000;
       }
       allow get: if true;
       allow list: if false;
@@ -340,7 +350,7 @@ service cloud.firestore {
         return d.keys().hasOnly(['uid', 'by', 'name', 'number', 'model', 'scale', 'build', 'notes', 'photo']) && d.uid == request.auth.uid
           && d.name is string && d.name.size() > 0 && d.name.size() <= 40 && okText(d, 'by', 60) && okText(d, 'number', 3)
           && okText(d, 'model', 200) && okText(d, 'scale', 8) && d.get('build', '') in ['', 'stock', 'modified']
-          && okText(d, 'notes', 600) && okText(d, 'photo', 300000) && (d.get('photo', '') == '' || d.photo.matches('data:image/.*'));
+          && okText(d, 'notes', 600) && okText(d, 'photo', 300000) && picture(d.get('photo', ''));
       }
       allow get: if true;
       allow list: if false;
@@ -387,8 +397,10 @@ service cloud.firestore {
       allow create: if (signedIn() && request.resource.data.uid == request.auth.uid || isAdmin() || isOrg(request.resource.data.get('compId', '')))
         && id == request.resource.data.compId + '~' + request.resource.data.classId + '~' + request.resource.data.num
         && carNumOk(request.resource.data.num) && request.resource.data.num != '' && request.resource.data.holder is string
-        && request.resource.data.holder.matches(request.resource.data.uid + '#.*');
-      allow update: if ((signedIn() && resource.data.uid == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastAt', 'name']))
+        && request.resource.data.holder.matches(request.resource.data.uid + '#.*')
+        && request.resource.data.get('lastAt', 0) is number && request.resource.data.get('at', 0) is number && request.resource.data.get('name', '') is string;
+      allow update: if ((signedIn() && resource.data.uid == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastAt', 'name'])
+            && request.resource.data.get('lastAt', 0) is number && request.resource.data.get('name', '') is string && request.resource.data.get('name', '').size() <= 100)
         || isAdmin() || isOrg(resource.data.compId)) && request.resource.data.compId == resource.data.compId && request.resource.data.num == resource.data.num && request.resource.data.classId == resource.data.classId;
       allow delete: if (signedIn() && resource.data.uid == request.auth.uid) || isAdmin() || isOrg(resource.data.compId);
     }
@@ -457,12 +469,12 @@ service cloud.firestore {
         allow create: if isStaff(cid) || (modCan(cid, 'walkin') && uid.matches('walk-[a-z0-9]{4,16}'))
           || (signedIn() && request.auth.uid == uid && request.auth.token.email_verified == true
               && regOpen(cid) && validEntry(request.resource.data) && keepsStaffFields(request.resource.data)
-              && request.resource.data.present == false && request.resource.data.free == 0);
+              && request.resource.data.get('uid', uid) == uid && request.resource.data.present == false && request.resource.data.free == 0);
         // Drivers: change anything while registration is open; after it closes, only details (classes, drivers and fee
         // group stay as they are); and withdraw any time before check-in.
         allow update: if isStaff(cid) || modEntryOk(cid)
           || (signedIn() && request.auth.uid == uid && validEntry(request.resource.data) && keepsStaffFields(request.resource.data)
-              && request.resource.data.present == resource.data.present
+              && request.resource.data.get('uid', uid) == uid && request.resource.data.present == resource.data.present
               && request.resource.data.free == resource.data.free
               && (regOpen(cid)
                   || (request.resource.data.counts == resource.data.counts
@@ -533,11 +545,13 @@ service cloud.firestore {
               || has(m, 'order') || has(m, 'calls') || has(m, 'editscore'));
       }
       // A judge's score: for a run that exists and has been started, live or final, without the organizer's edit fields.
+      function num(d, f) { return d.get(f, null) == null || d[f] is number; }
       function judgeScore(d, sid) {
         return d.get('runId', '') == sid && d.get('status', '') in ['live', 'final']
           && exists(/databases/$(database)/documents/contests/$(cid)/runs/$(sid))
           && get(/databases/$(database)/documents/contests/$(cid)/runs/$(sid)).data.get('state', 'waiting') in ['called', 'running', 'done']
-          && !d.keys().hasAny(['edited', 'editedBy', 'editedAt', 'history']);
+          && !d.keys().hasAny(['edited', 'editedBy', 'editedAt', 'history'])
+          && num(d, 'total') && num(d, 'base') && num(d, 'penalty') && num(d, 'timeMs') && d.get('counts', {}) is map;
       }
       match /runs/{rid} {
         allow read: if true;
@@ -637,7 +651,7 @@ service cloud.firestore {
           && request.resource.data.uid == uid && request.resource.data.scale is string && request.resource.data.scale.size() <= 8
           && request.resource.data.carName is string && request.resource.data.carName.size() <= 40
           && request.resource.data.get('model', '') is string && request.resource.data.get('model', '').size() <= 80
-          && request.resource.data.get('photo', '') is string && request.resource.data.get('photo', '').size() <= 400000;
+          && picture(request.resource.data.get('photo', '')) && request.resource.data.get('photo', '').size() <= 400000;
         allow delete: if isStaff(cid) || (signedIn() && request.auth.uid == uid
               && get(/databases/$(database)/documents/contests/$(cid)).data.get('vote', {}).get('state', 'closed') != 'open');
       }

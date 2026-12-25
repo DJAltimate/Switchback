@@ -270,6 +270,7 @@ async function submitOnce(st) {
   if (st.mine && deskKey(st.mine) !== r.base) { reg.init = false; st.regMsg = null; register(); return say('<div class="note"><b>The check-in desk just changed your registration.</b> The form now shows their changes. Make yours again if you still need them, then save.</div>'); }
   // Nothing changed: saving again would only send another confirmation email.
   if (!regChanged()) { st.regMsg = null; regCheck(); return say('<div class="good">Your registration is already up to date.</div>'); }
+  if (!regFor(c, G.now()).open && (!st.mine || st.mine.withdrawn)) return bad('Registration closed while this form was open, so it wasn\u2019t saved. Ask an organizer if you can still get in.');
   const sent = JSON.parse(JSON.stringify({...r, was: null}));
   const p = await prepareEntry(c, r, {mine: G.ST.mine, usage: othersUsage()}); if (p.err) return bad(p.err);
   const {entry, nums, classNums, split, ssSnap} = p;
@@ -349,12 +350,12 @@ async function prepareEntry(c, r, {mine = null, usage = {}, other = false, kidId
   const answers = cleanAnswers(F, r.answers);
   // After registration closes, an entry keeps its classes, drivers and fee group exactly; only details change.
   const locked = !regFor(c, G.now()).open && mine && !mine.withdrawn;
-  const split = locked ? {fit: mine.counts || {}, wait: mine.wait} : splitRequest(counts, c.classes || [], usage, mine?.withdrawn ? {} : mine?.wait || {}, Date.now(), mine?.withdrawn ? {} : mine?.counts || {});
+  const split = locked ? {fit: mine.counts || {}, wait: mine.wait} : splitRequest(counts, c.classes || [], usage, mine?.withdrawn ? {} : mine?.wait || {}, G.now(), mine?.withdrawn ? {} : mine?.counts || {});
   const entry = {uid: G.user.uid, name: `${r.first.trim()} ${r.last.trim()}`, heard: String(answers.heard || ''), prev: answers.prev === 'Yes',
     setup: F.setup ? String(r.setup).startsWith('Yes') : false, judge: F.judge ? r.judge : 'no', adult: locked ? !!mine.adult : r.adult.startsWith('Yes'), young: locked ? Number(mine.young || 0) : nk, self: locked ? (mine.self || self) : self, kidCounts: locked ? (mine.kidCounts || kidCounts) : kidCounts, kidConsent: !!(nk && r.kidConsent), kidNames, kidIds, ...(nk && formAsks(F) ? {kidFirst: Array.from({length: nk}, (_, j) => !!r.kidFirst?.[j])} : {}), carsFor, counts: split.fit, wait: split.wait, ack: true,
     freeAsk: !!(F.freeAsk && r.freeAsk), answers,
     carNumber: String(G.ST.profile?.carNumber || ''), cars: Object.fromEntries(Object.keys(carsFor).filter(k => carsFor[k].s0).map(k => [k, carsFor[k].s0])),
-    ts: Date.now(), present: mine ? !!mine.present : false, free: mine ? mine.free || 0 : 0, ...(mine?.perkMailed ? {perkMailed: mine.perkMailed} : {}),
+    ts: G.now(), present: mine ? !!mine.present : false, free: mine ? mine.free || 0 : 0, ...(mine?.perkMailed ? {perkMailed: mine.perkMailed} : {}),
     ...(typeof mine?.firstTime === 'boolean' && mine.answers?.prev === answers.prev ? {firstTime: mine.firstTime} : {}),   // what the check-in desk set, until the driver changes their answer
     ...(mine?.payments ? {payments: mine.payments} : {}), ...(mine?.donations ? {donations: mine.donations} : {}),   // organizers' records stay as they are
     form: {cars: r.cars || {}, carsFor: r.carsFor || {}, first: r.first, last: r.last, setup: r.setup, judge: r.judge, adult: r.adult, young: nk, parent: !!nk, self, kidCounts, kidNames, kidConsent: !!(nk && r.kidConsent), counts, ack: true, age13: true, freeAsk: !!r.freeAsk, answers}};

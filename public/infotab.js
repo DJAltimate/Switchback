@@ -46,7 +46,7 @@ function linksWatch(c) {
   G.db.get(linksPath(st.cid)).then(x => { st.courseLinks = x?.links || {}; again(0); }, () => { st.linkAsk = false; if ((st.linkTries = (st.linkTries || 0) + 1) < 4) again(15000); });
 }
 function linkHTML(c, co) {
-  const link = G.ST.courseLinks?.[co.id] || co.crawlagon, open = linksOpen(c, G.now()); if (!link || !(open || G.STAFF())) return '';
+  const link = G.ST.courseLinks?.[co.id] || co.crawlagon, open = linksOpen(c, G.now()); if (!/^https:\/\//i.test(link || '') || !(open || G.STAFF())) return '';
   return `<p><a href="${G.esc(link)}" target="_blank" rel="noopener">Open in the Crawlagon builder (3D)</a>${open ? '' : `<br><span class="sub">Only organizers see this link${linksFrom(c) ? ` until ${G.esc(fmtWhen(linksFrom(c), tzOf(c)))}` : '. Add the contest days in Setup to open it to drivers'}.</span>`}</p>`;
 }
 const voteBanner = c => c.showShine?.on && c.vote?.state === 'open' ? `<div class="card good"><b>Best in Show voting is open!</b> <a class="btn pri" href="#/c/${G.esc(G.ST.cid)}/vote">Vote now</a></div>` : '';

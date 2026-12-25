@@ -4,6 +4,7 @@
 // shifts everyone behind it. A run's id is {entry}_{class}_{number}, but the number is only a name: a run stays with the
 // driver it was made for, found by who they are (and their truck), never by their place in the list. A run that was
 // called or scored is never moved, renamed or deleted here.
+import {spots} from './waitlist.js';
 import {slotWho, slotCar, kidName, nick, slotLabel, disp} from './youth.js';
 
 const low = s => nick(s).toLowerCase(), waiting = r => (r.state || 'waiting') === 'waiting', isKid = r => r.kid !== null && r.kid !== '' && r.kid !== undefined;
@@ -25,7 +26,7 @@ function whoseRun(e, r) {
 
 // One class: {slots: [{i, kid, id, run}], left: [runs no entry claims]}. A slot without a run has run null and an unused id.
 export function matchClass(e, classId, runs) {
-  const slots = Array.from({length: Number(e.counts?.[classId]) || 0}, (_, i) => ({i, kid: slotWho(e, classId, i).kid, car: slotCar(e, classId, i)?.id || '', id: '', run: null}));
+  const slots = Array.from({length: spots(e.counts?.[classId])}, (_, i) => ({i, kid: slotWho(e, classId, i).kid, car: slotCar(e, classId, i)?.id || '', id: '', run: null}));
   const all = (runs || []).map(r => ({r, n: numberIn(e, classId, r.id)})).filter(x => x.n >= 0).sort((a, b) => a.n - b.n).map(x => ({...x, who: whoseRun(e, x.r)}));
   const free = new Set(all), open = () => slots.filter(s => !s.run);
   const take = (s, x) => { if (x) { s.run = x.r; s.id = x.r.id; free.delete(x); } };
