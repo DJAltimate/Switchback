@@ -1234,3 +1234,22 @@ test('same-person links: the event\'s team reads them, only the server writes th
   for (const u of [users.desk, users.mod, users.driver]) await assertFails(setDoc(d(as(u), 'contests/open/links/same'), { same: {} }));
   await assertSucceeds(getDoc(d(anon(), 'rulesVersion/contacts'))); await assertFails(setDoc(d(as(users.admin), 'rulesVersion/contacts'), { a: 1 }));
 });
+
+test('registrations: only counts the app could make, under their own id, without the server\'s own note', async () => {
+  const me = as(users.driver2), p = 'contests/open/entries/driver2', put = o => setDoc(d(me, p), entry(users.driver2, o));
+  await assertSucceeds(put({ counts: { k1: 2 }, self: { k1: 2 }, gain: { k1: 2 }, wait: { k2: { n: 1, ts: NOW } } }));
+  for (const counts of [{ k1: 100000 }, { k1: -9 }, { k1: '2' }, { k1: 1.5 }, { k1: 1, k2: { a: 1 } }]) await assertFails(put({ counts }));
+  await assertFails(put({ self: { k1: 5000 } })); await assertFails(put({ gain: { k1: -1 } })); await assertFails(put({ wait: 'x' }));
+  await assertFails(put({ uid: 'driver1' })); await assertFails(put({ fromRequest: 1 }));
+  await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), p), entry(users.driver2, { fromRequest: 5 })));
+  await assertSucceeds(put({ fromRequest: 5 })); await assertSucceeds(put({})); await assertFails(put({ fromRequest: 5 }));
+});
+
+test('scores from a judge hold numbers; pictures hold only a picture', async () => {
+  const j = as(users.judge), run = { runId: 'r1', status: 'live' };
+  await assertSucceeds(setDoc(d(j, 'contests/open/scores/r1'), { ...run, total: 3, base: 3, penalty: 0, timeMs: null, counts: { a: 1 } }));
+  for (const x of [{ total: '<b>3</b>' }, { base: 'x' }, { timeMs: 'x' }, { counts: 'x' }]) await assertFails(setDoc(d(j, 'contests/open/scores/r1'), { ...run, total: 3, ...x }));
+  const card = photo => setDoc(d(as(users.driver), 'truckCards/abcdefghij0123456789'), { uid: users.driver.uid, by: 'Pat', name: 'Rig', photo });
+  await assertSucceeds(card('data:image/jpeg;base64,AAAA+/9=')); await assertSucceeds(card(''));
+  for (const bad of ['data:image/png;base64,AA" onerror="x', 'https://example.com/a.png', 'data:image/svg+xml;base64,AAAA']) await assertFails(card(bad));
+});

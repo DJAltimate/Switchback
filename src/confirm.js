@@ -4,6 +4,7 @@
 import {fmtDays} from '../public/lib/regwindow.js';
 import {icsText, icsMany, calEvents, b64} from '../public/lib/ics.js';
 import {kidName} from '../public/lib/youth.js';
+import {mailLimited} from './signinlink.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function fromFS(v) {
   if (v == null) return null;
@@ -83,6 +84,7 @@ export async function onRequestPost({request, env}) {
     if (!cr.ok || !er.ok) return json({error: 'entry not found'}, 404);
     const contest = doc(await cr.json()), entry = doc(await er.json());
     if (entry.email && String(entry.email).toLowerCase() !== String(u.email).toLowerCase()) return json({error: 'email mismatch'}, 403);
+    if (await mailLimited(env, u.localId)) return json({error: 'too many emails, try again later'}, 429);
     const site = new URL(request.url).origin, root = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/contests/`, auth = {headers: {authorization: 'Bearer ' + idToken}};
     // Other dates registered or requested in the same go: read as the signed-in person, so only their own.
     const others = (await Promise.all(moreIds.map(async cid => {

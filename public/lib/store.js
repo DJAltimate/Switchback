@@ -9,12 +9,18 @@ export async function init() { impl = DEMO ? demo() : await firebase(); return i
 export const S = () => impl;
 
 // ---------- Firebase ----------
+export function roomToSave() { try { localStorage.setItem('sb_room', 'x'.repeat(4000)); localStorage.removeItem('sb_room'); return true; } catch (e) { return false; } }
 async function firebase() {
   const [{initializeApp}, A, F] = await Promise.all([
     import(FB + 'firebase-app.js'), import(FB + 'firebase-auth.js'), import(FB + 'firebase-firestore.js')]);
   const app = initializeApp(firebaseConfig), auth = A.getAuth(app);
   // Keep a copy of the data on the device so judges and check-in keep working with no signal; writes sync when back online.
-  let db; try { db = F.initializeFirestore(app, {localCache: F.persistentLocalCache({tabManager: F.persistentMultipleTabManager()})}); } catch (e) { db = F.getFirestore(app); }
+  // That needs room on the phone. With storage full or blocked, Firestore stops for good at its first write (a blank page), so
+  // keep the data in memory instead: everything works, but changes made with no signal are lost if the page is closed.
+  let db; try { db = F.initializeFirestore(app, {localCache: roomToSave() ? F.persistentLocalCache({tabManager: F.persistentMultipleTabManager()}) : F.memoryLocalCache()}); } catch (e) { db = F.getFirestore(app); }
+  // Storage that fills up while the app is open stops Firestore the same way; a reload gets past it.
+  const dead = x => { if (x?.name === 'QuotaExceededError' || /FIRESTORE.*INTERNAL ASSERTION FAILED/.test(String(x?.message || x || ''))) dispatchEvent(new CustomEvent('sb-store-dead')); };
+  addEventListener('error', e => dead(e.error || e.message)); addEventListener('unhandledrejection', e => dead(e.reason));
   // Firestore applies a write on this device at once but only resolves it when the server confirms, which never
   // happens with no signal. Resolve after a short wait so the screen never hangs; report real failures separately.
   // Counts writes the server hasn't confirmed yet, so screens can show "Saving..." vs "Synced".
@@ -42,7 +48,7 @@ async function firebase() {
     signInGoogle: () => A.signInWithPopup(auth, new A.GoogleAuthProvider()),
     // Our own email (better delivery than Firebase's) when the server can send it; otherwise Firebase sends it.
     async emailLink(email) {
-      localStorage.setItem('rcc_email', email);
+      try { localStorage.setItem('rcc_email', email); } catch (e) {}   // full: the link asks for the email again
       const url = location.origin + location.pathname;
       try {
         const r = await fetch('/api/signin-link', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({email, continueUrl: url})});
@@ -135,6 +141,7 @@ async function firebase() {
       const b = F.writeBatch(db); ops.forEach(o => { const r = F.doc(db, o.path); if (o.del) b.delete(r); else if (o.set) b.set(r, o.set); else if (o.fields) b.set(r, o.fields, {mergeFields: Object.keys(o.fields)}); else b.update(r, o.update); });
       if (!wait) return soft(b.commit(), ops[0].path);
       if (wait === 'patient') return track(b.commit(), ops[0].path);
+      if (wait === 'quiet') return Promise.race([b.commit().catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
       wlog(ops[0].path, 'sent');
       try { await Promise.race([b.commit(), new Promise((_, rej) => setTimeout(() => rej(new Error('no answer yet. It saves by itself when the connection is back, so check before trying again')), 15000))]); wlog(ops[0].path, 'saved'); } catch (e) { wlog(ops[0].path, 'failed', e); throw e; }
     },

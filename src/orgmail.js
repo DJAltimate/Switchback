@@ -2,6 +2,7 @@
 // POST /api/decision {appId, idToken}  - an admin tells the applicant it was approved or declined.
 // Uses FIREBASE_API_KEY, FIREBASE_PROJECT_ID, RESEND_API_KEY, MAIL_FROM, and ADMIN_EMAIL (falls back to BUG_EMAIL).
 import {fromFirestore} from './confirm.js';
+import {mailLimited} from './signinlink.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
 
@@ -46,6 +47,7 @@ export async function onApplyPost({request, env}) {
     const u = await who(env, idToken); if (!u) return json({error: 'not signed in'}, 401);
     const a = await read(env, 'applications/' + appId, idToken); if (!a || a.uid !== u.localId) return json({error: 'not found'}, 404);
     const to = env.ADMIN_EMAIL || env.BUG_EMAIL; if (!to || !env.RESEND_API_KEY || !env.MAIL_FROM) return json({sent: false, reason: 'email not configured'});
+    if (await mailLimited(env, u.localId, 'a', 5)) return json({sent: false, reason: 'too many in the last hour'});
     const ok = await send(env, to, a.kind === 'coorg' ? `[Switchback] Co-organizer request: ${a.compName}` : `[Switchback] Application: ${a.compName}`, applicationEmail(a, new URL(request.url).origin), a.email);
     return json({sent: ok});
   } catch (e) { return json({error: 'server error'}, 500); }

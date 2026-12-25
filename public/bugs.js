@@ -137,7 +137,7 @@ async function send() {
   const rep = {msg, expected: $('#bg-exp').value.trim(), severity: $('#bg-sev').value, email: $('#bg-em').value.trim(), ctx: {...context(), shot: !got ? 'not asked for' : !shot ? 'failed: ' + got.why : got.picked ? 'chosen by the reporter' : 'captured'}, ts: Date.now(), status: 'new', uid: u?.uid || '',
     build: BUILD, state: pendingState || snapshot(), log: (pendingLog.length ? pendingLog : LOG).join('\n').slice(0, 9000), shot};
   try { await G.db().add('bugs', rep); } catch (e) { return say('Could not send the report: ' + (e.message || e)); }
-  localStorage.setItem('sb_bug_ts', String(Date.now()));
+  try { localStorage.setItem('sb_bug_ts', String(Date.now())); } catch (e) {}
   fetch('/api/bug', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({...rep, shot: shot ? 'attached' : ''})}).catch(() => {});   // optional email to the organizer
   $('#bugm .bugc').innerHTML = `<h2>Thank you!</h2><p>Your report was sent${shot ? ' with the screenshot' : wantShot ? ', but without a screenshot' : ''}. We read every one.</p><button class="btn pri" data-bug="close">Close</button>`;
 }

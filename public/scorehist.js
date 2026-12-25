@@ -1,6 +1,7 @@
 // Score change history: the audit trail, disputes and saving an edited score.
 // Moved out of app.js unchanged; app.js passes in what it owns through G (live getters).
 import {publicName, staffName} from './contacts.js';
+import {prizesFollow} from './prizes.js';
 import {calcTotal, fmtTime, runMarks} from './lib/scoring.js';
 let G = {};
 export function initScoreHist(g) { G = g; }
@@ -26,8 +27,9 @@ function disputesHTML() {
 }
 async function saveScore() {
   const c = G.ST.c, e = G.ST.editing, runs = G.queueNow().runs, run = runs.find(r => r.id === e.runId) || {}, old = G.ST.scores.find(s => s.id === e.runId);
-  const counts = {}; (c.scoreButtons || []).forEach(b => { counts[b.id] = Math.max(0, Number(G.$('#ec_' + b.id).value) || 0); });
+  const counts = {}; (c.scoreButtons || []).forEach(b => { counts[b.id] = Math.min(999, Math.max(0, Math.round(Number(G.$('#ec_' + b.id).value) || 0))); });
   const timedOut = G.$('#eto').checked, secs = G.$('#et').value, t = calcTotal({...G.rulesOf(), buttons: c.scoreButtons || [], counts: counts, timedOut: timedOut, pointOut: G.$('#epo').checked});
+  if (secs !== '' && !(Number(secs) >= 0 && Number(secs) <= 36000)) { G.$('#et').focus(); return G.toast('Check the time: it\u2019s in seconds, from 0 up.'); }
   const reason = (G.$('#ereason')?.value || '').trim();
   if (old?.status === 'final' && !reason) { G.$('#ereason')?.focus(); return G.toast('Please say why the score is being changed.'); }
   const hist = old ? [...(old.history || []), {total: old.total, timeMs: old.timeMs, counts: old.counts, timedOut: old.timedOut, at: Date.now(), by: publicName()}] : [];
@@ -35,6 +37,7 @@ async function saveScore() {
   if (run.state !== 'done') await G.db.set(`contests/${G.ST.cid}/runs/${e.runId}`, {state: 'done', finishedAt: Date.now()});
   audit(e.runId, old?.status === 'final' ? 'edit' : 'entered', old?.status === 'final' ? old : null, {total: t.total, timeMs: secs === '' ? null : Math.round(Number(secs) * 1000), counts, timedOut, pointOut: G.$('#epo').checked, status: 'final', display: run.display || old?.display, classId: run.classId || old?.classId}, reason);
   G.ST.editing = null; G.scoresTab();
+  prizesFollow([run.classId || old?.classId]);
 }
 
 export {audit, historyHTML, disputesHTML, saveScore};

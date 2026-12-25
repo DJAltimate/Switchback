@@ -29,6 +29,7 @@ import {initContacts, saveWithEmail, watchMine as watchMyEntry} from './contacts
 import {initBoard, exportCSV, exportText, resultsExtras, shareResult, podium, boardHTML} from './board.js';
 import {initPush, isIOS, standalone, pushCard, pushState, pushOn, pushTest, pushOff} from './push.js';
 import {initDevCheck, CHK, checkTab, runChecks, saveCheck, checksHTML, practiceTab, practiceClick} from './devcheck.js';
+import {setupProblem, fixCourses, plainNumbers, plainScore} from './lib/setupcheck.js';
 import {initScoreHist, audit, historyHTML, disputesHTML, saveScore} from './scorehist.js';
 import {initScoreEdit, scoresTab} from './scoreedit.js';
 import {initQrCheckin, ckCodeHTML, ckTab, ckScan, ckScanStop, myCard, myAlerts} from './qrcheckin.js';
@@ -70,7 +71,7 @@ import {initEarly, regFor, isReturning} from './early.js';
 import {initSponsors, sponsorsPage, sponsorWork, watchSponsors, onSponsors, sponsorStrip, watchMine, onMine, mySponsorLinks} from './sponsors.js';
 import {dropSponsorPhoto} from './lib/prizephoto.js';
 import {photosWaiting} from './prizephoto.js';
-import {initPrizes, prizesTab, prizeInfoHTML, prizeLine, applyPlan, setBisWinners, addPrize} from './prizes.js';
+import {initPrizes, prizesFollow, prizesTab, prizeInfoHTML, prizeLine, applyPlan, setBisWinners, addPrize} from './prizes.js';
 import {initSS, ssRegSync, ssRegInit, ssRegHTML, ssCheck, ssSnapshot, ssSaveFromForm, ssCheckinBit, shineTab, voteTvHTML, votePage, bisWinnersHTML} from './showshine.js';
 import {initRaffle, perksDriverHTML} from './raffle.js';
 import {initFit, truckOptions, truckNote, onlyTruck, fitLine} from './classfit.js';
@@ -108,7 +109,7 @@ let db, user = null, unsubs = [], ST = {}, tmr = null, wt = null, tvt = null, tv
 function clearSubs() { stopPack(); unsubs.forEach(u => u()); unsubs = []; ST = {}; for (const id of ['#brk', '#swp']) { const el = $(id); if (el) { el.hidden = true; el.innerHTML = ''; } } clearInterval(tmr); clearTimeout(wt); clearInterval(tvt); tvt = null; }
 
 async function main() {
-  db = await init();
+  try { db = await init(); } catch (e) { return window.sbStuck?.(e); }   // index.html: says so and tries again
   initAudio({db: () => db, ST: () => ST, now: () => now(), counting: () => !!CD?.t});
   initPush({db: () => db, ST: () => ST, user: () => user, toast: (...x) => toast(...x)});
   initContacts({name: () => (n => n === 'Judge' ? '' : n)(jName()), db: () => db, toast: (...x) => toast(...x)});
@@ -148,7 +149,7 @@ async function main() {
   if (DEMO) { $('#demo').hidden = false; seedDemo(); }
   let bugSub = null;
   netBanner();
-  db.onAuth(u => { user = u; watchTeam(); watchMine(u); ST.profile = undefined; ST.cars = undefined; if (u) syncClock(); bugSub?.(); bugSub = null; clearSubs(); who(); if (u?.admin) bugSub = watchBugCount(n => setTopCount('bugn', n)); route(); });
+  db.onAuth(u => { window.sbUp?.(); user = u; watchTeam(); watchMine(u); ST.profile = undefined; ST.cars = undefined; if (u) syncClock(); bugSub?.(); bugSub = null; clearSubs(); who(); if (u?.admin) bugSub = watchBugCount(n => setTopCount('bugn', n)); route(); });
   addEventListener('hashchange', () => { if (mayLeaveSetup()) route(); });
 }
 // "Hi, Alton" in the top bar, so it's plain you're signed in. First name from My garage, else the Google name, else the email.
@@ -310,13 +311,13 @@ function judgeWatch(cid) {
 }
 function contestPage(cid, tab) {
   clearSubs(); ST = {cid, tab, runs: [], allRuns: [], entries: [], scores: [], live: null, c: null, loaded: {}};
-  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c = withSkipButton(c); if (!c) { app.innerHTML = '<p class="muted">Event not found.</p>'; return; } settleSoon(); liveSync(cid, c); followPack(c.compId || '', c.soundSet || ''); if ((c.compId || '') !== ST.spComp) { ST.spUn?.(); ST.spComp = c.compId || ''; ST.spUn = watchSponsors(ST.spComp); } staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
+  unsubs.push(db.watch('contests/' + cid, c => { ST.c = c = plainNumbers(withSkipButton(c)); if (!c) { app.innerHTML = '<p class="muted">Event not found.</p>'; return; } settleSoon(); liveSync(cid, c); followPack(c.compId || '', c.soundSet || ''); if ((c.compId || '') !== ST.spComp) { ST.spUn?.(); ST.spComp = c.compId || ''; ST.spUn = watchSponsors(ST.spComp); } staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/ssEntries`, x => { ST.ssEntries = x; ssRegSync(); ssRefresh(); }));
-  unsubs.push(db.watch(`contests/${cid}/runs`, r => { if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.allRuns = r; shownRuns(); ST.loaded.runs = true; settleSoon(); syncJudgeRivals(); resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); swapBanner(); draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/runs`, r => { r = r.filter(x => x.classId); /* not what a late tap leaves behind after the run is deleted */ if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.allRuns = r; shownRuns(); ST.loaded.runs = true; settleSoon(); syncJudgeRivals(); resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); swapBanner(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/classes`, u => { ST.classUse = u?.use || null; ST.loaded.classUse = true; settleSoon(); if (ST.tab === 'register') document.querySelectorAll('.spots[data-k]').forEach(el => { const k = (ST.c.classes || []).find(x => x.id === el.dataset.k); if (k) el.innerHTML = spotsPill(k); }); }));
   unsubs.push(db.watch(`contests/${cid}/live/schedule`, s => { const prev = ST.sched; ST.sched = s; schedArrived(prev, s); }));
-  unsubs.push(db.watch(`contests/${cid}/scores`, r => { ST.scores = r; ST.loaded.scores = true; settleSoon(); resultSounds(ST.tab); draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/scores`, r => { ST.scores = r.map(plainScore); ST.loaded.scores = true; settleSoon(); resultSounds(ST.tab); draw(ST.tab); }));
   if (user) unsubs.push(db.watch(`contests/${cid}/judges/${user.uid}`, j => { if (ST.judgeDoc && !j && !STAFF()) { J = {}; toast('An organizer removed you from judging. Enter the judge PIN to judge again.', null, 12000); } ST.judgeDoc = j; if (j) { judgeWatch(cid); syncJudgeRivals(); } swapBanner(); draw(ST.tab); }));
   if (user) unsubs.push(watchMyEntry(db, cid, user.uid, e => { ST.mine = e; draw(ST.tab); }));
 }
@@ -799,12 +800,12 @@ function seasonPatch(src, key, v) {
 // Permanent ids for this registration's youth drivers: kept when the name didn't change, else the parent's saved youth
 // driver with the same nickname, else a new one (queued in ST.newKids to save to the profile). Unnamed: ''.
 function youthIds(nk, names) {
-  const key = x => nick(x).toLowerCase(), old = ST.mine || {}, saved = ST.profile?.kids || []; ST.newKids = [];
+  const key = x => nick(x).toLowerCase(), old = ST.mine || {}, saved = ST.profile?.kids || [], used = new Set(), use = id => { used.add(id); return id; }; ST.newKids = [];   // two with the same nickname are still two drivers
   return Array.from({length: nk}, (_, j) => {
     const n = names[j]; if (!n) return '';
-    if (old.kidIds?.[j] && key(old.kidNames?.[j]) === key(n)) return old.kidIds[j];
-    const hit = [...saved, ...ST.newKids].find(k => key(k.nick) === key(n)); if (hit) return hit.id;
-    const id = 'y' + uid8() + uid8(); ST.newKids.push({id, nick: n}); return id;
+    if (old.kidIds?.[j] && key(old.kidNames?.[j]) === key(n) && !used.has(old.kidIds[j])) return use(old.kidIds[j]);
+    const hit = [...saved, ...ST.newKids].find(k => key(k.nick) === key(n) && !used.has(k.id)); if (hit) return use(hit.id);
+    const id = 'y' + uid8() + uid8(); ST.newKids.push({id, nick: n}); return use(id);
   });
 }
 const DUP_SKIP = ['id', '_cid', '_pin', 'createdBy', 'createdAt', 'published', 'regOpen', 'regMode', 'regFrom', 'regUntil', 'regAnnounced', 'emailsAt', 'tidyAt', 'regOpenAt', 'regCloseAt', 'regEarlyAt', 'regEarlyFrom', 'returningAt', 'requestsDone', 'start', 'end', 'dates', 'about', 'name', 'prizeFinal', 'prizeSkip', 'prizeNotified', 'prizeNotifiedTo', 'resultsMail', 'vote', 'recap', 'calSeq', 'seasonId', 'season', 'seriesId'];
@@ -875,6 +876,7 @@ const setDrafts = new Map();   // unsaved Setup edits of other events, kept whil
 const setupDirty = () => !!D && !!setBase && (JSON.stringify(D._links || {}) !== JSON.stringify(setBase.form._links || {}) || (D._pin || '') !== (setBase.pin || '') || unsavedKeys(D, setBase, ST.cid === D._cid ? ST.c : null, LIVE_KEYS).length > 0);
 function setup() {
   if (!STAFF()) return modSetup();
+  if (!ST.c) return;
   if (D && ST.cid !== D._cid) { if (setupDirty()) setDrafts.set(D._cid, {D, setBase}); D = null; }
   if (!D && setDrafts.has(ST.cid)) { ({D, setBase} = setDrafts.get(ST.cid)); setDrafts.delete(ST.cid); }
   if (!D) { D = JSON.parse(JSON.stringify(ST.c)); D._cid = ST.cid; D.regForm = JSON.parse(JSON.stringify(formOf(D))); D.scoreButtons = D.scoreButtons || []; D.timePenalty = D.timePenalty ?? 10; D.pointOut = D.pointOut ?? 0; migrateDates(D); { const p = pullLinks(D.courses); D.courses = p.courses; D._links = p.links; } setBase = setupBase(ST.c, D); db.get(`contests/${ST.cid}/private/judging`).then(p => { if (p && D && !D._pin) { D._pin = setBase.pin = p.pin; const i = document.querySelector('[data-p=_pin]'); if (i) i.value = p.pin; } }).catch(() => {}); }
@@ -1205,13 +1207,16 @@ function sigImage() {   // small, white-background PNG so it stays light to stor
   const cv = $('#sigpad'), out = document.createElement('canvas'), w = 420, h = Math.round(420 * cv.height / cv.width);
   out.width = w; out.height = h; const x = out.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(cv, 0, 0, w, h); return out.toDataURL('image/png');
 }
+// The final score and the run being done are saved together. Closing the app between the two left a finished run on the
+// course for good, because a judge can't change a score once it's final.
+const saveFinal = (rid, score, wait) => db.batch([{path: `contests/${ST.cid}/scores/${rid}`, [wait ? 'set' : 'fields']: score}, {path: `contests/${ST.cid}/runs/${rid}`, update: {state: 'done', finishedAt: Date.now()}}], wait);
 async function finishSigned(signed) {
   const run = curRun(); if (!run) return;
   const sign = signed ? {signed: true, signer: run.kid != null && run.kid !== '' ? 'guardian' : 'driver'} : {signed: false, signer: ''};
   if (signed) await db.setQuiet(`contests/${ST.cid}/sigs/${run.id}`, {runId: run.id, img: sigImage(), signer: sign.signer, by: user.uid, ts: Date.now()}, false);
   J.signing = null;
   if (TWO()) { await tryFinalize(run, sign); judge(); return; }
-  clearTimeout(wt); await db.set(`contests/${ST.cid}/scores/${run.id}`, {...scoreDoc(run, 'final'), ...sign}); audit(run.id, 'final', null, scoreDoc(run, 'final')); await db.set(`contests/${ST.cid}/runs/${run.id}`, {state: 'done', finishedAt: Date.now()}); submitChime(); J = {courseId: J.courseId}; judge();
+  clearTimeout(wt); await saveFinal(run.id, {...scoreDoc(run, 'final'), ...sign}); audit(run.id, 'final', null, scoreDoc(run, 'final')); submitChime(); J = {courseId: J.courseId}; judge();
 }
 async function tryFinalize(run, sign = {}) {
   if (!run || !TWO() || run.state === 'done' || J.finalizing === run.id) return;
@@ -1221,9 +1226,8 @@ async function tryFinalize(run, sign = {}) {
   const t = calcTotal({...rulesOf(), buttons: btns, counts: L.counts, timedOut: L.timedOut, pointOut: !!(L.pointOut || S2.pointOut)});
   const disagreed = cardSig(btns, L.atFinish || L.counts, L.timedOut, L.atGates || L.gates) !== cardSig(btns, S2.atFinish || S2.counts, S2.timedOut, S2.atGates || S2.gates);
   const jd = x => ({seat: x.seat, uid: x.uid, name: x.name, atFinish: x.atFinish || x.counts});
-  await db.setQuiet(`contests/${ST.cid}/scores/${run.id}`, {runId: run.id, classId: run.classId, courseId: run.courseId, display: run.display, carNumber: run.carNumber || '', counts: L.counts, ...(L.gates ? {gates: L.gates} : {}), marks: runMarks(L.counts, L.taps, S2.taps), base: t.base, penalty: t.penalty, total: t.total,
-    timedOut: !!L.timedOut, pointOut: !!(L.pointOut || S2.pointOut), timeMs: L.timeMs, pauses: (run.pauseLog || []).length, pausedMs: Number(run.pausedMs) || 0, status: 'final', twoJudge: true, disagreed, judges: [jd(L), jd(S2)], judgeUid: L.uid, judgeName: `${L.name} & ${S2.name}`, ts: Date.now(), ...sign}, false);
-  await db.setQuiet(`contests/${ST.cid}/runs/${run.id}`, {state: 'done', finishedAt: Date.now()});
+  await saveFinal(run.id, {runId: run.id, classId: run.classId, courseId: run.courseId, display: run.display, carNumber: run.carNumber || '', counts: L.counts, ...(L.gates ? {gates: L.gates} : {}), marks: runMarks(L.counts, L.taps, S2.taps), base: t.base, penalty: t.penalty, total: t.total,
+    timedOut: !!L.timedOut, pointOut: !!(L.pointOut || S2.pointOut), timeMs: L.timeMs, pauses: (run.pauseLog || []).length, pausedMs: Number(run.pausedMs) || 0, status: 'final', twoJudge: true, disagreed, judges: [jd(L), jd(S2)], judgeUid: L.uid, judgeName: `${L.name} & ${S2.name}`, ts: Date.now(), ...sign}, 'quiet');
   audit(run.id, 'final', null, {total: t.total, timeMs: L.timeMs, counts: L.counts, timedOut: !!L.timedOut, pointOut: !!(L.pointOut || S2.pointOut), status: 'final', display: run.display, classId: run.classId});
 }
 // The app reopened in the middle of a run: Firestore's saved copy of the judge's card can be missing the last taps, and
@@ -1405,6 +1409,7 @@ async function checkVersion() {
 setInterval(checkVersion, 60e3); setTimeout(checkVersion, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
 document.addEventListener('click', e => { if (e.target.closest?.('[data-a=reload]')) location.reload(); });
+addEventListener('sb-store-dead', () => { const n = $('#net'); if (!n) return; n.className = 'net err'; n.hidden = false; n.innerHTML = 'This phone couldn\u2019t store data for the app, so it stopped updating. <button class="btn sm" id="deadre">Reload</button>'; $('#deadre').onclick = () => location.reload(); });
 addEventListener('sb-write-error', e => { const n = $('#net'); if (!n) return; n.className = 'net err'; n.hidden = false; n.textContent = 'A change could not be saved: ' + (e.detail?.code || e.detail?.message || 'unknown error') + '. Check you are still signed in, then try again.'; setTimeout(() => { n.hidden = true; }, 8000); });
 
 // ---------- countdown, point out ----------
@@ -1441,7 +1446,7 @@ function countdownView(run, head) {
     if (left0 > -300) beepHigh(Math.max(0, left0 / 1000));
     CD.snd = oscTake(); }
   const step = () => {
-    const live = ST.runs.find(r => r.id === run.id);
+    const live = ST.runs?.find(r => r.id === run.id);   // none once the judge left the event during the countdown
     if (!live || live.state !== 'running' || live.startedAt !== CD.at) { clearInterval(CD.t); stopCdSounds(); CD = {}; return; }   // cancelled on another screen
     const left = run.startedAt - now(), n = Math.ceil(left / 1000);
     if (left <= 0) { clearInterval(CD.t); shown = 0; const g = $('#cdn'); if (g) { g.textContent = 'GO!'; g.style.color = 'var(--moss)'; } setTimeout(() => { if (ST.tab === 'judge') { ST.drawn = 'judge'; judge(); } }, 400); return; }
@@ -1703,7 +1708,9 @@ document.addEventListener('click', async e => {
     location.hash = comp ? '#/k/' + comp : '#/'; toast(`Deleted "${name}".`);
   }
   else if (a === 'delentry') { const mail = (ST.contacts || []).some(x => x.id === id) && !(ST.unlocked || []).some(j => j.id === id) ? [`contests/${ST.cid}/contacts/${id}`] : [];   // a judge's stays
-    const ids = [...new Set([...slotsFor(en).filter(s => s.run.uid).map(s => s.id), ...leftoverIds([en], ST.c.classes, ST.allRuns)])], snap = snapDocs([`contests/${ST.cid}/entries/${id}`, ...mail, ...ids.map(r => `contests/${ST.cid}/runs/${r}`)]); for (const r of ids) await db.del(`contests/${ST.cid}/runs/${r}`); await db.del(`contests/${ST.cid}/entries/${id}`); for (const p of mail) await db.del(p); toast(`Deleted ${en.name}\u2019s registration.`, () => restoreDocs(snap), 10000); }
+    const scored = ST.scores.filter(x => String(x.id).startsWith(id + '_'));
+    if (scored.length && await ask({title: `Delete ${en.name}?`, message: `They already have ${scored.length} score${scored.length > 1 ? 's' : ''}. Deleting the registration takes ${scored.length > 1 ? 'those' : 'that'} out of the results too.`, input: false, ok: 'Delete', danger: true}) === null) return;
+    const ids = [...new Set([...slotsFor(en).filter(s => s.run.uid).map(s => s.id), ...leftoverIds([en], ST.c.classes, ST.allRuns)])], snap = snapDocs([`contests/${ST.cid}/entries/${id}`, ...mail, ...ids.map(r => `contests/${ST.cid}/runs/${r}`), ...scored.map(x => `contests/${ST.cid}/scores/${x.id}`)]); for (const x of scored) { audit(x.id, 'delete', x, null, 'Registration deleted'); await db.del(`contests/${ST.cid}/scores/${x.id}`); } for (const r of ids) await db.del(`contests/${ST.cid}/runs/${r}`); await db.del(`contests/${ST.cid}/entries/${id}`); for (const p of mail) await db.del(p); toast(`Deleted ${en.name}\u2019s registration.`, () => restoreDocs(snap), 10000); prizesFollow(scored.map(x => x.classId)); }
   else if (a === 'walkin') walkIn();
   else if (a === 'st' && t.dataset.v === 'called') callRun(t);
   else if (a === 'st') { const rid = t.dataset.r, v = t.dataset.v, was = runsNow().find(x => x.id === rid), snap = snapDocs([`contests/${ST.cid}/runs/${rid}`]); await setState(rid, v); if (v === 'called') pushCalled(rid);
@@ -1754,7 +1761,7 @@ document.addEventListener('click', async e => {
   else if (a === 'signone') { if (confirm('Submit this score without a signature? It will be marked unsigned for the organizer.')) finishSigned(false); }
   else if (a === 'sigback') { const r = curRun(); J.signing = null; ST.drawn = null; if (TWO()) await cardSave(r, {confirmed: false, atFinish: cardOf(r.id, user.uid)?.atFinish || {...J.counts}, ...atGates(true)}, true); judge(); }
   else if (a === 'jsubmit' && !J.signed) { J.signing = J.runId; ST.drawn = null; judge(); }
-  else if (a === 'jsubmit') { const r = curRun(); clearTimeout(wt); await db.set(`contests/${ST.cid}/scores/${r.id}`, scoreDoc(r, 'final')); audit(r.id, 'final', null, scoreDoc(r, 'final')); await db.set(`contests/${ST.cid}/runs/${r.id}`, {state: 'done', finishedAt: Date.now()}); submitChime(); J = {courseId: J.courseId}; judge(); }
+  else if (a === 'jsubmit') { const r = curRun(); clearTimeout(wt); await saveFinal(r.id, scoreDoc(r, 'final')); audit(r.id, 'final', null, scoreDoc(r, 'final')); submitChime(); J = {courseId: J.courseId}; judge(); }
   else if (a === 'jvoid') { const rid = t.dataset.r; audit(rid, 'void', ST.scores.find(x => x.id === rid), null); const snap = [...snapDocs([`contests/${ST.cid}/scores/${rid}`, `contests/${ST.cid}/runs/${rid}`]), ...(ST.cards || []).filter(x => x.runId === rid).map(x => [`contests/${ST.cid}/cards/${x.id}`, strip(x)])]; await db.del(`contests/${ST.cid}/scores/${rid}`).catch(() => {}); for (const x of (ST.cards || []).filter(x => x.runId === rid)) await db.del(`contests/${ST.cid}/cards/${x.id}`); await db.set(`contests/${ST.cid}/runs/${rid}`, {state: 'called', startedAt: null}); J = {courseId: J.courseId}; judge(); toast('Run voided. The driver is back at the line.', async () => { J = {courseId: J.courseId}; await restoreDocs(snap); }, 10000); }
   else if (a === 'editscore') { ST.editing = {runId: t.dataset.r}; scoresTab(); const sg = await db.get(`contests/${ST.cid}/sigs/${t.dataset.r}`).catch(() => null), el = $('#sigshow');
     if (el) el.innerHTML = sg?.img ? `<div class="sub">Signed by the ${sg.signer === 'guardian' ? 'parent or guardian' : 'driver'}</div><img class="sigimg" src="${esc(sg.img)}" alt="Signature">` : (ST.scores.find(x => x.id === t.dataset.r)?.signed === false ? '<p class="note">Submitted without a signature.</p>' : ''); }
@@ -1776,7 +1783,7 @@ document.addEventListener('click', async e => {
   else if (a === 'ckopen') { ST.q = (entryById(t.dataset.id)?.name || '').split(' ')[0]; }
   else if (a === 'cancelscore') { ST.editing = null; scoresTab(); }
   else if (a === 'savescore') saveScore();
-  else if (a === 'delscore') { const id = ST.editing.runId, why = ($('#ereason')?.value || '').trim(); if (!why) { $('#ereason')?.focus(); return toast('Please say why the score is being deleted.'); } audit(id, 'delete', ST.scores.find(x => x.id === id), null, why); const snap = snapDocs([`contests/${ST.cid}/scores/${id}`, `contests/${ST.cid}/runs/${id}`]); await db.del(`contests/${ST.cid}/scores/${id}`); await db.set(`contests/${ST.cid}/runs/${id}`, {state: 'waiting', seq: Date.now(), startedAt: null}); ST.editing = null; scoresTab(); toast('Score deleted and the run put back in the queue.', () => restoreDocs(snap), 10000); }
+  else if (a === 'delscore') { const id = ST.editing.runId, why = ($('#ereason')?.value || '').trim(); if (!why) { $('#ereason')?.focus(); return toast('Please say why the score is being deleted.'); } audit(id, 'delete', ST.scores.find(x => x.id === id), null, why); const snap = snapDocs([`contests/${ST.cid}/scores/${id}`, `contests/${ST.cid}/runs/${id}`]); await db.del(`contests/${ST.cid}/scores/${id}`); await db.set(`contests/${ST.cid}/runs/${id}`, {state: 'waiting', seq: Date.now(), startedAt: null}); const k = ST.scores.find(x => x.id === id)?.classId || ST.runs.find(x => x.id === id)?.classId; ST.editing = null; scoresTab(); toast('Score deleted and the run put back in the queue.', () => restoreDocs(snap), 10000); prizesFollow([k]); }
 
   else if (a === 'rcview') { ST.rcView = t.dataset.v; try { localStorage.setItem('sb_rcview', t.dataset.v); } catch (e) {} draw('run'); }
   else if (a === 'schedc') { ST.schedCourse = t.dataset.v; draw(ST.tab); }
@@ -1806,9 +1813,11 @@ document.addEventListener('click', async e => {
   else if (D && ['adddate', 'deldate', 'addcourse', 'delcourse', 'addclass', 'delclass', 'addbtn', 'delbtn', 'genpin'].includes(a)) {
     const i = Number(t.dataset.i);
     if (a === 'adddate') D.dates.push({date: '', label: ''}); if (a === 'deldate') D.dates.splice(i, 1);
-    if (a === 'addcourse') D.courses.push({id: 'c' + uid8(), name: 'Course ' + (D.courses.length + 1)}); if (a === 'delcourse') { D._links = {...D._links, [D.courses[i].id]: null}; D.courses.splice(i, 1); }
+    if (a === 'addcourse') D.courses.push({id: 'c' + uid8(), name: 'Course ' + (D.courses.length + 1)}); if (a === 'delcourse') { const co = D.courses[i], on = (D.classes || []).filter(k => k.courseId === co.id).map(k => k.name); if (on.length) return toast(`${co.name} still has ${on.join(', ')}. Pick another course for ${on.length > 1 ? 'them' : 'it'} under Classes first.`, null, 10000);
+      D._links = {...D._links, [D.courses[i].id]: null}; D.courses.splice(i, 1); }
     if (a === 'addclass') D.classes.push({id: 'k' + uid8(), name: 'New class', courseId: D.courses[0]?.id || '', feeAdult: 10, feeYoung: 5, rules: ''});
-    if (a === 'delclass' && confirm('Remove this class?')) D.classes.splice(i, 1);
+    if (a === 'delclass') { const k = D.classes[i], ns = (ST.scores || []).filter(s => s.classId === k.id).length, nd = (ST.entries || []).filter(e => !e.withdrawn && Number(e.counts?.[k.id]) > 0).length, has = [nd && `${nd} registered driver${nd > 1 ? 's' : ''}`, ns && `${ns} score${ns > 1 ? 's' : ''}`].filter(Boolean).join(' and ');
+      if (!confirm(has ? `Remove ${k.name}? It has ${has}. They won\u2019t show anywhere once you save.` : 'Remove this class?')) return; D.classes.splice(i, 1); }
     if (a === 'addbtn') D.scoreButtons.push({id: 'b' + uid8(), label: 'New button', pts: 1}); if (a === 'delbtn') D.scoreButtons.splice(i, 1);
     if (a === 'genpin') D._pin = String(Math.floor(100000 + Math.random() * 900000));
     setup();
@@ -1833,7 +1842,7 @@ document.addEventListener('click', async e => {
     if ((ST.ssEntries || []).some(x => x.id === user.uid)) db.del(`contests/${ST.cid}/ssEntries/${user.uid}`).catch(() => {});
     ST.regMsg = null; Object.assign(reg, {init: false}); toast('You have withdrawn from this event.'); ST.drawn = null; draw(ST.tab);
   }
-  else if (a === 'savesetup') { const {_cid, id: _i, _pin, _links, ...rest} = keepGates(mergeSetup(D, setBase, ST.c), ST.c, ST); const pulled = pullLinks(rest.courses), links = {...pulled.links, ..._links}; rest.courses = pulled.courses; if (rest.end && rest.start && rest.end < rest.start) rest.end = rest.start; if (rest.start && !rest.end) rest.end = rest.start; Object.assign(rest, regFields(rest), {regOpen: rest.regMode !== 'closed'}); { const lw = liveWins(rest); if (lw) rest.liveWins = lw; else delete rest.liveWins; } LIVE_KEYS.forEach(k => { if (ST.c && ST.c[k] !== undefined) rest[k] = ST.c[k]; else delete rest[k]; }); const calChanged = ST.c && ST.c.published && calKey(ST.c) !== calKey(rest); rest.calSeq = (ST.c?.calSeq || 0) + (calChanged ? 1 : 0); try { const before = ST.c; if (rest.courses.some(co => co.map) || Object.keys(links).length) await db.set(linksPath(ST.cid), {links, from: linksFrom(rest)}); await db.set('contests/' + ST.cid, rest, false); D = {...JSON.parse(JSON.stringify(rest)), _cid, _pin, _links: {}}; setBase = {...setupBase(rest, D), pin: setBase?.pin}; if (calChanged) calUpdate(); afterSetupSave(ST.cid, rest, before).catch(x => toast('Linked dates not updated: ' + x.message)); if (_pin) await db.set(`contests/${ST.cid}/private/judging`, {pin: String(_pin)}, false); setBase.pin = _pin; setupSaved(); } catch (x) { setupSaveFailed(x.message); } }
+  else if (a === 'savesetup') { const {_cid, id: _i, _pin, _links, ...rest} = keepGates(mergeSetup(D, setBase, ST.c), ST.c, ST); const pulled = pullLinks(rest.courses), links = {...pulled.links, ..._links}; rest.courses = pulled.courses; rest.classes = fixCourses(rest); { const why = setupProblem(rest); if (why) return setupSaveFailed(why); } if (rest.end && rest.start && rest.end < rest.start) rest.end = rest.start; if (rest.start && !rest.end) rest.end = rest.start; Object.assign(rest, regFields(rest), {regOpen: rest.regMode !== 'closed'}); { const lw = liveWins(rest); if (lw) rest.liveWins = lw; else delete rest.liveWins; } LIVE_KEYS.forEach(k => { if (ST.c && ST.c[k] !== undefined) rest[k] = ST.c[k]; else delete rest[k]; }); const calChanged = ST.c && ST.c.published && calKey(ST.c) !== calKey(rest); rest.calSeq = (ST.c?.calSeq || 0) + (calChanged ? 1 : 0); try { const before = ST.c; if (rest.courses.some(co => co.map) || Object.keys(links).length) await db.set(linksPath(ST.cid), {links, from: linksFrom(rest)}); await db.set('contests/' + ST.cid, rest, false); D = {...JSON.parse(JSON.stringify(rest)), _cid, _pin, _links: {}}; setBase = {...setupBase(rest, D), pin: setBase?.pin}; if (calChanged) calUpdate(); afterSetupSave(ST.cid, rest, before).catch(x => toast('Linked dates not updated: ' + x.message)); if (_pin) await db.set(`contests/${ST.cid}/private/judging`, {pin: String(_pin)}, false); setBase.pin = _pin; setupSaved(); } catch (x) { setupSaveFailed(x.message); } }
 });
 
 // ---------- demo seed ----------

@@ -20,12 +20,28 @@ export function signinEmail(link, site, code) {
   <p style="color:#666;font-size:13px">On a phone, open it in the same browser you asked for the link from. If it asks, type your email again.</p>
   <p style="color:#666;font-size:12px">Didn't ask to sign in? Ignore this email; nothing happens without the link.<br>${esc(site.replace(/^https?:\/\//, ''))}</p></div>`;
 }
-export async function limited(env, key, max, windowMs) {
-  const path = 'signinLimits/' + key, d = await getDoc(env, path), now = Date.now();
-  const hits = (d?.hits || []).filter(t => now - t < windowMs);
-  if (hits.length >= max) return true;
-  await patchDoc(env, path, {hits: [...hits, now].slice(-Math.max(max, 20))});
+// Read, then change, only if nobody else changed it in between (then look again): requests sent at the same moment each
+// count. change(doc or null) returns the fields to save, or null to leave it. Returns what was saved, null if nothing was,
+// or false when it kept changing.
+async function claim(env, path, change) {
+  for (let go = 0; go < 8; go++) {
+    if (go) await new Promise(r => setTimeout(r, Math.random() * 60 * go));
+    const d = await getDoc(env, path), to = change(d); if (!to) return null;
+    try { await patchDoc(env, path, to, d ? {updateTime: d._updateTime} : {exists: false}); return to; }
+    catch (e) { if (!/FAILED_PRECONDITION|ALREADY_EXISTS|ABORTED|NOT_FOUND|Firestore 409/.test(e.message || '')) throw e; }
+  }
   return false;
+}
+export async function limited(env, key, max, windowMs) {
+  return !await claim(env, 'signinLimits/' + key, d => {
+    const now = Date.now(), hits = (d?.hits || []).filter(t => now - t < windowMs);
+    return hits.length >= max ? null : {hits: [...hits, now].slice(-Math.max(max, 20))};
+  });
+}
+// The emails one signed-in person can have sent (confirmations, cancellations): plenty for changing a registration a few
+// times, not enough to use up the day's emails. Without the service account, or if the count can't be read, it sends.
+export async function mailLimited(env, uid, kind = 'm', max = 10) {
+  try { return hasSA(env) && await limited(env, kind + await hash(String(uid)), max, 3600e3); } catch (e) { return false; }
 }
 export async function onSigninLink({request, env}) {
   let b; try { b = await request.json(); } catch (e) { return json({error: 'bad request'}, 400); }
@@ -60,11 +76,16 @@ export async function onSigninCode({request, env}) {
   const email = String(b?.email || '').trim(), code = String(b?.code || '').replace(/\D/g, '');
   if (!okEmail(email) || code.length !== 6) return json({error: 'Enter the 6-digit code from the email.'}, 400);
   if (!hasSA(env)) return json({error: 'Sign-in codes aren\u2019t set up here. Use the link in the email.'}, 501);
-  const key = 'c' + await hash(email.toLowerCase()), d = await getDoc(env, 'signinCodes/' + key);
-  if (!d || !d.h || Date.now() > (Number(d.exp) || 0)) return json({error: 'That code has expired. Send a new link and use the new code.'}, 400);
-  if ((Number(d.tries) || 0) >= 5) return json({error: 'Too many wrong tries. Send a new link and use the new code.'}, 429);
-  if (await hash(email.toLowerCase() + ':' + code) !== d.h) { await patchDoc(env, 'signinCodes/' + key, {tries: (Number(d.tries) || 0) + 1}); return json({error: 'That code doesn\u2019t match. Check the latest email and try again.'}, 400); }
-  await patchDoc(env, 'signinCodes/' + key, {h: '', exp: 0, tries: 0});   // used up
+  // The try is counted (or the code used up) in the same step that checks it.
+  const key = 'c' + await hash(email.toLowerCase()), h = await hash(email.toLowerCase() + ':' + code); let no = '';
+  const got = await claim(env, 'signinCodes/' + key, d => {
+    no = !d || !d.h || Date.now() > (Number(d.exp) || 0) ? 'old' : (Number(d.tries) || 0) >= 5 ? 'many' : d.h !== h ? 'wrong' : '';
+    return no === 'wrong' ? {tries: (Number(d.tries) || 0) + 1} : no ? null : {h: '', exp: 0, tries: 0};
+  });
+  if (no === 'old') return json({error: 'That code has expired. Send a new link and use the new code.'}, 400);
+  if (no === 'many') return json({error: 'Too many wrong tries. Send a new link and use the new code.'}, 429);
+  if (got === false) return json({error: 'Couldn\u2019t check that code just now. Try again.'}, 503);
+  if (no) return json({error: 'That code doesn\u2019t match. Check the latest email and try again.'}, 400);
   const t = await gToken(env), api = `https://identitytoolkit.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/accounts`;
   const H = {authorization: 'Bearer ' + t, 'content-type': 'application/json'};
   let u = (await (await fetch(api + ':lookup', {method: 'POST', headers: H, body: JSON.stringify({email: [email.toLowerCase()]})})).json()).users?.[0];

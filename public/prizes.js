@@ -331,6 +331,18 @@ async function writeChanges(changes) {
 async function rematch(classId) {
   await writeChanges(matchPrizes(P(), classId, rowsFor(classId), C().prizeSkip?.[classId] || [], ST().runs || []));
 }
+// A score changed after its class was final: the winners may be different now. Says who would win what and asks first,
+// because a prize may already have been handed over.
+export async function prizesFollow(classIds) {
+  const st = ST();
+  for (const k of [...new Set(classIds)].filter(k => k && isFinal(k))) {
+    const changes = matchPrizes(P(), k, rowsFor(k), C().prizeSkip?.[k] || [], st.runs || []); if (!changes.length) continue;
+    if (!(G.full() || G.can('prizes'))) { G.toast(`The winners in ${clsName(k)} changed after its results were final. Ask an organizer to check the prizes.`, null, 12000); continue; }
+    const line = ch => { const p = P().find(x => x.id === ch.id), who = w => w?.tie ? 'a tie to settle' : w ? G.dn(w) : 'nobody'; return `${ord(p.award.place)}, ${p.title}: ${who(p.winner)} \u2192 ${who(ch.winner)}`; };
+    if (await ask({title: 'Update the prizes?', message: `Results for ${clsName(k)} are already final, and this changes who wins:\n${changes.map(line).join('\n')}`, input: false, ok: 'Update prizes', cancel: 'Leave them'}) === null || ST() !== st) continue;
+    await writeChanges(changes); G.audit?.('prizes-' + k, 'results-final', null, {classId: k}, 'Score changed after the results were final'); G.toast('Prizes updated.');
+  }
+}
 // A dialog to pick a driver (from this class's results, or any registered driver for special awards).
 function pickDriver(title, options) {
   return new Promise(res => {
@@ -402,8 +414,9 @@ async function click(t) {
     return;
   }
   if (a === 'final') {
-    const rows = rowsFor(k), live = (ST().runs || []).filter(r => r.classId === k && ['called', 'running', 'judging'].includes(r.state)).length;
+    const rows = rowsFor(k), of = l => (ST().runs || []).filter(r => r.classId === k && l.includes(r.state)).length, live = of(['called', 'running', 'judging']), left = (ST().runs || []).filter(r => r.classId === k && r.present && (r.state || 'waiting') === 'waiting').length;
     if (!rows.length) return G.toast('No finished runs in this class yet.');
+    if (!live && left && await ask({title: 'Not everyone has run', message: `${left} checked-in run${left > 1 ? 's' : ''} in this class ${left > 1 ? 'haven\u2019t' : 'hasn\u2019t'} happened yet. Mark the results final anyway?`, input: false, ok: 'Mark final'}) === null) return;
     if (live && await ask({title: 'Runs still going', message: `${live} run${live > 1 ? 's are' : ' is'} still in progress in this class. Mark the results final anyway?`, input: false, ok: 'Mark final'}) === null) return;
     await db.set('contests/' + cid, {prizeFinal: {[k]: Date.now()}});
     await rematch(k); G.audit?.('prizes-' + k, 'results-final', null, {classId: k}); G.toast('Results final. Prizes matched to the winners.'); return;
