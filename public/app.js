@@ -1425,7 +1425,7 @@ async function startCountdown(rid) {
       return {state: 'running', startedAt: now() + 3000, byGate: usesGates(ST.c, (ST.c.courses || []).find(x => x.id === co)), stoppedMs: null, pausedAt: null, pausedMs: 0, pauseLog: [], startedBy: user.uid};
     });
   } catch (e) { res = 'error'; } finally { J.counting = false; }
-  if (res !== true) toast({barred: bar && barMsg(bar, rr), already: 'This run was already started.', notlead: `Only ${leadFirst(co)}, the lead judge, can start this run.`, gone: 'That run is no longer at the line.', error: 'Could not start the run. Check the connection and try again.'}[res] || 'Could not start the run.');
+  if (res !== true) toast({barred: bar && barMsg(bar, rr), already: ST.runs.find(r => r.id === rid)?.state === 'called' ? 'The last change to this run is still saving. Wait a few seconds, then tap Start again.' : 'This run was already started.', notlead: `Only ${leadFirst(co)}, the lead judge, can start this run.`, gone: 'That run is no longer at the line.', error: 'Could not start the run. Check the connection and try again.'}[res] || 'Could not start the run.');
   ST.drawn = null; if (ST.tab === 'judge') judge(); else draw(ST.tab);
 }
 let CD = {};
