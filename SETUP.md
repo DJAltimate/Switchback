@@ -234,6 +234,7 @@ Setup → Scoring → **Judges score each gate, one at a time**. Off unless you 
 - Clearing a later gate, or finishing, marks any gate passed over as skipped. Gates never reached (time ran out, point out) cost nothing.
 - **Finish** stops the lead judge's clock and leaves the card open for bonus taps until the judge moves on.
 - With two judges, both must agree on every gate, not just the totals.
+- You can turn it off in the middle of an event. Scores already in stay as they are, the run on the course finishes gate by gate, and the next run gets the usual card. The **Skipped gate** line stays in Setup because the earlier scores need it, but it isn't on the usual card.
 - Turning it on during a run doesn't change that run.
 
 ## Automatic rules publishing (GitHub Actions)

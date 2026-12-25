@@ -125,6 +125,17 @@ await until(async () => /Gate 1 cleared/.test(await page.innerText('.gact').catc
 await clear(2); await edit({[E + '/cards/V_j2']: {runId: 'V', uid: 'j2', name: 'Pat', seat: 'lead', counts: {prog: 2}, taps: [], timedOut: false, timeMs: 60000, atFinish: {prog: 2}, confirmed: false, ts: 1}}); await tap('[data-a=jfinish]'); await until(async () => /Pat.s phone isn.t showing the gates/.test(await text()), 'a partner without the gates is asked to reload');
 await edit({[E + '/runs/V']: {state: 'done'}, [E + '/seats/c1']: {lead: seat('demo-admin', 'Demo Admin'), second: seat('j2', 'Pat')}});
 
+// Voided and started again while this phone had no signal: it never sees the driver back at the line, and its old card turns up late.
+await edit({[E + '/runs/W']: {...run('W', 10), ...going()}}); await go('judge'); await page.waitForFunction(() => /Jordan W/.test(document.querySelector('.now')?.textContent)); await tap('[data-a=jp][data-b=roll]'); await clear(3);
+await edit({[E + '/runs/W']: {startedAt: Date.now() - 5000}}); await until(async () => /Gate 1 cleared/.test(await page.innerText('.gact')) && await score() === 0, 'a run restarted while this phone had no signal gets a blank card');
+await reopen(); await page.waitForSelector('.gstrip'); check(await score() === 0, 'and the old marks don\u2019t come back on a reload'); await clear(1); await page.waitForTimeout(100); { const c = await mine('W'); check(c.gates === 'c.......' && c.counts.prog === 1 && c.counts.roll === 0, 'nor in what is saved'); }
+// Gate by gate turned off in Setup in the middle of that run: it finishes as it started, with its skipped gates still counted.
+await tap('.gact [data-a=gmark][data-v=s]'); await go('setup'); await page.waitForSelector('[data-p=gateScoring]'); await tap('[data-p=gateScoring]'); check(await page.$eval('#sbrows', e => [...e.querySelectorAll('input')].some(i => i.value === 'Skipped gate')), 'turned off mid-event: the line for skipped gates stays'); await tap('.btn.big[data-a=savesetup]'); await until(async () => !(await get(E)).gateScoring, 'and it saves');
+await go('judge'); await page.waitForSelector('.gstrip'); await tap('.gact [data-a=gmark][data-v=s]'); check(await score() === -3 + 20, 'the run on the course still counts its skipped gates'); await reopen(); await page.waitForSelector('.gstrip'); check(await score() === -3 + 20, 'after a reload too');
+await edit({[E + '/runs/W']: {state: 'done'}, [E + '/runs/X']: {...run('X', 11), ...going()}}); await until(async () => /Jordan X/i.test(await text()) && !(await page.$('.gstrip')), 'the next run has the usual card');
+await page.setViewportSize({width: 375, height: 548}); check(await fits() && (await page.$$('.jlrow')).length === 6, 'the six rows judges know, fitting an iPhone SE'); await shot('usual-after-switch'); await page.setViewportSize({width: 390, height: 844});
+await edit({[E]: {gateScoring: true}, [E + '/runs/X']: {state: 'done'}});
+
 // One judge, on an iPhone SE, with 30 gates and a point out.
 await page.setViewportSize({width: 375, height: 548});
 await edit({[E]: {judgesPerRun: 1, pointOut: 40, courses: [{id: 'c1', name: 'Course 1', gateCount: 30}]}, [E + '/runs/C']: going()}); await go('judge'); await page.waitForSelector('#gc_29');

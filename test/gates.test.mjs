@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {keepFixes, setGate, gateCount, gateRepeats, gateHoles, usesGates, withSkipButton, skipButton, clearedButton, markGate, finishGates, currentGate, gateCounts, gateTaps, gateDiffs, gateLine, fitGates, ownTouches, courseStops, blankGates, currentStop, pickSide, setBonus, redoStop, stops, stopDiffs, gatesKey, tally} from '../public/lib/gates.js';
+import {keepFixes, setGate, gateCount, gateRepeats, gateHoles, usesGates, withSkipButton, keepGates, skipButton, clearedButton, markGate, finishGates, currentGate, gateCounts, gateTaps, gateDiffs, gateLine, fitGates, ownTouches, courseStops, blankGates, currentStop, pickSide, setBonus, redoStop, stops, stopDiffs, gatesKey, tally} from '../public/lib/gates.js';
 import {RULESETS} from '../public/lib/rulesets.js';
 import {eventScoring, sameScoring, rulesetPatch, rulesetChanges, nextVersion} from '../public/lib/rulesetops.js';
 import {pushRows, pushPatch} from '../public/lib/pushdown.js';
@@ -20,6 +20,13 @@ assert.equal(withSkipButton(on), on); assert.deepEqual(withSkipButton({...on, ga
 const rcm = RULESETS.find(r => r.scoreButtons.some(b => b.id === 'skip')); assert.equal(withSkipButton({gateScoring: true, scoreButtons: rcm.scoreButtons}).scoreButtons.length, rcm.scoreButtons.length);
 for (const r of RULESETS) assert.ok(clearedButton(r.scoreButtons) && clearedButton(r.scoreButtons).pts < 0, r.id);
 assert.equal(skipButton([{id: 'a', label: 'Gate touch', pts: 10}]), null); assert.equal(skipButton([{id: 'a', label: 'Missed gate', pts: 5}]).id, 'a');
+// turned off in the middle of an event: the skipped-gate line stays, with its points, so gate scores and the run on the course stay right
+{ const now = {...on, scoreButtons: on.scoreButtons.map(b => b.id === 'gskip' ? {...b, pts: 15} : b)}, off = withSkipButton({...now, gateScoring: false}), pts = c => skipButton(c.scoreButtons)?.pts, idle = {runs: [{state: 'waiting'}, {state: 'done'}], scores: [{counts: {}}], cards: []};
+  assert.equal(keepGates(off, now, idle), off); assert.equal(pts(off), undefined);
+  for (const st of [{runs: [{state: 'running'}]}, {runs: [{state: 'called'}]}, {scores: [{gates: 'cs'}]}, {cards: [{gates: 'cs'}]}]) { const k = keepGates(off, now, st); assert.ok(k.gatesUsed && !k.gateScoring); assert.equal(pts(k), 15); assert.equal(pts(withSkipButton(k)), 15); assert.equal(keepGates(k, now, st), k); }
+  assert.equal(keepGates(ev, ev, {scores: [{gates: 'cs'}]}), ev); assert.equal(keepGates(now, now, {scores: [{gates: 'cs'}]}), now); }
+// a run keeps the kind of card it started with
+assert.ok(usesGates({...on, gateScoring: false}, course, {byGate: true})); assert.ok(!usesGates(on, course, {byGate: false})); assert.ok(usesGates(on, course, {}));
 // the added line isn't seen as a change to the ruleset, and a ruleset update keeps it
 assert.ok(sameScoring(eventScoring(on), mrr));
 { const next = nextVersion({...mrr}, {...mrr, scoreButtons: mrr.scoreButtons.map(b => b.id === 'roll' ? {...b, pts: 6} : b)}, 1), mine = {...on, id: 'e', scoreButtons: on.scoreButtons.map(b => b.id === 'gskip' ? {...b, pts: 15} : b)};

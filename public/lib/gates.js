@@ -32,17 +32,27 @@ export const skipButton = buttons => list(buttons).find(b => b.id === SKIP_ID) |
 export const touchButton = buttons => list(buttons).find(b => Number(b.pts) > 0 && TOUCH.test(b.label || '')) || null;
 // Bonus gates have no number, so a touch there gets its own row on the card, counted on the same gate touch button.
 export const BONUS_TOUCH = 'Bonus gate touch';
-export const usesGates = (contest, course) => !!contest?.gateScoring && gateCount(course) > 0 && !!clearedButton(contest.scoreButtons) && !!skipButton(contest.scoreButtons);
+// A run keeps the kind of card it was started with (run.byGate), even if the organizer turns gate-by-gate on or off meanwhile:
+// otherwise a judge who reloaded could get the other kind of card than their partner, and the two could never match.
+export const usesGates = (contest, course, run) => !!(run?.byGate ?? contest?.gateScoring) && gateCount(course) > 0 && !!clearedButton(contest.scoreButtons) && !!skipButton(contest.scoreButtons);
 
 // A gate-scored event needs a line for skipped gates. If its ruleset has none, one is added, worth the same as a gate
-// touch until the organizer changes it. It goes away again when gate-by-gate is turned off. Returns c itself when
-// there's nothing to change.
+// touch until the organizer changes it. It goes away again when gate-by-gate is turned off, unless runs were already
+// scored that way (contest.gatesUsed): their skipped gates still need its points. Returns c itself when there's nothing to change.
 export function withSkipButton(c) {
   const b = list(c?.scoreButtons), own = b.some(x => x.id === SKIP_ID);
-  if (!c?.gateScoring) return own ? {...c, scoreButtons: b.filter(x => x.id !== SKIP_ID)} : c;
+  if (!c?.gateScoring && !c?.gatesUsed) return own ? {...c, scoreButtons: b.filter(x => x.id !== SKIP_ID)} : c;
   if (skipButton(b)) return c;
   const touch = touchButton(b);
   return {...c, scoreButtons: [...b, {id: SKIP_ID, label: 'Skipped gate', pts: Number(touch?.pts) || 10}]};
+}
+// The event as edited in Setup, with gatesUsed set when gate-by-gate is being turned off in the middle of the event. now = the event
+// as it's saved, whose skipped-gate line (and its points) is kept. A run at the line counts: it may start before the change is saved.
+export function keepGates(c, now, {runs, scores, cards}) {
+  if (c.gateScoring || c.gatesUsed || !now?.gateScoring) return c;
+  if (!list(runs).some(r => r.state === 'called' || r.state === 'running') && ![...list(scores), ...list(cards)].some(x => x.gates)) return c;
+  const line = list(now.scoreButtons).find(b => b.id === SKIP_ID), b = list(c.scoreButtons);
+  return withSkipButton({...c, gatesUsed: true, scoreButtons: line && !skipButton(b) ? [...b, line] : b});
 }
 
 // The numbered gates alone, and the bonus stops: [{after, a, b (null = no fork), side ('a', 'b' or '' = not picked), marks}].
