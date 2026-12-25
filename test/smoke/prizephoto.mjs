@@ -63,7 +63,15 @@ await shot(sp, 'sponsor-waiting', true);
 await org.goto(base + '#/c/pp/dash'); await until(async () => /1 sponsor photo waiting for approval/.test(await text(org)), 'the Dashboard shows one picture waiting');
 check(/More \(1\)/.test(await text(org)), 'so does More on a phone'); await org.click('[data-mgmore]'); check(/Prizes \(1\)/.test(await text(org)), 'and the Prizes tab under it');
 await org.goto(base + '#/c/pp/prizes'); await org.waitForSelector('[data-picr=approve]'); await org.locator('.picrev').scrollIntoViewIfNeeded(); await shot(org, 'organizer-review');
+// The save fails, then is slow: the button says what's happening, and a failure can be tried again. A plain read never
+// answers here, like an iPhone's stalled live connection, so approving must not depend on one.
+await org.evaluate(async () => { const db = (await import('/lib/store.js')).S(), real = db.guarded; let n = 0; db.get = () => new Promise(() => {});
+  db.guarded = async (...a) => { await new Promise(r => setTimeout(r, 400)); if (!n++) throw new Error('no answer from the server.'); return real(...a); }; });
 await org.click('[data-picr=approve]');
+check(await org.locator('[data-picr=approve]').innerText() === 'Approving\u2026' && await org.isDisabled('[data-picr=approve]') && await org.isDisabled('[data-picr=decline]'), 'the button says Approving while it saves'); await shot(org, 'organizer-approving');
+await until(async () => /Could not save: no answer/.test(await text(org, 'body')) && await org.isEnabled('[data-picr=approve]'), 'a failed approval says so and can be tried again');
+await org.click('[data-picr=approve]');
+await until(async () => /Photo approved\. Everyone can see it now/.test(await text(org, 'body')) && !(await org.locator('[data-picr=approve]').count()), 'approving says so and takes the photo off the list'); await shot(org, 'organizer-approved');
 await until(async () => { const p = await get(E + '/prizes/w1'), q = await get(E + '/prizes/w2'); return p.photoBy === 'sponsor' && p.photo.startsWith('data:image/jpeg') && p.photoVary && q.photo === p.photo && !(await get(E + '/prizePhotos/w1')); }, 'approving puts it on both prizes');
 await org.goto(base + '#/c/pp/info'); await org.waitForSelector('.pzitem'); check(/Actual prize may vary/.test(await text(org)), 'the public prize list says the prize may vary');
 check(await org.locator('.pzitem .pzicon').count() > 0, 'a prize without a photo gets the plain icon'); await org.locator('.pzitem').first().scrollIntoViewIfNeeded(); await shot(org, 'public-list');
