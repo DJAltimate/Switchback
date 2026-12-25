@@ -109,21 +109,26 @@ export function initPhotoReview(hooks) {
   O = hooks;
   document.addEventListener('click', e => { const t = e.target.closest('[data-picr]'); if (t) reviewClick(t).catch(x => O.toast('Could not save: ' + (x?.message || x))); });
 }
+// Photos being approved right now, and ones approved from this screen. The live feed can lag behind the save, so an approved
+// photo leaves the list at once instead of waiting for it.
+const busy = new Set(), done = new Set(), picKey = d => `${O.ST().cid}|${d.id}|${d.at}`;
+const waiting = () => groupPhotos((O.ST().pics || []).filter(d => !done.has(picKey(d))), O.ST().prizes);
+function redraw(cid) { const s = O.ST(); if (s.cid !== cid) return; if (s.tab === 'prizes') s.drawn = null; O.redraw(); }
 const mayReview = () => O.full() || O.can('prizephotos');
 // How many pictures are waiting, for the Dashboard and the Prizes tab. 0 for people who can't approve them.
-export const photosWaiting = () => mayReview() ? groupPhotos(O.ST().pics, O.ST().prizes).length : 0;
+export const photosWaiting = () => mayReview() ? waiting().length : 0;
 export function photoReviewCard() {
   if (!mayReview()) return '';
-  const s = O.ST(), esc = O.esc, full = O.full(), wait = groupPhotos(s.pics, s.prizes);
+  const s = O.ST(), esc = O.esc, full = O.full(), wait = waiting();
   // Approved ones, for taking down: the same picture on several prizes is one row.
   const live = full ? groupPhotos((s.prizes || []).filter(p => p.photo && p.photoBy === 'sponsor').map(p => ({id: p.id, state: 'live', photo: p.photo, vary: p.photoVary, sid: p.sponsorId, at: 0})), s.prizes, 'live') : [];
   const list = g => `<ul class="piclist">${g.items.map(({p}) => `<li>${esc(p.title)} <span class="sub">${O.award(p)}${awarded(p) ? ' · already awarded' : ''}</span></li>`).join('')}</ul>`;
   const ids = g => esc(g.items.map(x => x.p.id).join(','));
-  const waitRow = g => { const cur = [...new Set(g.items.map(x => x.p.photo).filter(Boolean))], lock = !full && g.items.some(x => awarded(x.p));
+  const waitRow = g => { const cur = [...new Set(g.items.map(x => x.p.photo).filter(Boolean))], lock = !full && g.items.some(x => awarded(x.p)), on = g.items.some(x => busy.has(picKey(x.d)));
     return `<div class="picrev"><img class="picbig" src="${esc(g.photo)}" alt="New product/prize photo"><div class="grow"><b>${esc(g.sponsor || 'Sponsor')}</b>${g.vary ? ` <span class="pill">${VARY}</span>` : ''}${list(g)}
       ${cur.length ? `<div class="sub">Replaces: ${cur.map(c => `<img class="pzthumb" src="${esc(c)}" alt="Photo showing now">`).join(' ')}</div>` : ''}
       ${lock ? '<div class="sub">A prize here is already awarded, so an organizer has to approve this one.</div>' : ''}
-      <div class="row wrap">${lock ? '' : `<button class="btn sm pri" data-picr="approve" data-at="${g.at}" data-ids="${ids(g)}">Approve</button>`}<button class="btn sm" data-picr="decline" data-ids="${ids(g)}">Decline</button></div></div></div>`; };
+      <div class="row wrap">${lock ? '' : `<button class="btn sm pri" data-picr="approve" data-at="${g.at}" data-ids="${ids(g)}" ${on ? 'disabled' : ''}>${on ? 'Approving…' : 'Approve'}</button>`}<button class="btn sm" data-picr="decline" data-ids="${ids(g)}" ${on ? 'disabled' : ''}>Decline</button></div></div></div>`; };
   return (wait.length ? `<div class="card"><h3 style="margin-top:0">Sponsor photos to approve <span class="sub">${wait.length}</span></h3><p class="sub">Once approved, everyone sees the picture as the product/prize photo. Check that it shows the prize, with no people, gift card codes, flyers, prices or QR codes.</p>${wait.map(waitRow).join('')}</div>` : '')
     + (live.length ? `<details class="card"><summary><b>Approved sponsor photos</b> <span class="sub">${live.length}</span></summary><p class="sub">Editing a common prize doesn’t change these. They aren’t copied to templates or new events.</p>${live.map(g => `<div class="picrev"><img class="picbig" src="${esc(g.photo)}" alt="Product/prize photo"><div class="grow"><b>${esc(g.sponsor || 'Sponsor')}</b>${list(g)}<button class="btn sm" data-picr="remove" data-ids="${ids(g)}">Remove photo</button></div></div>`).join('')}</details>` : '');
 }
@@ -141,22 +146,33 @@ function pickReason() {
     ov.addEventListener('click', e => { const b = e.target.closest('[data-pr]'); if (!b) return; const r = b.dataset.pr === 'ok' ? why() : ''; ov.remove(); res(r); });
   });
 }
+// Gives up waiting after 15 seconds, so the button never stays gray. Approving again is safe if the first try did get through.
+const answered = pr => { let t; return Promise.race([pr, new Promise((_, no) => { t = setTimeout(() => no(new Error('no answer from the server. Check your signal and try again.')), 15000); })]).finally(() => clearTimeout(t)); };
 async function reviewClick(t) {
   const a = t.dataset.picr, s = O.ST(), cid = s.cid, db = O.db(), base = 'contests/' + cid;
   const ps = t.dataset.ids.split(',').map(id => (s.prizes || []).find(p => p.id === id)).filter(Boolean), who = O.name();
   if (a === 'approve') {
     // What's approved is what was on screen: a photo the sponsor swapped or took back since then is left alone.
-    const seen = new Map((s.pics || []).map(d => [d.id, d])), ok = [];
-    t.disabled = true;
+    // The check and the save are one step on the server. A plain read first could wait forever on an iPhone's stalled live
+    // connection: the button stayed gray, nothing was saved and nothing said so.
+    const seen = new Map((s.pics || []).map(d => [d.id, d])), keys = ps.map(p => seen.get(p.id)).filter(Boolean).map(picKey), ok = [];
+    keys.forEach(k => busy.add(k)); redraw(cid);
     try {
       for (const p of ps) {
-        const d = seen.get(p.id), now = d && await db.get(`${base}/prizePhotos/${p.id}`);
-        if (!now || now.state !== 'waiting' || now.at !== d.at || now.photo !== d.photo) continue;
-        await db.batch([{path: `${base}/prizes/${p.id}`, update: {photo: now.photo, photoBy: 'sponsor', photoVary: !!now.vary}}, {path: `${base}/prizePhotos/${p.id}`, del: true}]);
-        ok.push(p);
+        const d = seen.get(p.id); if (!d) continue;
+        const prize = `${base}/prizes/${p.id}`, pic = `${base}/prizePhotos/${p.id}`;
+        const r = await answered(db.guarded([prize, pic], ([q, now]) => {
+          if (!now && q?.photoBy === 'sponsor' && q.photo === d.photo) return 'already';   // an earlier try, or another organizer
+          if (!q || !now || now.state !== 'waiting' || now.at !== d.at || now.photo !== d.photo) return 'changed';
+          return [{path: prize, update: {photo: now.photo, photoBy: 'sponsor', photoVary: !!now.vary}}, {path: pic, del: true}];
+        }));
+        if (r === true || r === 'already') { ok.push(p); done.add(picKey(d)); }
       }
-    } finally { t.disabled = false; if (ok.length) log(O, cid, who, `approved a product/prize photo from ${ok[0].sponsor || 'a sponsor'}: ${names(ok)}`); }
-    O.toast(ok.length === ps.length ? 'Photo approved. Everyone can see it now.' : ok.length ? `Approved for ${ok.length} of ${ps.length} prizes. The sponsor changed the rest.` : 'The sponsor just changed this photo. Check the new one.'); return;
+    } finally {
+      keys.forEach(k => busy.delete(k)); redraw(cid);
+      if (ok.length) log(O, cid, who, `approved a product/prize photo from ${ok[0].sponsor || 'a sponsor'}: ${names(ok)}`);
+    }
+    O.toast(ok.length === ps.length ? '✓ Photo approved. Everyone can see it now.' : ok.length ? `Approved for ${ok.length} of ${ps.length} prizes. The sponsor changed the rest.` : 'The sponsor just changed this photo. Check the new one.'); return;
   }
   if (a === 'decline') {
     const why = await pickReason(); if (!why) return;

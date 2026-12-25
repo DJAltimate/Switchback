@@ -79,7 +79,8 @@ async function firebase() {
     pending: () => pending,
     // Straight from the server, skipping the live feed (which iPhones can leave stalled after the screen locks).
     async fresh(p) { const d = await F.getDocFromServer(F.doc(db, p)); return d.exists() ? {id: d.id, ...d.data()} : null; },
-    // Read-check-write on the server: fn(docs) returns a patch for the first path, or a string saying why not.
+    // Read-check-write on the server: fn(docs) returns a patch for the first path, or a string saying why not. It can also
+    // return a list of writes that all happen or none do: [{path, update: whole fields}, {path, del: true}].
     // Two devices can't both win, so only one judge can start a run.
     async guarded(paths, fn) {
       wlog(paths[0], 'sent');
@@ -90,7 +91,9 @@ async function firebase() {
         const r = await F.runTransaction(db, async tx => {
           const docs = []; for (const p of paths) { const d = await tx.get(F.doc(db, p)); docs.push(d.exists() ? {id: d.id, ...d.data()} : null); }
           const patch = fn(docs); if (typeof patch === 'string' || !patch) return patch || 'refused';
-          tx.set(F.doc(db, paths[0]), patch, {merge: true}); return true;
+          if (Array.isArray(patch)) patch.forEach(o => { const r = F.doc(db, o.path); if (o.del) tx.delete(r); else tx.update(r, o.update); });
+          else tx.set(F.doc(db, paths[0]), patch, {merge: true});
+          return true;
         });
         wlog(paths[0], r === true ? 'saved' : 'refused: ' + r); return r;
       } catch (e) { wlog(paths[0], 'failed', e); throw e; }
@@ -167,7 +170,7 @@ function demo() {
     async listWhere(p, field, value) { return (await api.list(p)).filter(x => field.split('.').reduce((o, k) => o?.[k], x) === value); },
     async peek() { return null; }, async peekList() { return []; }, async reconnect() {},
     async fresh(p) { return data[p] ? {id: p.split('/').pop(), ...data[p]} : null; },
-    async guarded(paths, fn) { const r = fn(paths.map(p => data[p] ? {id: p.split('/').pop(), ...data[p]} : null)); if (typeof r === 'string' || !r) return r || 'refused'; data[paths[0]] = {...(data[paths[0]] || {}), ...r}; save(); return true; },
+    async guarded(paths, fn) { const r = fn(paths.map(p => data[p] ? {id: p.split('/').pop(), ...data[p]} : null)); if (typeof r === 'string' || !r) return r || 'refused'; if (Array.isArray(r)) { await api.batch(r); return true; } data[paths[0]] = {...(data[paths[0]] || {}), ...r}; save(); return true; },
     async set(p, d, merge = true) { data[p] = merge ? deepMerge(data[p] || {}, d) : d; save(); },
     async del(p) { delete data[p]; save(); },
     async pinTry() { return 0; },

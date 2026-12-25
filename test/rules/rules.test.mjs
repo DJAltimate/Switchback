@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, serverTimestamp, Timestamp, writeBatch, query, where } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, serverTimestamp, Timestamp, writeBatch, runTransaction, query, where } from 'firebase/firestore';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':');
@@ -622,6 +622,9 @@ test('prize photos: a sponsor sends one for their own unawarded prize, and it st
 });
 test('prize photos: organizers and moderators with the photo job approve or decline; nobody else', async () => {
   const approve = (db, extra = {}) => { const b = writeBatch(db); b.update(d(db, PRIZE), { photo: JPG, photoBy: 'sponsor', photoVary: false, ...extra }); b.delete(d(db, PIC)); return b.commit(); };
+  // The way the app does it: check and save in one transaction.
+  const approveTx = db => runTransaction(db, async tx => { await tx.get(d(db, PRIZE)); const w = (await tx.get(d(db, PIC))).data(); tx.update(d(db, PRIZE), { photo: w.photo, photoBy: 'sponsor', photoVary: w.vary }); tx.delete(d(db, PIC)); });
+  for (const u of [photoMod, users.mod]) { await seedPhoto(); await assertSucceeds(approveTx(as(u))); await assertSucceeds(getDoc(d(as(u), PIC))); }
   await seedPhoto();
   await assertFails(updateDoc(d(as(users.head), PIC), { state: 'declined', reason: 'Wrong item' })); await assertFails(approve(as(users.head)));
   await assertFails(updateDoc(d(as(users.sponsor), PIC), { state: 'declined', reason: 'Wrong item' }));
