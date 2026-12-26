@@ -37,7 +37,9 @@ export function quickStart() {
   Q = {cid, step: mine ? 'classes' : 'who', hist: null, adding: false, note: ''};
   const mineQ = Q; let late = setTimeout(() => ready([]), 9000);
   const ready = hist => {
-    clearTimeout(late); if (Q !== mineQ || Q.hist) return; Q.hist = hist;
+    clearTimeout(late); if (Q !== mineQ || Q.hist) return;
+    if (ST().cid !== cid || !ST().c) { Q = {}; return; }   // they left while it loaded: it starts again when they come back
+    Q.hist = hist;
     if (!ST().mine) {
       const F = formOf(ST().c), who = whoFrom(hist, ST().c, F);
       if (who) { const {answers, ...rest} = who; Object.assign(H.reg, rest); H.reg.answers = {...answers, ...H.reg.answers}; }

@@ -154,9 +154,9 @@ function ccFor(k, c = G.ST.c) {
 }
 // The number a truck races with in a class: what was typed on this form, else the truck's number for that class, else
 // its own number (or the driver's default).
-function slotNumber(k, key, car, c = G.ST.c, r = reg) {
+function slotNumber(k, key, car, c = G.ST.c, r = reg, st = G.ST) {
   const typed = r.numFor?.[k.id]?.[key], cc = ccFor(k, c);
-  return String((typed != null && String(typed).trim() !== '' ? typed : '') || (cc && car?.classNumbers?.[cc.id]) || carNum(car, G.ST.profile?.carNumber) || '').trim();
+  return String((typed != null && String(typed).trim() !== '' ? typed : '') || (cc && car?.classNumbers?.[cc.id]) || carNum(car, st.profile?.carNumber) || '').trim();
 }
 // Live number check under each truck row: free, already yours, or someone else's.
 const NUMCACHE = {}; let numTimer = 0;
@@ -218,8 +218,8 @@ function radio(name, opts) {
 }
 // The numbers this registration races with in competition classes: [{classId, num, holder, name, id, doc}], or a
 // string saying what's wrong (a bad number, two of the family on one number, or a number another driver holds).
-async function numberCheck(c, counts, self, kidCounts, carsFor, kidIds, kidNames, name) {
-  const comp = compById(c.compId || ''), se = seasonById(contestSeasonId(c)), slots = [], dflt = G.ST.profile?.carNumber || '';
+async function numberCheck(c, counts, self, kidCounts, carsFor, kidIds, kidNames, name, st) {
+  const comp = compById(c.compId || ''), se = seasonById(contestSeasonId(c)), slots = [], dflt = st.profile?.carNumber || '';
   for (const k of c.classes || []) {
     if (!Number(counts[k.id])) continue;
     const cc = comp?.classes?.length && !eventOnly(k, comp.classes, se) ? compClassOf(k, comp.classes) : null;
@@ -241,11 +241,19 @@ async function numberCheck(c, counts, self, kidCounts, carsFor, kidIds, kidNames
   }
   return list;
 }
-// Claims new numbers and marks held ones as still in use.
+// Claims new numbers and marks held ones as still in use. Reads each number again as it claims it: another driver may have
+// taken it since numberCheck, or another date of this same registration may have claimed it for this driver.
+// Returns the ones someone else got first, [{id, num, by, cls}].
 async function claimNumbers(c, list) {
-  for (const s of list || []) await (s.doc ? G.db.set('numbers/' + s.id, {lastAt: Date.now(), name: s.name})
-    : G.db.set('numbers/' + s.id, {compId: c.compId, classId: s.classId, num: s.num, uid: G.user.uid, holder: s.holder, name: s.name, at: Date.now(), lastAt: Date.now()}, false));
+  const uid = G.user.uid, lost = [];
+  for (const s of list || []) { let by = '';
+    const r = await G.db.guarded(['numbers/' + s.id], ([d]) => { by = ''; if (d && d.holder !== s.holder) { by = d.name || 'another driver'; return 'taken'; }
+      return d ? {lastAt: Date.now(), name: s.name} : {compId: c.compId, classId: s.classId, num: s.num, uid, holder: s.holder, name: s.name, at: Date.now(), lastAt: Date.now()}; }).catch(() => '');
+    if (r === 'taken') lost.push({id: s.id, num: s.num, by, cls: compById(c.compId)?.classes?.find(x => x.id === s.classId)?.name || 'this class'}); }
+  return lost;
 }
+// What to tell a driver whose number went to someone else while they were registering.
+const lostHTML = list => [...new Map(list.map(x => [x.id, x])).values()].map(x => `<p><b>Car number:</b> #${G.esc(x.num)} in ${G.esc(x.cls)} was just taken by ${G.esc(x.by)}. You\u2019re still registered. Please type another number next to your truck below, then update your registration.</p>`).join('');
 // Two people can take the last spot in a class at the same moment, because each phone only knows the count it last saw.
 // Once the registration is saved, the server settles it: spots over the limit go to the waitlist, last in line.
 // Returns their spots as they are now, {counts, wait}, or null when the server can't be reached (tried twice).
@@ -272,29 +280,30 @@ async function submitOnce(st) {
   if (!regChanged()) { st.regMsg = null; regCheck(); return say('<div class="good">Your registration is already up to date.</div>'); }
   if (!regFor(c, G.now()).open && (!st.mine || st.mine.withdrawn)) return bad('Registration closed while this form was open, so it wasn\u2019t saved. Ask an organizer if you can still get in.');
   const sent = JSON.parse(JSON.stringify({...r, was: null}));
-  const p = await prepareEntry(c, r, {mine: G.ST.mine, usage: othersUsage()}); if (p.err) return bad(p.err);
+  msg.innerHTML = '<p class="muted">Saving\u2026</p>';   // the checks ask the server too, so say so from the first moment
+  const p = await prepareEntry(c, sent, {mine: st.mine, usage: othersUsage(), st}); if (p.err) return bad(p.err);
   const {entry, nums, classNums, split, ssSnap} = p;
-  const more = quickOn(c) ? await moreDatesCheck(r, entry) : null; if (typeof more === 'string') return bad(more);
+  const more = quickOn(c) ? await moreDatesCheck(sent, entry, st) : null; if (typeof more === 'string') return bad(more);
   st.regMsg = {cid, html: '<p class="muted">Saving…</p>'}; msg.innerHTML = st.regMsg.html;
   // Nobody is told they're in until the server has it: on a poor signal the phone only holds it, and closing the app would leave it there.
   st.regSaving = true;
   const slow = setTimeout(() => { st.regMsg = {cid, html: '<div class="note"><b>Not saved yet.</b> The signal is slow, so your registration hasn\u2019t reached us. Keep this page open: it keeps trying, and this message changes when you\u2019re in.</div>'}; say(st.regMsg.html); }, 4000);
   try {
     await saveWithEmail(G.db, cid, G.user.uid, G.user.email, `contests/${cid}/entries/${G.user.uid}`, entry, true, 'patient');
-    const now = await takeSpots(cid); if (now) { Object.assign(split, {fit: now.counts, wait: now.wait}); Object.assign(entry, now); }
+    // Everything else that must reach the server goes at once, so little is lost if the app is closed now. Other dates ticked on
+    // the new form each get their own entry (or a request, for a date that isn't open yet).
+    const slowly = new Promise(r => setTimeout(r, 6000, [])), [now, others, lost] = await Promise.all([takeSpots(cid), more ? moreDatesSave(more) : null, Promise.race([claimNumbers(c, nums).catch(() => []), slowly])]);
+    if (now) { Object.assign(split, {fit: now.counts, wait: now.wait}); Object.assign(entry, now); }
     clearTimeout(slow); if (r.cid === cid) { r.base = deskKey(entry); r.was = sent; }   // unless they've opened another event's form
     await ssSaveFromForm(G.user.uid, entry, ssSnap, st).catch(e => G.toast('Show and Shine entry not saved: ' + e.message));
-    claimNumbers(c, nums).catch(() => {});
     saveTruckNumbers(classNums);
     if (st.newKids?.length) { const kids = [...(st.profile?.kids || []), ...st.newKids].slice(-12); st.newKids = []; saveProfile(G.user.uid, {kids}).catch(() => {}); st.profile = {...(st.profile || {}), kids}; }
     if (!st.profile?.first || st.profile.first !== r.first.trim() || st.profile.last !== r.last.trim()) { saveProfile(G.user.uid, {first: r.first.trim(), last: r.last.trim()}).catch(() => {}); st.profile = {...(st.profile || {}), first: r.first.trim(), last: r.last.trim()}; }
     syncReg(G, cid, G.user.uid);   // already checked in: runs follow the change, and the check-in desk hears about it
-    // Other dates ticked on the new form: each gets its own entry (or a request, for a date that isn't open yet).
-    const others = more ? await moreDatesSave(more) : null;
     let emailed = false;
     if (!DEMO) { try { const res = await fetch('/api/confirm', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({contestId: cid, ...(others ? {more: others.cids} : {}), idToken: await G.db.idToken()})}); emailed = res.ok; } catch (e) {} }
     const waitK = Object.keys(split.wait || {}).map(k => (c.classes.find(x => x.id === k) || {}).name).filter(Boolean);
-    st.regMsg = {cid, html: `<div class="good"><h3>${Object.keys(split.fit).length ? 'You\u2019re in!' : 'You\u2019re on the waitlist'}</h3>${waitK.length ? `<p><b>Waitlist:</b> ${G.esc(waitK.join(', '))} ${waitK.length > 1 ? 'are' : 'is'} full. You\u2019re in line and will be moved in automatically, with an email, if a spot opens.</p>` : ''}${others ? others.html : ''}${emailed ? 'A confirmation email with your class rules is on its way.' : DEMO ? '(Demo: an email would be sent here.)' : 'We could not send the confirmation email, but your entry is saved.'}${emailed ? ' It includes a calendar invite.' : ''}${G.ST === st ? calButtons({...entry, uid: G.user.uid}) : ''}</div>`};
+    st.regMsg = {cid, html: `<div class="good"><h3>${Object.keys(split.fit).length ? 'You\u2019re in!' : 'You\u2019re on the waitlist'}</h3>${waitK.length ? `<p><b>Waitlist:</b> ${G.esc(waitK.join(', '))} ${waitK.length > 1 ? 'are' : 'is'} full. You\u2019re in line and will be moved in automatically, with an email, if a spot opens.</p>` : ''}${lostHTML([...lost, ...(others?.lost || [])])}${others ? others.html : ''}${emailed ? 'A confirmation email with your class rules is on its way.' : DEMO ? '(Demo: an email would be sent here.)' : 'We could not send the confirmation email, but your entry is saved.'}${emailed ? ' It includes a calendar invite.' : ''}${G.ST === st ? calButtons({...entry, uid: G.user.uid}) : ''}</div>`};
     st.regSaving = false; if (G.ST === st && st.tab === 'register') { register(); say(st.regMsg.html); }
   } catch (e) { st.regSaving = false; bad('Could not save: ' + e.message); }
   finally { clearTimeout(slow); st.regSaving = false; }
@@ -311,9 +320,9 @@ function chosen(c, r) {
   return {nk, self, kidCounts, counts: totals(self, kidCounts, nk)};
 }
 // The truck for each entry, with its name and number as they are now (results keep them even if the garage changes).
-function trucksFor(c, r, {self, kidCounts, counts}, mine, other = false) {
-  const carsFor = {}, classNums = {}, carOf = (id, kid, key) => { const x = (G.ST.cars || []).find(c => c.id === id), k = (c.classes || []).find(q => q.id === kid); if (!x) return null;
-    const num = k ? slotNumber(k, key, x, c, r) : carNum(x, G.ST.profile?.carNumber), cc = k && ccFor(k, c);
+function trucksFor(c, r, {self, kidCounts, counts}, mine, other = false, st = G.ST) {
+  const carsFor = {}, classNums = {}, carOf = (id, kid, key) => { const x = (st.cars || []).find(c => c.id === id), k = (c.classes || []).find(q => q.id === kid); if (!x) return null;
+    const num = k ? slotNumber(k, key, x, c, r, st) : carNum(x, st.profile?.carNumber), cc = k && ccFor(k, c);
     // A number typed for this class is remembered on the truck for next time.
     if (cc && String(r.numFor?.[kid]?.[key] ?? '').trim() !== '') { const n = normNumber(num); if (n && n !== normNumber(carNum(x))) (classNums[x.id] ||= {})[cc.id] = n; }
     const was = mine?.carsFor?.[kid]?.[key], desk = !other && !String(r.numFor?.[kid]?.[key] ?? '').trim() && deskCar(mine, kid, key, x.id); if (desk) return {...desk, name: x.name};
@@ -324,29 +333,30 @@ function trucksFor(c, r, {self, kidCounts, counts}, mine, other = false) {
 }
 // The entry this form makes for event c: {entry, nums, classNums, split, ssSnap}, or {err}. r = the form's answers (with
 // class choices keyed by c's class ids); mine = the driver's entry there now; usage = everyone else's places in its classes.
+// st = the live data it was sent from: the driver may be on another page before it's done.
 // Used for this event, and for each other date ticked on the new form (opts.other: no Show & Shine, no rules tick check).
-async function prepareEntry(c, r, {mine = null, usage = {}, other = false, kidIds: sameKids = null} = {}) {
+async function prepareEntry(c, r, {mine = null, usage = {}, other = false, kidIds: sameKids = null, st = G.ST} = {}) {
   const bad = err => ({err});
   if (!r.first || !r.last) return bad('Please enter your name.');
   const F = formOf(c), miss = missingAnswers(F, r.answers);
   if (!r.adult || (F.setup && !r.setup) || (F.judge && !r.judge)) return bad('Please answer every question.');
   if (miss.length) return bad('Please answer: ' + miss.join(', '));
-  if (isMinor() && !r.age13) return bad('Please certify that you are 13 or older. If you are 12 or under, a parent or guardian needs to register for you.');
+  if (String(r.adult).startsWith('No') && !r.age13) return bad('Please certify that you are 13 or older. If you are 12 or under, a parent or guardian needs to register for you.');
   const pick = chosen(c, r), {nk, self, kidCounts, counts} = pick, total = Object.values(counts).reduce((a, n) => a + n, 0);
   if (!total) return bad('Choose at least one class.');
   const kidNames = r.kidConsent ? Array.from({length: nk}, (_, j) => nick(r.kidNames?.[j])) : [];
   // Each named youth driver keeps one id across events (saved with the parent's profile, matched by nickname), so
   // season standings follow the same kid every time. Unnamed youth drivers go by their place in the list.
   const kidIds = sameKids || G.youthIds(nk, kidNames);   // other dates reuse this event's ids, new youth drivers too
-  const {carsFor, classNums} = trucksFor(c, r, pick, mine, other);
+  const {carsFor, classNums} = trucksFor(c, r, pick, mine, other, st);
   // Trucks on a class's "not allowed" list can't be registered in it (an organizer can allow one at check-in).
   for (const k of c.classes || []) for (const x of Object.values(carsFor[k.id] || {})) { const v = fits(x, fitFor(k, ccFor(k, c)));
     if (v.banned) return bad(`${x.name || 'That truck'} can\u2019t be entered in ${k.name}: ${v.why}. Pick another truck for that class. If its model is wrong, fix it in My garage.`); }
   if (!r.ack) return bad('Please confirm you read the rules.');
-  // Car numbers: 1 to 999, and one driver per number in each competition class (first claim wins).
-  const nums = await numberCheck(c, counts, self, kidCounts, carsFor, kidIds, kidNames, `${r.first.trim()} ${r.last.trim()}`); if (typeof nums === 'string') return bad(nums);
   if (!other) { const ssErr = ssCheck(); if (ssErr) return bad(ssErr); }
   const ssSnap = other ? null : ssSnapshot();
+  // Car numbers: 1 to 999, and one driver per number in each competition class (first claim wins).
+  const nums = await numberCheck(c, counts, self, kidCounts, carsFor, kidIds, kidNames, `${r.first.trim()} ${r.last.trim()}`, st); if (typeof nums === 'string') return bad(nums);
   const answers = cleanAnswers(F, r.answers);
   // After registration closes, an entry keeps its classes, drivers and fee group exactly; only details change.
   const locked = !regFor(c, G.now()).open && mine && !mine.withdrawn;
@@ -354,7 +364,7 @@ async function prepareEntry(c, r, {mine = null, usage = {}, other = false, kidId
   const entry = {uid: G.user.uid, name: `${r.first.trim()} ${r.last.trim()}`, heard: String(answers.heard || ''), prev: answers.prev === 'Yes',
     setup: F.setup ? String(r.setup).startsWith('Yes') : false, judge: F.judge ? r.judge : 'no', adult: locked ? !!mine.adult : r.adult.startsWith('Yes'), young: locked ? Number(mine.young || 0) : nk, self: locked ? (mine.self || self) : self, kidCounts: locked ? (mine.kidCounts || kidCounts) : kidCounts, kidConsent: !!(nk && r.kidConsent), kidNames, kidIds, ...(nk && formAsks(F) ? {kidFirst: Array.from({length: nk}, (_, j) => !!r.kidFirst?.[j])} : {}), carsFor, counts: split.fit, wait: split.wait, ack: true,
     freeAsk: !!(F.freeAsk && r.freeAsk), answers,
-    carNumber: String(G.ST.profile?.carNumber || ''), cars: Object.fromEntries(Object.keys(carsFor).filter(k => carsFor[k].s0).map(k => [k, carsFor[k].s0])),
+    carNumber: String(st.profile?.carNumber || ''), cars: Object.fromEntries(Object.keys(carsFor).filter(k => carsFor[k].s0).map(k => [k, carsFor[k].s0])),
     ts: G.now(), present: mine ? !!mine.present : false, free: mine ? mine.free || 0 : 0, ...(mine?.perkMailed ? {perkMailed: mine.perkMailed} : {}),
     ...(typeof mine?.firstTime === 'boolean' && mine.answers?.prev === answers.prev ? {firstTime: mine.firstTime} : {}),   // what the check-in desk set, until the driver changes their answer
     ...(mine?.payments ? {payments: mine.payments} : {}), ...(mine?.donations ? {donations: mine.donations} : {}),   // organizers' records stay as they are

@@ -5,8 +5,9 @@ import {multiTick, entryFromRequest, entryForNewDate} from '../src/multijobs.js'
 import {regFields} from '../public/lib/regwindow.js';
 const S = crypto.subtle;
 const db = {}, mails = [];
-const put = (path, d) => { db[path] = d; };
-const doc = (path, d) => ({name: 'projects/p/databases/(default)/documents/' + path, updateTime: 't', fields: toFS(d).mapValue.fields});
+const vers = {}; let tick = 0, between = null;   // each document's update time; between() runs just before a commit, like another phone saving
+const put = (path, d) => { db[path] = d; vers[path] = new Date(1e12 + ++tick * 1000).toISOString(); };
+const doc = (path, d) => ({name: 'projects/p/databases/(default)/documents/' + path, updateTime: vers[path], fields: toFS(d).mapValue.fields});
 const kids = col => Object.keys(db).filter(k => k.startsWith(col + '/') && !k.slice(col.length + 1).includes('/'));
 const fromFields = f => { const v = x => 'stringValue' in x ? x.stringValue : 'integerValue' in x ? Number(x.integerValue) : 'doubleValue' in x ? x.doubleValue : 'booleanValue' in x ? x.booleanValue : 'nullValue' in x ? null : 'arrayValue' in x ? (x.arrayValue.values || []).map(v) : 'mapValue' in x ? fromFields(x.mapValue.fields || {}) : undefined; return Object.fromEntries(Object.entries(f).map(([k, x]) => [k, v(x)])); };
 const pathOf = name => name.split('/documents/')[1];
@@ -14,12 +15,14 @@ globalThis.fetch = async (url, o = {}) => {
   url = String(url);
   if (url.includes('oauth2')) return new Response(JSON.stringify({access_token: 'AT', expires_in: 3600}));
   if (url.includes('api.resend.com/emails/batch')) { mails.push(...JSON.parse(o.body)); return new Response('{}'); }
-  if (url.endsWith(':commit')) { for (const w of JSON.parse(o.body).writes) { if (w.delete) delete db[pathOf(w.delete)]; else db[pathOf(w.update.name)] = fromFields(w.update.fields); } return new Response('{}'); }
+  if (url.endsWith(':commit')) { const f = between; between = null; f?.(); const ws = JSON.parse(o.body).writes;
+    if (ws.some(w => { const p = pathOf(w.delete || w.update.name), c = w.currentDocument; return c && (c.exists === false ? db[p] : !db[p] || vers[p] !== c.updateTime); })) return new Response('{"error":{"status":"FAILED_PRECONDITION"}}', {status: 400});
+    for (const w of ws) { if (w.delete) delete db[pathOf(w.delete)]; else put(pathOf(w.update.name), fromFields(w.update.fields)); } return new Response('{}'); }
   if (url.endsWith(':runQuery')) { const q = JSON.parse(o.body).structuredQuery, col = q.from[0].collectionId, f = q.where.fieldFilter, val = f.value.stringValue;
     return new Response(JSON.stringify(Object.keys(db).filter(k => k.startsWith(col + '/') && db[k][f.field.fieldPath] === val).map(k => ({document: doc(k, db[k])})))); }
   const m = url.match(/documents\/([^?]+)/); if (!m) return new Response('', {status: 404});
   const path = decodeURIComponent(m[1]);
-  if (o.method === 'PATCH') { db[path] = {...(db[path] || {}), ...fromFields(JSON.parse(o.body).fields)}; return new Response(JSON.stringify(doc(path, db[path]))); }
+  if (o.method === 'PATCH') { put(path, {...(db[path] || {}), ...fromFields(JSON.parse(o.body).fields)}); return new Response(JSON.stringify(doc(path, db[path]))); }
   if (db[path]) return new Response(JSON.stringify(doc(path, db[path])));
   const ks = kids(path); if (ks.length || /\/(entries|requests|cars)$|^(contests|seriesSubs)$/.test(path)) return new Response(JSON.stringify({documents: ks.map(k => doc(k, db[k]))}));
   return new Response('', {status: 404});
@@ -77,6 +80,17 @@ assert.ok(!db['contests/may/entries/u1'] && !db['contests/may/requests/u1'], 'a 
 assert.deepEqual(new Set(db['seriesSubs/mrr~w~u1'].seen), new Set(['dec', 'feb', 'mar', 'apr', 'may']));
 assert.equal(mails.length, 1, 'one email for all three'); assert.match(mails[0].subject, /3 updates/); assert.match(mails[0].html, /MAR/); assert.match(mails[0].html, /different questions/);
 mails.length = 0; await multiTick(env, NOW + 2 * day, {left: 40}); assert.equal(mails.length, 0, 'nothing twice');
+// Drivers registering by hand while the job runs: nothing they save is replaced, and the limit still holds.
+const jun = ev('jun', '2027-06-12', {regOpenAt: {date: '2027-01-20'}}), K1 = 'ksjun'; put('contests/jun', {...jun, classes: jun.classes.map(k => ({...k, limit: k.id === K1 ? 2 : 0}))});
+['r1', 'r2', 'r3', 'r4'].forEach((id, i) => put('contests/jun/requests/' + id, {...want(id, id + '@x', 10 + i), entry: {...want(id, '', 0).entry, self: {[K1]: 1}, counts: {[K1]: 1}}}));
+between = () => { put('contests/jun/entries/r1', {name: 'By hand', counts: {kmjun: 1}, self: {kmjun: 1}}); delete db['contests/jun/requests/r4']; };
+const real = globalThis.fetch; let commits = 0;   // on the second try, someone takes a spot in the same moment as the save
+globalThis.fetch = (u, x) => { if (String(u).endsWith(':commit') && ++commits === 2) put('contests/jun/entries/walkup', {name: 'Walk Up', counts: {[K1]: 1}, gain: {[K1]: 1}}); return real(u, x); };
+mails.length = 0; await multiTick(env, NOW + 2 * day, {left: 40}); globalThis.fetch = real;
+const at = id => db['contests/jun/entries/' + id];
+assert.equal(at('r1').name, 'By hand', 'a registration saved meanwhile is kept'); assert.ok(!db['contests/jun/requests/r1'], 'and its old request is dropped'); assert.ok(!at('r4'), 'a request dropped meanwhile isn\u2019t entered');
+assert.deepEqual([at('r2').counts, at('r3').counts, at('r3').wait[K1].n], [{[K1]: 1}, {}, 1], 'over the limit by one: the newest request waits');
+assert.equal(db['contests/jun/live/classes'].use[K1].used, 2); assert.deepEqual(mails.filter(m => /^r\d@/.test(m.to[0])).map(m => [m.to[0], /waitlist/.test(m.html)]), [['r2@x', false], ['r3@x', true]], 'each told once, as it ended up');
 // A small budget stops early instead of running over.
 const b = {left: 2}; await multiTick(env, NOW, b); assert.ok(b.left >= -1);
 console.log('multijobs: all passed');

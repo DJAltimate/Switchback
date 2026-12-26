@@ -114,6 +114,18 @@ check((await doc('returning/pr~admin@example.com'))?.source === 'organizer', 'an
 await page.reload(); await page.goto(base + '#/signin'); await page.click('[data-a=google]'); await page.waitForFunction(() => !location.hash.startsWith('#/signin')); await page.goto(base + '#/c/apr/register'); await page.waitForSelector('#rf', {timeout: 12000});
 check(!!(await page.$('#rf')), 'a returning driver can register during the early window');
 
+// ---- when things go wrong while several dates are being saved ----
+const again = async () => { await page.goto(base + '#/'); await edit(Object.fromEntries(['jan', 'feb', 'fun'].flatMap(id => [[`contests/${id}/entries/${me}`, null], [`contests/${id}/contacts/${me}`, null]]).concat([[`contests/mar/requests/${me}`, null], [`seriesSubs/pr~w1~${me}`, null]]))); await settle();
+  await page.reload(); await page.goto(base + '#/signin'); await page.click('[data-a=google]'); await page.waitForFunction(() => !location.hash.startsWith('#/signin'));
+  await open('jan'); if (await page.$('[name=first]')) { await page.fill('[name=first]', 'Pat'); await page.fill('[name=last]', 'Lee'); await radio('adult', 'Yes, 18 or older'); await page.selectOption('[data-q=heard]', 'YouTube'); await page.check('[data-q=prev][value=No]'); await next(); await settle(); if (await page.$('[data-rq=skip]')) { await page.click('[data-rq=skip]'); await settle(); } }
+  await page.waitForSelector('.mdates'); await page.check('[data-mwhole]'); await page.check('[data-mdate=fun]'); await page.check('[data-rself=ksjan]'); await radio('judge', 'no'); await radio('setup', 'No'); await page.check('[data-q=qlunch][value=Yes]'); await page.check('[name=ack]'); };
+const slow = no => page.evaluate(async no => { const db = (await import('/lib/store.js')).S(); window.__batch ||= db.batch; db.batch = async (ops, ...a) => { await new Promise(r => setTimeout(r, 400)); if (no && ops[0].path.startsWith(no)) throw new Error('permission-denied'); return window.__batch(ops, ...a); }; }, no);
+await again(); await slow('contests/feb/'); await next(); await page.waitForFunction(() => /other dates|could not/i.test(document.querySelector('#rmsg')?.innerText || ''), null, {timeout: 12000});
+const no = await page.innerText('#rmsg'); check(/you.re in!/i.test(no) && /February Rumble: not saved/.test(no) && !(await entry('feb')) && !!(await entry('jan')) && !!(await entry('fun')), 'one date refused: it says which, and the others are saved');
+await again(); await slow(''); await next(); await page.waitForTimeout(100); await page.evaluate(() => { location.hash = '#/'; }); await page.waitForTimeout(2500);
+const left = [...await Promise.all(['jan', 'feb', 'fun'].map(async id => !!(await entry(id)))), (await doc(`seriesSubs/pr~w1~${me}`))?.fromCid];
+check(JSON.stringify(left) === '[true,true,true,"jan"]', 'leaving the page while it saves loses no date: ' + JSON.stringify(left));
+
 check(!errors.length, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
 await browser.close(); server.close();
 console.log(fails ? `${fails} failed` : 'all passed');
