@@ -62,8 +62,9 @@ function boxHTML() {
 }
 
 // Before saving: an entry (or request) for each other ticked date, or a message saying what's wrong. null = none ticked.
-export async function moreDatesCheck(r, entry) {
-  const c = ST().c; if (!D.list || D.cid !== c.id) return null;
+// st = the event's live data when they pressed Submit: they may be on another page before this is done.
+export async function moreDatesCheck(r, entry, st) {
+  const c = st.c, box = D; if (!D.list || D.cid !== c.id) return null;
   const pick = D.list.filter(x => D.picked.has(x.c.id) && !D.have[x.c.id] && x.kind !== 'own');
   const whole = D.whole && !D.wasWhole && contestSeriesId(c);
   if (!pick.length && !whole) return null;
@@ -73,36 +74,39 @@ export async function moreDatesCheck(r, entry) {
     if (!Object.keys(cls.self).length && !Object.keys(cls.kidCounts).length) return `${x.c.name} doesn\u2019t run the classes you picked. Untick it, or register for it on its own page.`;
     const mine = await G.db.get(`contests/${x.c.id}/entries/${G.user.uid}`).catch(() => null);
     const use = x.kind === 'open' ? (await G.db.get(`contests/${x.c.id}/live/classes`).catch(() => null))?.use || {} : {};
-    const p = await H.prepareEntry(x.c, {...r, ...cls}, {mine, usage: use, other: true, kidIds: entry.kidIds});
+    const p = await H.prepareEntry(x.c, {...r, ...cls}, {mine, usage: use, other: true, kidIds: entry.kidIds, st});
     if (p.err) return `${x.c.name}: ${p.err}`;
     items.push({c: x.c, kind: x.kind, p, missing});
   }
-  return {items, whole};
+  return {items, whole, c, box};
 }
-// Saves them. Returns {cids: every date for the combined email, entered: dates entered now, html: what to tell them}.
+// Saves them. Returns {cids: every date for the combined email, entered: dates entered now, lost: car numbers someone else
+// got first, html: what to tell them}. The driver may open another page meanwhile, so it uses the event and box they
+// registered from (c, box), not what's on screen. A date that can't be saved is named in html; it never stops the others.
 export async function moreDatesSave(more) {
-  const c = ST().c, uid = G.user.uid, entered = [], asked = [], lines = [];
-  for (const it of more.items) {
-    const {entry, nums, classNums, split} = it.p;
+  const {c, box} = more, uid = G.user.uid, entered = [], asked = [], lost = [];
+  const claim = (it, nums) => Promise.race([H.claimNumbers(it.c, nums).then(l => { lost.push(...l); }, () => {}), new Promise(r => setTimeout(r, 6000))]);
+  const one = async it => {
+    const {entry, nums, classNums, split} = it.p; let line;
     if (it.kind === 'open') {
-      await saveWithEmail(G.db, it.c.id, uid, G.user.email, `contests/${it.c.id}/entries/${uid}`, entry, true, 'patient'); entered.push(it.c.id); D.have[it.c.id] = 'entry';
-      H.claimNumbers(it.c, nums).catch(() => {}); H.saveTruckNumbers(classNums);
-      const now = await H.takeSpots(it.c.id), w = Object.keys(now?.wait || split.wait || {}).map(k => it.c.classes.find(x => x.id === k)?.name).filter(Boolean);
-      lines.push(`<li><b>${esc(it.c.name)}</b>: you\u2019re in${w.length ? `, waitlisted in ${esc(w.join(', '))}` : ''}.`);
+      await saveWithEmail(G.db, it.c.id, uid, G.user.email, `contests/${it.c.id}/entries/${uid}`, entry, true, 'patient'); entered.push(it.c.id); box.have[it.c.id] = 'entry';
+      H.saveTruckNumbers(classNums);
+      const [now] = await Promise.all([H.takeSpots(it.c.id), claim(it, nums)]), w = Object.keys(now?.wait || split.wait || {}).map(k => it.c.classes.find(x => x.id === k)?.name).filter(Boolean);
+      line = `<li><b>${esc(it.c.name)}</b>: you\u2019re in${w.length ? `, waitlisted in ${esc(w.join(', '))}` : ''}.`;
     } else {
-      await G.db.set(`contests/${it.c.id}/requests/${uid}`, {uid, email: G.user.email, name: entry.name, ts: Date.now(), fromCid: c.id, entry}, false); asked.push(it.c.id); D.have[it.c.id] = 'request';
-      H.claimNumbers(it.c, nums).catch(() => {});   // car numbers are the competition's, so they're held from now
-      lines.push(`<li><b>${esc(it.c.name)}</b>: requested. You\u2019ll be entered when registration opens.`);
+      await G.db.set(`contests/${it.c.id}/requests/${uid}`, {uid, email: G.user.email, name: entry.name, ts: Date.now(), fromCid: c.id, entry}, false); asked.push(it.c.id); box.have[it.c.id] = 'request';
+      await claim(it, nums);   // car numbers are the competition's, so they're held from now
+      line = `<li><b>${esc(it.c.name)}</b>: requested. You\u2019ll be entered when registration opens.`;
     }
-    if (it.missing.length) lines[lines.length - 1] += ` It doesn\u2019t run ${esc(it.missing.join(', '))}.`;
-    lines[lines.length - 1] += '</li>';
-  }
-  if (more.whole) {
+    return line + (it.missing.length ? ` It doesn\u2019t run ${esc(it.missing.join(', '))}.` : '') + '</li>';
+  };
+  const lines = await Promise.all(more.items.map(it => one(it).catch(() => `<li><b>${esc(it.c.name)}: not saved.</b> Please <a href="#/c/${esc(it.c.id)}/register">register for it on its own page</a>.</li>`)));
+  if (more.whole) try {
     const sid = contestSeriesId(c);
     await G.db.set('seriesSubs/' + subId(c.compId, sid, uid), {uid, email: G.user.email, name: more.items[0]?.p.entry.name || '', compId: c.compId, seriesId: sid, seasonId: contestSeasonId(c), fromCid: c.id, ts: Date.now(),
       seen: (G.contests() || []).filter(x => x.compId === c.compId && contestSeriesId(x) === sid).map(x => x.id).slice(0, 60)}, false);   // dates after these are added by the server
-    D.wasWhole = true; lines.push('<li>You\u2019re signed up for the whole series. If a date is added, we\u2019ll add you and email you so you can skip it.</li>');
-  }
-  draw();
-  return {cids: [...entered, ...asked], entered, html: lines.length ? `<p><b>Your other dates:</b></p><ul>${lines.join('')}</ul><p class="sub">See or skip any date under My registrations on the <a href="#/k/${esc(c.compId)}">competition page</a>.</p>` : ''};
+    box.wasWhole = true; lines.push('<li>You\u2019re signed up for the whole series. If a date is added, we\u2019ll add you and email you so you can skip it.</li>');
+  } catch (e) { lines.push('<li><b>The whole-series sign-up wasn\u2019t saved</b>, so dates added later won\u2019t be added for you.</li>'); }
+  if (D === box) draw();
+  return {cids: [...entered, ...asked], entered, lost, html: lines.length ? `<p><b>Your other dates:</b></p><ul>${lines.join('')}</ul><p class="sub">See or skip any date under My registrations on the <a href="#/k/${esc(c.compId)}">competition page</a>.</p>` : ''};
 }

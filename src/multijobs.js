@@ -20,8 +20,11 @@ const AHEAD = 864e5;           // the returning list is made up to a day before 
 const PAST = 12;               // earlier events read for check-in records
 const STAFF = ['payments', 'donations', 'perkMailed', 'present', 'free', 'withdrawn', 'id', '_updateTime', 'email'];   // the email goes to contacts/, not in the entry
 // The entry, with the email and form answers in the driver's contact record.
-const entryOps = (cid, uid, email, full, now) => { const {entry, answers} = splitAnswers(full);
-  return [{set: `contests/${cid}/entries/${uid}`, data: entry}, {patch: `contests/${cid}/contacts/${uid}`, data: {...(email ? {email} : {}), answers, at: now}}]; };
+const entryOps = (cid, uid, email, full, now, old = null) => { const {entry, answers} = splitAnswers(full);
+  return [{set: `contests/${cid}/entries/${uid}`, data: entry, updateTime: old?._updateTime || ''}, {patch: `contests/${cid}/contacts/${uid}`, data: {...(email ? {email} : {}), answers, at: now}}]; };
+
+// Something was saved between reading and writing: nothing was written, so read again.
+const changed = e => /FAILED_PRECONDITION|ALREADY_EXISTS|NOT_FOUND|ABORTED|Firestore 409/.test(e?.message || '');
 
 // ---- pure parts (tested in Node) ----
 // The entry a request becomes: the event's classes now, the driver's garage now (a truck that's gone is left blank),
@@ -66,6 +69,27 @@ export function personEmail(p, site) {
   <p>Entry fees for each date are collected at that date\u2019s check-in. To skip a date, open My registrations on the competition page${p.compId ? `: ${site}/#/k/${p.compId}` : ''}.</p></div>`;
 }
 
+const saved = e => Date.parse(e._updateTime) || 0;
+// The entries just made can put a class over its limit, when drivers registering by hand took spots in the same moment.
+// Same rule as for them (settleSpots in jobs.js): whoever was saved last waits, so spots saved after these are left for those
+// drivers' own call to settle, and the rest come off these entries, newest request first. ids = the entries made, oldest
+// request first. Returns {entries: all as they are now, moved: {id: names of classes now waited for}}.
+async function settleRequests(env, c, ids, use) {
+  const entries = await listDocs(env, `contests/${c.id}/entries`), mine = ids.map(id => entries.find(e => e.id === id)).filter(Boolean), moved = {}, todo = new Map();
+  const at = Math.max(0, ...mine.map(saved)), later = entries.filter(e => !ids.includes(e.id) && e.gain && !e.present && saved(e) > at), u = classUsage(entries.filter(e => !e.withdrawn), c.classes || []);
+  for (const k of c.classes || []) {
+    let over = Number(k.limit) ? u[k.id].used - k.limit - later.reduce((a, e) => a + Math.min(Number(e.gain[k.id]) || 0, Number(e.counts?.[k.id]) || 0), 0) : 0;
+    for (const e of [...mine].reverse()) {
+      const n = Math.min(over, Number(e.counts?.[k.id]) || 0); if (n <= 0) continue;
+      const x = todo.get(e) || {counts: {...e.counts}, wait: {...(e.wait || {})}}; todo.set(e, x); over -= n;
+      if (x.counts[k.id] > n) x.counts[k.id] -= n; else delete x.counts[k.id];
+      x.wait[k.id] = {n: (Number(x.wait[k.id]?.n) || 0) + n, ts: x.wait[k.id]?.ts || Number(e.fromRequest) || at}; (moved[e.id] ||= []).push(k.name);
+    }
+  }
+  for (const [e, x] of todo) { use(1); try { await patchDoc(env, `contests/${c.id}/entries/${e.id}`, x, {updateTime: e._updateTime}); Object.assign(e, x); } catch (err) { delete moved[e.id]; } }   // they changed it meanwhile: their own save settles it
+  return {entries, moved};
+}
+
 // ---- the job ----
 export async function multiTick(env, now = Date.now(), budget = {left: 40}, cs = null) {
   const site = env.SITE_URL || 'https://events.minirockrumble.com', out = {returning: 0, converted: 0, added: 0, mailed: 0};
@@ -90,30 +114,41 @@ export async function multiTick(env, now = Date.now(), budget = {left: 40}, cs =
   for (const c of auto) {
     const s = regState(c, now), ef = Number(c.regEarlyFrom) || 0, general = now >= c.regFrom;
     if (c.requestsDone === c.regFrom || s.why === 'ended' || s.why === 'closed' || (!general && !(ef && now >= ef))) continue;
-    if (!use(2)) break;
-    const reqs = (await listDocs(env, `contests/${c.id}/requests`)).sort((a, b) => (Number(a.ts) || 0) - (Number(b.ts) || 0));
-    let ok = reqs;
-    if (!general) { if (!use(1)) break; const ret = new Set((await queryEq(env, 'returning', 'compId', c.compId)).map(d => String(d.email).toLowerCase())); ok = reqs.filter(r => ret.has(String(r.email).toLowerCase())); }
-    if (!ok.length) { if (general) { await patchDoc(env, `contests/${c.id}`, {requestsDone: c.regFrom}); } continue; }
-    let entries = await listDocs(env, `contests/${c.id}/entries`), done = 0; const ops = [];
-    for (const r of ok) {
-      if (!use(2)) break;   // the garage read, and a share of the write and the email
-      const old = entries.find(e => e.id === r.id);
-      if (old && !old.withdrawn) { ops.push({del: `contests/${c.id}/requests/${r.id}`}); done++; continue; }
-      const cars = await listDocs(env, `profiles/${r.id}/cars`).catch(() => []);
-      const {entry, notes, waited} = entryFromRequest(c, r, entries.filter(e => e.id !== r.id && !e.withdrawn), cars, now, old);
-      if (!Object.keys(entry.counts).length && !entry.wait) { ops.push({del: `contests/${c.id}/requests/${r.id}`}); tell(r.id, r.email, r.name, c.compId, {cid: c.id, title: `${c.name}: we couldn\u2019t enter you`, html: `Registration for <b>${esc(c.name)}</b> is open, but it doesn\u2019t run the classes you asked for any more. Please register on the event page.`}); done++; continue; }
-      ops.push(...entryOps(c.id, r.id, r.email, entry, now), {del: `contests/${c.id}/requests/${r.id}`});
-      if (old) Object.assign(old, entry, {withdrawn: false}); else entries.push({id: r.id, ...entry});
-      tell(r.id, r.email, r.name, c.compId, {cid: c.id, title: `You\u2019re in: ${c.name}`, html: `Registration for <b>${esc(c.name)}</b>${c.start ? ` (${esc(fmtDays(c))})` : ''} just opened${!general ? ' for returning drivers' : ''}, and you\u2019re entered as you asked.${waited.length ? ` ${esc(waited.join(', '))} ${waited.length > 1 ? 'were' : 'was'} full, so you\u2019re on the waitlist there and will be moved in automatically if a spot opens.` : ''}${notes.length ? ' ' + notes.join(' ') : ''} You can check or change your entry until registration closes.`});
-      done++; out.converted++;
+    // Drivers register by hand at the same moment, so nothing they save meanwhile may be replaced: everything is written
+    // only if it hasn't changed since it was read, or else it's all read again.
+    let ret = null; const garage = {};
+    for (let go = 0; go < 3; go++) {
+      if (!use(2)) return out;
+      const reqs = (await listDocs(env, `contests/${c.id}/requests`)).sort((a, b) => (Number(a.ts) || 0) - (Number(b.ts) || 0));
+      let ok = reqs;
+      if (!general) { if (!ret) { if (!use(1)) return out; ret = new Set((await queryEq(env, 'returning', 'compId', c.compId)).map(d => String(d.email).toLowerCase())); } ok = reqs.filter(r => ret.has(String(r.email).toLowerCase())); }
+      if (!ok.length) { if (general) await patchDoc(env, `contests/${c.id}`, {requestsDone: c.regFrom}); break; }
+      const entries = await listDocs(env, `contests/${c.id}/entries`), ops = [], made = [], news = []; let done = 0;
+      for (const r of ok) {
+        const old = entries.find(e => e.id === r.id), drop = {del: `contests/${c.id}/requests/${r.id}`, updateTime: r._updateTime};
+        if (old && !old.withdrawn) { ops.push(drop); done++; continue; }
+        if (!garage[r.id]) { if (!use(2)) break; garage[r.id] = await listDocs(env, `profiles/${r.id}/cars`).catch(() => []); }   // the garage read, and a share of the write and the email
+        const {entry, notes, waited} = entryFromRequest(c, r, entries.filter(e => e.id !== r.id && !e.withdrawn), garage[r.id], now, old);
+        if (!Object.keys(entry.counts).length && !entry.wait) { ops.push(drop); news.push([r, null]); done++; continue; }
+        ops.push(...entryOps(c.id, r.id, r.email, entry, now, old), drop);
+        made.push(r.id); news.push([r, {notes, waited}]); done++;
+        if (old) Object.assign(old, entry, {withdrawn: false}); else entries.push({id: r.id, ...entry});
+      }
+      if (!ops.length || !use(4)) break;
+      try { await commit(env, ops); } catch (e) { if (changed(e)) continue; throw e; }
+      out.converted += made.length;
+      const {entries: after, moved} = await settleRequests(env, c, made, use);
+      for (const [r, x] of news) {
+        if (!x) { tell(r.id, r.email, r.name, c.compId, {cid: c.id, title: `${c.name}: we couldn\u2019t enter you`, html: `Registration for <b>${esc(c.name)}</b> is open, but it doesn\u2019t run the classes you asked for any more. Please register on the event page.`}); continue; }
+        const {notes} = x, waited = [...new Set([...x.waited, ...(moved[r.id] || [])])];
+        tell(r.id, r.email, r.name, c.compId, {cid: c.id, title: `You\u2019re in: ${c.name}`, html: `Registration for <b>${esc(c.name)}</b>${c.start ? ` (${esc(fmtDays(c))})` : ''} just opened${!general ? ' for returning drivers' : ''}, and you\u2019re entered as you asked.${waited.length ? ` ${esc(waited.join(', '))} ${waited.length > 1 ? 'were' : 'was'} full, so you\u2019re on the waitlist there and will be moved in automatically if a spot opens.` : ''}${notes.length ? ' ' + notes.join(' ') : ''} You can check or change your entry until registration closes.`});
+      }
+      const list = honestWaits(after, (await getDoc(env, `contests/${c.id}/live/classes`))?.use, saved);
+      const u = classUsage(list.filter(e => !e.withdrawn), c.classes || []); Object.values(u).forEach(x => { x.line = x.line.map(w => ({id: w.id, n: w.n, ts: w.ts})); });
+      await patchDoc(env, `contests/${c.id}/live/classes`, {use: u, at: now});
+      if (general && done === reqs.length) await patchDoc(env, `contests/${c.id}`, {requestsDone: c.regFrom}).catch(() => {});
+      break;
     }
-    if (!ops.length || !use(3)) continue;
-    await commit(env, ops);
-    entries = honestWaits(entries, (await getDoc(env, `contests/${c.id}/live/classes`))?.use, e => Date.parse(e._updateTime) || 0);
-    const u = classUsage(entries.filter(e => !e.withdrawn), c.classes || []); Object.values(u).forEach(x => { x.line = x.line.map(w => ({id: w.id, n: w.n, ts: w.ts})); });
-    await patchDoc(env, `contests/${c.id}/live/classes`, {use: u, at: now});
-    if (general && done === reqs.length) await patchDoc(env, `contests/${c.id}`, {requestsDone: c.regFrom}).catch(() => {});
   }
 
   // 3. New dates for whole-series sign-ups.
@@ -138,7 +173,7 @@ export async function multiTick(env, now = Date.now(), budget = {left: 40}, cs =
           const others = (await listDocs(env, `contests/${x.id}/entries`)).filter(e => e.id !== sub.uid && !e.withdrawn);
           const {entry, waited} = entryFromRequest(x, {id: sub.uid, ts: now, entry: made.entry}, others, null, now, has);
           entry.carsFor = made.entry.carsFor; entry.cars = made.entry.cars;   // just copied from their entry, still current
-          await commit(env, entryOps(x.id, sub.uid, sub.email, entry, now));
+          try { await commit(env, entryOps(x.id, sub.uid, sub.email, entry, now, has)); } catch (e) { if (changed(e)) continue; throw e; }   // they registered for it themselves meanwhile
           tell(sub.uid, sub.email, sub.name, sub.compId, {cid: x.id, title, html: `<b>${esc(x.name)}</b>${x.start ? ` (${esc(fmtDays(x))})` : ''} was added to the series you signed up for, so we entered you with the same classes.${waited.length ? ` ${esc(waited.join(', '))} ${waited.length > 1 ? 'are' : 'is'} full, so you\u2019re on the waitlist there.` : ''} Can\u2019t make it? Skip it, and the spot goes to someone else.`});
         } else {
           await commit(env, [{set: `contests/${x.id}/requests/${sub.uid}`, data: {uid: sub.uid, email: sub.email, name: made.entry.name || sub.name || '', ts: now, fromCid: from.id, entry: made.entry}}]);

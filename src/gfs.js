@@ -95,9 +95,11 @@ export async function queryEq(env, collection, field, value, limit = 500) {
   return (rows || []).filter(r => r.document).map(r => ({id: r.document.name.split('/').pop(), _updateTime: r.document.updateTime, ...fromFirestore(r.document)}));
 }
 // Several writes in one request, all or none: [{set: path, data}, {del: path}]. A set replaces the whole document.
+// With updateTime, only if the document hasn't changed since it was read; '' on a set = it must not exist yet.
 export async function commit(env, ops) {
   if (!ops.length) return null;
   const name = p => `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${p}`;
-  const writes = ops.map(o => o.del ? {delete: name(o.del)} : o.patch ? {update: {name: name(o.patch), fields: toFS(o.data || {}).mapValue.fields}, updateMask: {fieldPaths: [...Object.keys(o.data || {}), ...(o.remove || [])]}, ...(o.updateTime ? {currentDocument: {updateTime: o.updateTime}} : {})} : {update: {name: name(o.set), fields: toFS(o.data).mapValue.fields}});
+  const only = o => (o.updateTime ? {currentDocument: {updateTime: o.updateTime}} : o.updateTime === '' ? {currentDocument: {exists: false}} : {});
+  const writes = ops.map(o => o.del ? {delete: name(o.del), ...only(o)} : o.patch ? {update: {name: name(o.patch), fields: toFS(o.data || {}).mapValue.fields}, updateMask: {fieldPaths: [...Object.keys(o.data || {}), ...(o.remove || [])]}, ...(o.updateTime ? {currentDocument: {updateTime: o.updateTime}} : {})} : {update: {name: name(o.set), fields: toFS(o.data).mapValue.fields}, ...only(o)});
   return call(env, `${base(env)}:commit`, {method: 'POST', body: JSON.stringify({writes})});
 }
