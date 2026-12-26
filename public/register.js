@@ -14,7 +14,7 @@ import {calEvents, icsText, googleLinks} from './lib/ics.js';
 import {tzOf, eventDays, regState, regLine, fmtWhen, closeShown} from './lib/regwindow.js';
 import {ssRegInit, ssRegHTML, ssCheck, ssChanged, ssSnapshot, ssSaveFromForm} from './showshine.js';
 import {truckOptions, truckNote, onlyTruck, fitLine, fitFor, noTrucks} from './classfit.js';
-import {fits, truckSnap, wrongScale, rightScale, enteredCars} from './lib/fit.js';
+import {fits, truckSnap, wrongScale, rightScale, enteredCars, scaleOn} from './lib/fit.js';
 import {initQuick, quickOn, quickStart, quickHTML, quickSubmit, quickNext} from './regquick.js';
 import {syncReg} from './regsync.js';
 import {initDates, moreDatesCheck, moreDatesSave} from './multidate.js';
@@ -131,7 +131,7 @@ function classPicker(F) {
 // The garage, with a truck an organizer allowed in this entry at check-in marked as such.
 const okCars = (kid, key) => { const x = G.ST.mine?.carsFor?.[kid]?.[key]; return x?.allowed ? G.ST.cars.map(c => (c.id === x.id ? {...c, allowed: true} : c)) : G.ST.cars; };
 // The trucks to list for a class: the whole garage, or only the right scales when the event is set up that way.
-const menuCars = (k, cars = G.ST.cars) => (G.ST.c.scaleOnly ? rightScale(cars, fitFor(k), enteredCars(G.ST.mine, k.id)) : cars);
+const menuCars = (k, cars = G.ST.cars) => (scaleOn(G.ST.c, k) ? rightScale(cars, fitFor(k), enteredCars(G.ST.mine, k.id)) : cars);
 // One truck picker per entry. The same truck can run for more than one driver ("shared with ...").
 function carPickers(k, mine, kc) {
   if (!G.ST.cars?.length) return '';
@@ -148,7 +148,7 @@ function carPickers(k, mine, kc) {
   if (G.ST.profile) rows.forEach(r => { const now = reg.carsFor?.[k.id] || {}; if (now[r.key] !== undefined || (r.key === 's0' && reg.cars?.[k.id])) return;
     const id = onlyTruck(list, k, Object.values(now)); if (id) reg.carsFor = {...(reg.carsFor || {}), [k.id]: {...now, [r.key]: id}}; });
   const pick = reg.carsFor?.[k.id] || {}, dflt = G.ST.profile?.carNumber || '';
-  const lab = x => `${carNum(x, dflt) ? '#' + carNum(x, dflt) + ' ' : ''}${x.name}${G.ST.c.scaleOnly && !x.scale && fitFor(k).scales.length ? ' (add a scale)' : ''}`;
+  const lab = x => `${carNum(x, dflt) ? '#' + carNum(x, dflt) + ' ' : ''}${x.name}${scaleOn(G.ST.c, k) && !x.scale && fitFor(k).scales.length ? ' (add a scale)' : ''}`;
   return `<div class="carpicks">${rows.map(r => { const v = pick[r.key] || (r.key === 's0' ? reg.cars?.[k.id] || '' : ''), shared = v ? rows.filter(o => o.key !== r.key && (pick[o.key] || (o.key === 's0' ? reg.cars?.[k.id] : '')) === v).map(o => o.who) : [];
     const cars = menuCars(k, okCars(k.id, r.key)), car = v && cars.find(x => x.id === v), cc = ccFor(k), own = reg.numFor?.[k.id]?.[r.key];
     const numIn = car && cc ? `<label class="sub numin"># in ${G.esc(k.name)} <input inputmode="numeric" maxlength="3" data-rnum="${k.id}" data-key="${r.key}" value="${G.esc(own ?? car.classNumbers?.[cc.id] ?? '')}" placeholder="${G.esc(carNum(car, dflt))}"></label>` : '';
@@ -349,7 +349,7 @@ async function prepareEntry(c, r, {mine = null, usage = {}, other = false, kidId
   // Trucks on a class's "not allowed" list can't be registered in it (an organizer can allow one at check-in).
   for (const k of c.classes || []) for (const x of Object.values(carsFor[k.id] || {})) { const f = fitFor(k, ccFor(k, c)), v = fits(x, f);
     if (v.banned) return bad(`${x.name || 'That truck'} can\u2019t be entered in ${k.name}: ${v.why}. Pick another truck for that class. If its model is wrong, fix it in My garage.`);
-    if (c.scaleOnly && wrongScale(x, f) && !enteredCars(mine, k.id).includes(x.id)) return bad(`${x.name || 'That truck'} can\u2019t be entered in ${k.name}: ${v.why}. Pick another truck for that class. If its scale is wrong, fix it in My garage.`); }
+    if (scaleOn(c, k) && wrongScale(x, f) && !enteredCars(mine, k.id).includes(x.id)) return bad(`${x.name || 'That truck'} can\u2019t be entered in ${k.name}: ${v.why}. Pick another truck for that class. If its scale is wrong, fix it in My garage.`); }
   if (!r.ack) return bad('Please confirm you read the rules.');
   // Car numbers: 1 to 999, and one driver per number in each competition class (first claim wins).
   const nums = await numberCheck(c, counts, self, kidCounts, carsFor, kidIds, kidNames, `${r.first.trim()} ${r.last.trim()}`); if (typeof nums === 'string') return bad(nums);

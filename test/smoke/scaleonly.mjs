@@ -64,10 +64,21 @@ await page.selectOption(sel('ksold'), 'capra'); await page.check('[name=adult][v
 
 // ---- Setup ----
 for (const id of ['old', 'new']) {
-  await page.goto(base + `#/c/${id}/setup`); await page.waitForSelector('[data-p=scaleOnly]');
-  if (id === 'old') { check(!(await page.isChecked('[data-p=scaleOnly]')), 'Setup has the switch, off by default'); const l = await page.innerText('#scalelist'); check(/1\/30 & 1\/32 Stock: 1\/30 and 1\/32/.test(l) && /1\/24 Modified: 1\/24/.test(l) && /Night Crawl: any scale/.test(l), 'and says what each class takes'); }
-  await page.check('[data-p=scaleOnly]'); if (id === 'old') await shot('1-setup', '#scalelist'); await page.click('[data-a=savesetup]'); await settle(); check((await doc('contests/' + id)).scaleOnly === true, 'the switch is saved');
+  await page.goto(base + `#/c/${id}/setup`); await page.waitForSelector('[data-scaleall]');
+  if (id === 'old') { check(!(await page.isChecked('[data-scaleall]')), 'Setup has the switch, off by default'); const l = await page.innerText('#scalelist'); check(/class takes 1\/30 and 1\/32/.test(l) && /class takes 1\/24/.test(l) && /Night Crawl: takes any scale/.test(l) && (await page.$$('[data-scalek]')).length === 2, 'and says what each class takes'); }
+  await page.check('[data-scaleall]'); if (id === 'old') await shot('1-setup', '#scalelist'); await page.click('[data-a=savesetup]'); await settle(); check((await doc('contests/' + id)).scaleOnly === true, 'the switch is saved');
 }
+
+// One class off, for a fully open class; then the switch for all of them again.
+const mixed = () => page.$eval('[data-scaleall]', x => x.indeterminate);
+await page.uncheck('[data-scalek="1"]'); await settle(); check(await mixed() && await page.isChecked('[data-scalek="0"]') && (await page.innerText('#scaleonly')).includes('on for 1 of 2'), 'one class can be turned off by itself'); await shot('1b-per-class', '#scalelist');
+await page.click('[data-a=savesetup]'); await settle(); check((await doc('contests/new')).classes[1].scaleOnly === false, 'and that is saved');
+await open('new'); await page.check('[data-rself=ksnew]'); await page.check('[data-rself=k24new]'); await settle(); check(await menu('ksnew') === RIGHT && await menu('k24new') === ALL.replace(' [off]', ''), 'that class lists every truck, the other only its scale');
+await page.uncheck('[data-rself=ksnew]'); await page.uncheck('[data-rself=k24new]');
+await page.goto(base + '#/c/new/setup'); await page.waitForSelector('[data-scaleall]'); await settle(); check(await mixed(), 'Setup opens again the same way');
+await page.click('[data-scaleall]'); await settle(); check(await page.isChecked('[data-scaleall]') && await page.isChecked('[data-scalek="1"]') && !(await mixed()), 'the top switch turns them all on');
+await page.click('[data-scaleall]'); await settle(); check(!(await page.isChecked('[data-scalek="0"]')) && !(await page.isChecked('[data-scalek="1"]')), 'or all off');
+await page.click('[data-scaleall]'); await page.click('[data-a=savesetup]'); await settle(); check((await doc('contests/new')).scaleOnly === true && !('scaleOnly' in (await doc('contests/new')).classes[1]), 'saved as on for every class');
 
 // ---- already registered ----
 await open('old'); check(await page.inputValue(sel('ksold')) === 'capra' && await page.isDisabled('[data-regsave]'), 'someone already registered keeps their truck, with nothing to update');

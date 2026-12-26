@@ -61,7 +61,17 @@ export function modelHit(car, list) {
 // What an entry keeps about its truck, as it was in the garage when registering (check-in can't read garages).
 export const truckSnap = c => { const {brand, kit} = listModel(c) || {}; return {build: c?.build || '', scale: c?.scale || '', brand: brand || '', kit: kit || '', model: c?.model || ''}; };
 
-// An event can list only the trucks whose scale a class takes (contest.scaleOnly, off by default). A truck with no scale
+// An event can list only the trucks whose scale a class takes: contest.scaleOnly is the switch for every class (off by
+// default), and a class's own scaleOnly (true or false) goes before it.
+export const scaleOn = (c, k) => !!(typeof k?.scaleOnly === 'boolean' ? k.scaleOnly : c?.scaleOnly);
+export const setAllScale = (c, on) => { c.scaleOnly = !!on; (c.classes || []).forEach(k => { delete k.scaleOnly; }); };
+// One class's switch. limited(class) = it takes only some scales. When all of those agree, that's the event's setting again,
+// so a class added later follows it.
+export function setClassScale(c, k, on, limited) {
+  k.scaleOnly = !!on; const l = (c.classes || []).filter(limited);
+  if (l.length && l.every(x => scaleOn(c, x) === scaleOn(c, l[0]))) setAllScale(c, scaleOn(c, l[0]));
+}
+// With it on, a truck with no scale
 // still shows, so the driver can fill it in, and so do the trucks in keep: the ones already entered in the class.
 export const wrongScale = (car, f) => !!(f.scales.length && car?.scale && !f.scales.includes(car.scale));
 export const rightScale = (cars, f, keep = []) => (cars || []).filter(c => !wrongScale(c, f) || keep.includes(c.id));

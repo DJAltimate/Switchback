@@ -1,4 +1,4 @@
-import {cleanCars, truckSnap, guessFit, cleanFit, fitOf, fitText, fits, modelHit, groupTrucks, moveTargets, stockHint, cleanBuild, rightScale, enteredCars} from '../public/lib/fit.js';
+import {cleanCars, truckSnap, guessFit, cleanFit, fitOf, fitText, fits, modelHit, groupTrucks, moveTargets, stockHint, cleanBuild, rightScale, enteredCars, scaleOn, setAllScale, setClassScale} from '../public/lib/fit.js';
 import assert from 'node:assert/strict';
 const g = n => { const f = guessFit(n); return [f.scales.join(' '), f.build]; };
 // The Mini Rock Rumble class names, before and after the rename.
@@ -56,4 +56,10 @@ const mixed = [t({id: 'a'}), t({id: 'b', scale: '1/18'}), t({id: 'c', scale: ''}
 assert.deepEqual([ids({scales: ['1/30', '1/32']}), ids({scales: ['1/30', '1/32']}, ['b']), ids({}), ids({scales: ['1/24']})], ['ac', 'abc', 'abcd', 'c']);
 const was = {carsFor: {k: {s0: {id: 'b'}, k0_0: {id: ''}}}, cars: {z: {id: 'd'}}};
 assert.deepEqual([enteredCars(was, 'k'), enteredCars(was, 'z'), enteredCars({...was, withdrawn: true}, 'k'), enteredCars(null, 'k')], [['b'], ['d'], [], []]);
+// The switch for every class, and one per class.
+const ev = {classes: [{id: 'a', s: 1}, {id: 'b', s: 1}, {id: 'open'}]}, lim = k => !!k.s, on = () => ev.classes.map(k => Number(scaleOn(ev, k))).join('');
+assert.equal(on(), '000'); setAllScale(ev, true); assert.equal(on(), '111');
+setClassScale(ev, ev.classes[0], false, lim); assert.deepEqual([on(), ev.scaleOnly], ['011', true]);
+setClassScale(ev, ev.classes[1], false, lim); assert.deepEqual([on(), ev.scaleOnly, 'scaleOnly' in ev.classes[0]], ['000', false, false], 'all off again = the event is off');
+setClassScale(ev, ev.classes[1], true, lim); assert.equal(on(), '010'); setAllScale(ev, false); assert.equal(on(), '000');
 console.log('fit ok');

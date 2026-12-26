@@ -98,10 +98,11 @@ await open('jan'); check(!(await page.$('.mdates')), 'editing one date doesn\u20
 // ---- linked series form ----
 await page.goto(base + '#/c/jan/setup'); await page.waitForSelector('[data-p=formLinked]', {timeout: 12000}); await settle();
 check(await page.isChecked('[data-p=formLinked]') && (await text()).includes('Linked now: February Rumble, March Rumble'), 'Setup shows the linked dates');
-await edit({'contests/feb': {regForm: {...form, fields: form.fields.slice(0, 2)}}}); await settle(); await page.goto(base + '#/'); await settle(); await page.goto(base + '#/c/jan/setup'); await page.waitForSelector('[data-p=formLinked]'); await settle();
+await edit({'contests/feb': {regForm: {...form, fields: form.fields.slice(0, 2)}}, 'contests/jan': {scaleOnly: true, classes: (await doc('contests/jan')).classes.map(k => (k.compClassId === 'cc-s' ? {...k, scaleOnly: false} : k))}}); await settle(); await page.goto(base + '#/'); await settle(); await page.goto(base + '#/c/jan/setup'); await page.waitForSelector('[data-p=formLinked]'); await settle();
 await page.click('[data-a=savesetup]'); await page.waitForSelector('.askbox button, dialog button', {timeout: 6000}).catch(() => {}); await settle();
 const okBtn = await page.$('text=Copy to linked dates'); if (okBtn) await okBtn.click(); await settle(); await settle();
 check((await doc('contests/feb')).regForm.fields.length === 3, 'saving a linked form copies it to the other linked dates');
+{ const f = await doc('contests/feb'); check(f.scaleOnly === true && f.classes[0].scaleOnly === false && f.classes[0].id === 'xfeb' && f.classes[0].name === 'Stock (Feb)', 'and the scale switches, class by class'); }
 
 // ---- returning drivers register early ----
 await edit({'contests/apr': {compId: 'pr', name: 'April Rumble', published: true, regMode: 'auto', regNew: true, seasonId: 'pr-s1', start: day(90), end: day(90), dates: [], regForm: form, courses: [{id: 'c1', name: 'Course 1'}],

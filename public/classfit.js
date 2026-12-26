@@ -1,7 +1,7 @@
 // Box stock or modified trucks, and which trucks fit which class (the logic is in lib/fit.js). The parts shown in
 // My garage, on the registration form's truck picker and on the competition's Classes card.
 import {SCALES, BRANDS, modelsOf, findModel} from './lib/trucks.js';
-import {BUILDS, buildText, cleanBuild, cleanFit, fitOf, guessFit, fits, fitText, groupTrucks, rightScale, scalesText, stockHint} from './lib/fit.js';
+import {BUILDS, buildText, cleanBuild, cleanFit, fitOf, guessFit, fits, fitText, groupTrucks, rightScale, scalesText, scaleOn, setAllScale, setClassScale, stockHint} from './lib/fit.js';
 let G = {};
 const esc = s => G.esc(s);
 // deps: db, user, esc, toast, state (the open event: cars), compClass(event class) = the competition class or null,
@@ -53,11 +53,25 @@ export function truckOptions(cars, k, v, lab) {
 }
 // With "only list trucks of the right scale" on, and none in the garage. add = the form can add a truck right here.
 export const noTrucks = (k, add) => `<div class="note fitnote">This class takes ${esc(scalesText(fitFor(k)))} trucks, and you don\u2019t have one in your garage yet. You can still register and choose at check-in.<div class="row">${add ? '<button type="button" class="btn sm" data-rq="add">+ Add a truck</button>' : '<a class="btn sm" href="#/me">Add a truck in My garage</a>'}</div></div>`;
-// Setup: the switch, with the scales each class takes. D = the event being edited; ccOf(class) = its competition class.
-export const scaleListHTML = (D, ccOf) => (D.classes || []).map(k => `<li><b>${esc(k.name || 'Class')}</b>: ${esc(scalesText(fitFor(k, ccOf(k))) || 'any scale, so every truck shows')}</li>`).join('');
-export const scaleOnlyHTML = (D, ccOf) => `<div class="card"><label class="f" style="margin-top:0"><input type="checkbox" data-p="scaleOnly" ${D.scaleOnly ? 'checked' : ''}> Only show trucks that match the class scale</label>
-  <p class="sub">When drivers register, each class\u2019s truck menu leaves out the trucks in their garage that are another scale. Trucks with no scale filled in still show, marked \u201cadd a scale\u201d. Drivers who are already registered keep their truck.</p>
-  <ul class="sub" id="scalelist">${scaleListHTML(D, ccOf)}</ul><p class="sub">${D.compId ? `Scales are set for each class on the <a href="#/k/${esc(D.compId)}">competition page</a>. Until then, they come from the class name.` : 'Scales come from the class names, such as \u201c1/24 Stock\u201d.'}</p></div>`;
+// Setup: one switch for every class, and one for each class that takes only some scales. D = the event being edited;
+// ccOf(class) = its competition class.
+const limitedIn = ccOf => k => fitFor(k, ccOf(k)).scales.length > 0;
+export function scaleOnlyHTML(D, ccOf) {
+  const all = D.classes || [], lim = all.filter(limitedIn(ccOf)), n = lim.filter(k => scaleOn(D, k)).length, on = lim.length ? n === lim.length : !!D.scaleOnly;
+  const row = (k, i) => { const s = scalesText(fitFor(k, ccOf(k))), name = `<b>${esc(k.name || 'Class')}</b>`;
+    return s ? `<label class="tick"><input type="checkbox" style="flex:none" data-scalek="${i}" ${scaleOn(D, k) ? 'checked' : ''}> <span>${name}: ${scaleOn(D, k) ? `only ${esc(s)}` : `every truck shows (class takes ${esc(s)})`}</span></label>` : `<div class="sub">${name}: takes any scale, so every truck shows</div>`; };
+  setTimeout(() => { const el = document.querySelector('[data-scaleall]'); if (el) el.indeterminate = n > 0 && !on; }, 0);
+  return `<div class="card" id="scaleonly"><label class="f" style="margin-top:0"><input type="checkbox" data-scaleall ${on ? 'checked' : ''}> Only show trucks that match the class scale</label>
+  <p class="sub">When drivers register, the class\u2019s truck menu leaves out the trucks in their garage that are another scale. Trucks with no scale filled in still show, marked \u201cadd a scale\u201d. Drivers who are already registered keep their truck.</p>
+  <p class="sub">The box above turns every class on or off. You can also choose class by class:${n && !on ? ` <b>on for ${n} of ${lim.length}</b>.` : ''}</p><div id="scalelist">${all.map(row).join('')}</div>
+  <p class="sub">${D.compId ? `Scales are set for each class on the <a href="#/k/${esc(D.compId)}">competition page</a>. Until then, they come from the class name.` : 'Scales come from the class names, such as \u201c1/24 Stock\u201d.'}</p></div>`;
+}
+// Draws the card again after a change (t = what was tapped or typed in), keeping the focus.
+export function scaleChanged(D, t, ccOf) {
+  if (t.matches('[data-scaleall]')) setAllScale(D, t.checked); else if (t.dataset.scalek) setClassScale(D, D.classes[Number(t.dataset.scalek)], t.checked, limitedIn(ccOf));
+  const el = document.getElementById('scaleonly'), at = el?.contains(t) ? (t.dataset.scalek ? `[data-scalek="${t.dataset.scalek}"]` : '[data-scaleall]') : ''; if (!el) return;
+  el.outerHTML = scaleOnlyHTML(D, ccOf); if (at) document.querySelector(at)?.focus({preventScroll: true});
+}
 // The only truck that surely fits and isn't taken by another entry in the class, to start with.
 export function onlyTruck(cars, k, taken) { const l = groupTrucks(cars, fitFor(k)).yes.filter(x => !taken.includes(x.car.id)); return l.length === 1 ? l[0].car.id : ''; }
 // What to say under the menu about the truck that was picked.
