@@ -109,7 +109,7 @@ async function click(t) {
   const a = t.dataset.rq;
   if (a === 'who') return go('who');
   if (a === 'skip') { Q.skip = true; return go('classes'); }
-  if (a === 'add' || a === 'noadd') { Q.adding = a === 'add'; return H.redraw(); }
+  if (a === 'add' || a === 'noadd') { Q.adding = a === 'add'; H.redraw(); if (Q.adding) document.getElementById('cf_name')?.scrollIntoView({block: 'center'}); return; }
   if (a === 'truck') return addTruck();
   if (a === 'same') { const l = lastWithClasses(Q.hist, ST().c); if (l) fill(l, false); return H.redraw(); }
   if (a === 'next') { COPY = {cid: t.dataset.cid, from: {contest: ST().c, entry: ST().mine}}; H.reg.init = false; location.hash = `#/c/${t.dataset.cid}/register`; }

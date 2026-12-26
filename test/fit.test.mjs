@@ -1,4 +1,4 @@
-import {cleanCars, truckSnap, guessFit, cleanFit, fitOf, fitText, fits, modelHit, groupTrucks, moveTargets, stockHint, cleanBuild} from '../public/lib/fit.js';
+import {cleanCars, truckSnap, guessFit, cleanFit, fitOf, fitText, fits, modelHit, groupTrucks, moveTargets, stockHint, cleanBuild, rightScale, enteredCars} from '../public/lib/fit.js';
 import assert from 'node:assert/strict';
 const g = n => { const f = guessFit(n); return [f.scales.join(' '), f.build]; };
 // The Mini Rock Rumble class names, before and after the rename.
@@ -51,4 +51,9 @@ const K = ['Small Tile MAX', '1/24th Scale Modified', 'SCX30 Stock', 'SCX30 Modi
 assert.deepEqual(moveTargets(K[2], K, t({build: 'modified'})).map(k => k.name), ['SCX30 Modified', 'Small Tile MAX', '1/24th Scale Modified']);
 assert.match(stockHint('1/32'), /tires from another box stock truck/); assert.match(stockHint('1/18'), /scale tires/);
 assert.equal(cleanBuild('x'), '');
+// Only trucks of the right scale: no scale stays, another scale goes, and what's already entered stays.
+const mixed = [t({id: 'a'}), t({id: 'b', scale: '1/18'}), t({id: 'c', scale: ''}), t({id: 'd', scale: 'Other'})], ids = (f, keep) => rightScale(mixed, cleanFit(f), keep).map(x => x.id).join('');
+assert.deepEqual([ids({scales: ['1/30', '1/32']}), ids({scales: ['1/30', '1/32']}, ['b']), ids({}), ids({scales: ['1/24']})], ['ac', 'abc', 'abcd', 'c']);
+const was = {carsFor: {k: {s0: {id: 'b'}, k0_0: {id: ''}}}, cars: {z: {id: 'd'}}};
+assert.deepEqual([enteredCars(was, 'k'), enteredCars(was, 'z'), enteredCars({...was, withdrawn: true}, 'k'), enteredCars(null, 'k')], [['b'], ['d'], [], []]);
 console.log('fit ok');

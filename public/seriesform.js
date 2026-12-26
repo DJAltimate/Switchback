@@ -15,14 +15,16 @@ export function seriesFormHTML(D) {
   return `<div class="card"><label class="f" style="margin-top:0"><input type="checkbox" data-p="formLinked" ${D.formLinked ? 'checked' : ''}> Same form on every date of ${G.esc(s.name)}</label>
     <p class="sub">Linked dates share one form, so drivers can register for several dates at once. Saving this date\u2019s form copies it to the other linked dates. Untick to give this date its own form.${linked.length ? ` Linked now: ${G.esc(linked.map(c => c.name).join(', '))}.` : ''}</p></div>`;
 }
+// The form's switches, copied along with it: the new form, and only listing trucks of the right scale.
+const same = (a, b) => !!a.regNew === !!b.regNew && !!a.scaleOnly === !!b.scaleOnly;
 // After Setup saves event `now` (was `before`): copy its form to the other linked dates when it changed.
 export async function afterSetupSave(cid, now, before) {
   if (!now.formLinked) return;
   const D = {...now, _cid: cid}, others = siblings(D).filter(c => c.formLinked), key = formKey(formOf(now));
-  const differ = others.filter(c => formKey(formOf(c)) !== key || !!c.regNew !== !!now.regNew);
-  if (!differ.length || (before?.formLinked && formKey(formOf(before)) === key && !!before.regNew === !!now.regNew && differ.every(c => formKey(formOf(c)) === formKey(formOf(before))))) return;
-  const go = await ask({title: 'Update the other linked dates?', message: `Copy this registration form${now.regNew ? ' and the new form switch' : ''} to ${differ.map(c => c.name).join(', ')}? Answers drivers already gave stay as they are.`, ok: 'Copy to linked dates', cancel: 'Not now', input: false});
+  const differ = others.filter(c => formKey(formOf(c)) !== key || !same(c, now));
+  if (!differ.length || (before?.formLinked && formKey(formOf(before)) === key && same(before, now) && differ.every(c => formKey(formOf(c)) === formKey(formOf(before))))) return;
+  const go = await ask({title: 'Update the other linked dates?', message: `Copy this registration form and its switches to ${differ.map(c => c.name).join(', ')}? Answers drivers already gave stay as they are.`, ok: 'Copy to linked dates', cancel: 'Not now', input: false});
   if (!go) return;
-  for (const c of differ) await G.db().set('contests/' + c.id, {regForm: JSON.parse(JSON.stringify(formOf(now))), regNew: !!now.regNew});
+  for (const c of differ) await G.db().set('contests/' + c.id, {regForm: JSON.parse(JSON.stringify(formOf(now))), regNew: !!now.regNew, scaleOnly: !!now.scaleOnly});
   G.toast(`Form copied to ${differ.length} linked date${differ.length === 1 ? '' : 's'}.`);
 }

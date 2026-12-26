@@ -61,11 +61,17 @@ export function modelHit(car, list) {
 // What an entry keeps about its truck, as it was in the garage when registering (check-in can't read garages).
 export const truckSnap = c => { const {brand, kit} = listModel(c) || {}; return {build: c?.build || '', scale: c?.scale || '', brand: brand || '', kit: kit || '', model: c?.model || ''}; };
 
+// An event can list only the trucks whose scale a class takes (contest.scaleOnly, off by default). A truck with no scale
+// still shows, so the driver can fill it in, and so do the trucks in keep: the ones already entered in the class.
+export const wrongScale = (car, f) => !!(f.scales.length && car?.scale && !f.scales.includes(car.scale));
+export const rightScale = (cars, f, keep = []) => (cars || []).filter(c => !wrongScale(c, f) || keep.includes(c.id));
+export const enteredCars = (e, classId) => (!e || e.withdrawn ? [] : [...Object.values(e.carsFor?.[classId] || {}), e.cars?.[classId]].map(x => x?.id).filter(Boolean));
+
 // {ok: true} | {ok: false, why, banned: true when it's on the not list} | {ok: null, ask: 'build' | 'scale', why} when the garage doesn't say enough.
 export function fits(car, f) {
   const no = why => ({ok: false, why}), ask = (what, why) => ({ok: null, ask: what, why});
   const hit = car?.allowed ? null : modelHit(car, f.not); if (hit) return {...no(hit.kit ? `${carName(hit)} isn\u2019t allowed in this class` : `${hit.brand} trucks aren\u2019t allowed in this class`), banned: true};
-  if (f.scales.length && car?.scale && !f.scales.includes(car.scale)) return no(`it\u2019s ${car.scale === 'Other' ? 'another scale' : car.scale}, and this class takes ${scalesText(f)}`);
+  if (wrongScale(car, f)) return no(`it\u2019s ${car.scale === 'Other' ? 'another scale' : car.scale}, and this class takes ${scalesText(f)}`);
   if (f.only.length && String(car?.model || car?.kit || '').trim() && !modelHit(car, f.only)) return no(`this class only takes ${listed(f.only.map(carName))}`);
   if (f.build === 'stock' && car?.build === 'modified') return no('it\u2019s modified, and this class is box stock only');
   if (f.scales.length && !car?.scale) return ask('scale', 'its scale isn\u2019t set');
