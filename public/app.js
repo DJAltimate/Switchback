@@ -74,7 +74,7 @@ import {photosWaiting} from './prizephoto.js';
 import {initPrizes, prizesFollow, prizesTab, prizeInfoHTML, prizeLine, applyPlan, setBisWinners, addPrize} from './prizes.js';
 import {initSS, ssRegSync, ssRegInit, ssRegHTML, ssCheck, ssSnapshot, ssSaveFromForm, ssCheckinBit, shineTab, voteTvHTML, votePage, bisWinnersHTML} from './showshine.js';
 import {initRaffle, perksDriverHTML} from './raffle.js';
-import {initFit, truckOptions, truckNote, onlyTruck, fitLine} from './classfit.js';
+import {initFit, scaleOnlyHTML, scaleChanged} from './classfit.js';
 import {initMove, moveBit, techStop} from './movedesk.js';
 import {initWalkins, walkIn, addDriver, classSteps} from './walkins.js';
 import {initWalkLinks, watchAsks, askNote} from './walklinks.js';
@@ -922,6 +922,7 @@ function setup() {
    <span class="sub">18+ $</span><input type="number" style="width:80px" data-p="classes.${i}.feeAdult" data-n="1" value="${k.feeAdult}"><span class="sub">17 &amp; under $</span><input type="number" style="width:80px" data-p="classes.${i}.feeYoung" data-n="1" value="${k.feeYoung}"><span class="sub">Limit (drivers, blank = none)</span><input type="number" min="0" style="width:80px" data-p="classes.${i}.limit" data-nn="1" value="${k.limit ?? ''}"></div>
    <label class="f">Rules for this class (shown on the sign-up page and in the confirmation email)</label><textarea data-p="classes.${i}.rules">${esc(k.rules)}</textarea></div>`; }).join('')}<button class="btn sm" data-a="addclass">${compById(D.compId)?.classes?.length ? '+ Event-only class' : '+ Add class'}</button></div>
   <div class="card"><label class="f" style="margin-top:0"><input type="checkbox" data-p="regNew" ${D.regNew ? 'checked' : ''}> Use the new registration form</label><p class="sub">Drivers answer who they are once, and it\u2019s filled in next time from their earlier registrations. It asks the same questions as below. You can switch back at any time; registrations from both forms are the same.</p></div>
+  ${scaleOnlyHTML(D, k => ccFor(k, D))}
   ${seriesFormHTML(D)}
   ${builderHTML(D.regForm, esc, formTemplates())}
   <div class="card"><h3>Scoring (lowest total wins)</h3>
@@ -1598,6 +1599,7 @@ document.addEventListener('input', e => {
   if (t.dataset.p && D && /^(start|end|tz|regMode|regOpenAt|regCloseAt|published)/.test(t.dataset.p)) setTimeout(() => { if (t.dataset.p === 'start' && D.start && (!D.end || D.end < D.start)) { D.end = D.start; const en = $('[data-p=end]'); if (en) en.value = D.start; } { const en = $('[data-p=end]'); if (en) en.min = D.start || ''; } if (/^(start|end)$/.test(t.dataset.p)) redrawSeasonBox(); const el = $('#regnow'), ra = $('#regat'); if (el && D) el.innerHTML = regNowHTML(D); if (ra && D) ra.classList.toggle('off', D.regMode !== 'auto'); }, 0);
   if (D && /^(start|end|tz|courseOpenAt)/.test(t.dataset.p || '')) setTimeout(() => { const el = $('#cgopen'); if (el && D) el.innerHTML = linksOpenHTML(D); }, 0);
   if (t.dataset.p && D) { let v = t.type === 'checkbox' ? t.checked : t.dataset.nn ? (t.value.trim() === '' ? null : Number(t.value)) : (t.dataset.n || t.type === 'number' ? Number(t.value) : t.value); put(D, t.dataset.p, v); }
+  if (D && ('scaleall' in t.dataset || t.dataset.scalek || /^classes\.\d+\.name$/.test(t.dataset.p || ''))) scaleChanged(D, t, k => ccFor(k, D));
   if (t.closest('#rf')) ST.regMsg = null;
   if (t.closest('#rf')) { if (t.dataset.q) readAnswer(t, reg.answers); else if (t.name === 'first' || t.name === 'last') { reg[t.name] = t.value; reg.typed = true; } else if (t.dataset.rself) { reg.self = {...(reg.self || {}), [t.dataset.rself]: t.type === 'checkbox' ? (t.checked ? 1 : 0) : Number(t.value)}; }
     else if (t.dataset.rkid) { const k = t.dataset.rkid, j = Number(t.dataset.j), a = [...(reg.kidCounts?.[k] || [])]; while (a.length <= j) a.push(0); a[j] = t.type === 'checkbox' ? (t.checked ? 1 : 0) : Number(t.value); reg.kidCounts = {...(reg.kidCounts || {}), [k]: a}; }
