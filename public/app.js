@@ -148,7 +148,7 @@ async function main() {
   initSetupBar({open: () => ST.tab === 'setup' && ST.drawn === 'setup' && !!D && D._cid === ST.cid, dirty: setupDirty, home: () => `#/c/${ST.cid}/setup`});
   if (DEMO) { $('#demo').hidden = false; seedDemo(); }
   let bugSub = null;
-  netBanner();
+  netBanner(); if (db.stuck) stuckNote(db.stuck);
   db.onAuth(u => { window.sbUp?.(); user = u; watchTeam(); watchMine(u); ST.profile = undefined; ST.cars = undefined; if (u) syncClock(); bugSub?.(); bugSub = null; clearSubs(); who(); if (u?.admin) bugSub = watchBugCount(n => setTopCount('bugn', n)); route(); });
   addEventListener('hashchange', () => { if (mayLeaveSetup()) route(); });
 }
@@ -1394,6 +1394,13 @@ function netBanner() {
   else if (!n.hidden && n.classList.contains('off')) { n.className = 'net on'; n.textContent = 'Back online. Syncing your changes\u2026'; setTimeout(() => { if (navigator.onLine) n.hidden = true; }, 3500); }
 }
 addEventListener('online', netBanner); addEventListener('offline', netBanner);
+// The browser's saved storage didn't answer, so the app opened without it (lib/store.js).
+function stuckNote({signIn}) {
+  blog('storage not answering' + (signIn ? ', sign-in too' : ''));
+  const d = document.createElement('div'); d.id = 'stucknote'; d.className = 'net upd'; d.setAttribute('role', 'status');
+  d.innerHTML = `This browser\u2019s saved data isn\u2019t answering, so the app opened without it.${signIn ? ' You may need to sign in again.' : ''} Changes made with no signal are lost if you close this page. Quitting the browser and opening it again may fix it. <button class="btn sm">OK</button>`;
+  d.querySelector('button').onclick = () => d.remove(); document.body.prepend(d);
+}
 // ---------- new version check ----------
 // A page left open keeps running the code it loaded. Every minute (and when the page comes back) ask for the current build;
 // if it changed, show a reload banner. It never reloads by itself, so a run in progress is never lost.

@@ -1,4 +1,5 @@
 import {firebaseConfig} from '../config.js';
+import {answers, hideStorage} from './storecheck.js';
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
 // Like Firestore's merge: nested maps merge key by key; arrays and other values replace.
 const isMap = v => v && typeof v === 'object' && !Array.isArray(v);
@@ -10,14 +11,30 @@ export const S = () => impl;
 
 // ---------- Firebase ----------
 export function roomToSave() { try { localStorage.setItem('sb_room', 'x'.repeat(4000)); localStorage.removeItem('sb_room'); return true; } catch (e) { return false; } }
+// In Safari and on phones, Firebase loads its Google sign-in window before it says who is signed in, and waits up to a minute for it.
+// Give it 4 s at the start, then open the app; it keeps loading for when someone taps Sign in with Google.
+function quickStart(Resolver) {
+  let first = true;
+  return class extends Resolver {
+    _initialize(auth) {
+      const p = super._initialize(auth); if (!first) return p;
+      first = false; return Promise.race([p, new Promise((_, no) => setTimeout(no, 4000, new Error('slow')))]);
+    }
+  };
+}
 async function firebase() {
-  const [{initializeApp}, A, F] = await Promise.all([
-    import(FB + 'firebase-app.js'), import(FB + 'firebase-auth.js'), import(FB + 'firebase-firestore.js')]);
-  const app = initializeApp(firebaseConfig), auth = A.getAuth(app);
+  const [{initializeApp}, A, F, signInOk, beatOk, dataOk] = await Promise.all([
+    import(FB + 'firebase-app.js'), import(FB + 'firebase-auth.js'), import(FB + 'firebase-firestore.js'),
+    answers('firebaseLocalStorageDb'), answers('firebase-heartbeat-database'), answers(`firestore/[DEFAULT]/${firebaseConfig.projectId}/main`)]);
+  // Storage that doesn't answer: open without it. A stuck sign-in store means signing in again; a stuck data store only means no saved copy.
+  const signInStuck = !signInOk || !beatOk, stuck = signInStuck || !dataOk;
+  if (signInStuck) hideStorage();
+  const app = initializeApp(firebaseConfig), auth = A.initializeAuth(app, {
+    persistence: [A.indexedDBLocalPersistence, A.browserLocalPersistence, A.browserSessionPersistence], popupRedirectResolver: quickStart(A.browserPopupRedirectResolver)});
   // Keep a copy of the data on the device so judges and check-in keep working with no signal; writes sync when back online.
   // That needs room on the phone. With storage full or blocked, Firestore stops for good at its first write (a blank page), so
   // keep the data in memory instead: everything works, but changes made with no signal are lost if the page is closed.
-  let db; try { db = F.initializeFirestore(app, {localCache: roomToSave() ? F.persistentLocalCache({tabManager: F.persistentMultipleTabManager()}) : F.memoryLocalCache()}); } catch (e) { db = F.getFirestore(app); }
+  let db; try { db = F.initializeFirestore(app, {localCache: !stuck && roomToSave() ? F.persistentLocalCache({tabManager: F.persistentMultipleTabManager()}) : F.memoryLocalCache()}); } catch (e) { db = F.getFirestore(app); }
   // Storage that fills up while the app is open stops Firestore the same way; a reload gets past it.
   const dead = x => { if (x?.name === 'QuotaExceededError' || /FIRESTORE.*INTERNAL ASSERTION FAILED/.test(String(x?.message || x || ''))) dispatchEvent(new CustomEvent('sb-store-dead')); };
   addEventListener('error', e => dead(e.error || e.message)); addEventListener('unhandledrejection', e => dead(e.reason));
@@ -30,7 +47,7 @@ async function firebase() {
   const soft = (pr, p) => Promise.race([track(pr, p), new Promise(r => setTimeout(r, 1500))]);
   const ref = p => { const s = p.split('/'); return s.length % 2 ? F.collection(db, p) : F.doc(db, p); };
   return {
-    demo: false,
+    demo: false, stuck: stuck && {signIn: signInStuck},
     async onAuth(cb) {
       if (A.isSignInWithEmailLink(auth, location.href)) {
         let email = localStorage.getItem('rcc_email') || await (await import('./ask.js')).ask({title: 'Finish signing in', message: 'Confirm the email you asked for the sign-in link with:', placeholder: 'name@example.com', ok: 'Sign in'});
