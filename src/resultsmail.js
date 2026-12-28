@@ -15,6 +15,7 @@ import {hasSA, getDoc, listDocs, patchDoc} from './gfs.js';
 import {withEmails} from '../public/lib/contacts.js';
 import {sendOne} from './push.js';
 import {mailPlan, personEmail, holdUntil, awardLabel, winKey} from '../public/lib/resultsmail.js';
+import {practiceTitle} from '../public/lib/practice.js';
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
 const base = env => `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/`;
 const BATCH = 100, LOCK = 3 * 60e3, GIVE_UP = 3 * 864e5;
@@ -116,7 +117,7 @@ async function sendOut(env, cid, site, now, budget) {
       const subs = g.uids.flatMap(u => Object.values(pushes.find(x => x.id === u)?.subs || {})).filter(s => s?.endpoint && /^https:\/\//.test(s.endpoint)).slice(0, 3);
       if (budget.left - subs.length < 2) break;
       use(subs.length);
-      for (const s of subs) { try { await sendOne(env, s, {title: `You won ${awardLabel(d.c, g.prizes[0])}!`, body: `${g.prizes.map(p => p.title).join(' + ').slice(0, 120)}. Tap to see your prize.`, tag: 'prize-' + cid, url: `${site}/#/me`}); } catch (e) {} }
+      for (const s of subs) { try { await sendOne(env, s, {title: practiceTitle(d.c, `You won ${awardLabel(d.c, g.prizes[0])}!`), body: `${g.prizes.map(p => p.title).join(' + ').slice(0, 120)}. Tap to see your prize.`, tag: 'prize-' + cid, url: `${site}/#/me`}); } catch (e) {} }
       alerted.push(g.id); left--;
     }
   }

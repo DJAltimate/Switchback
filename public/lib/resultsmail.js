@@ -5,6 +5,7 @@
 import {rankClass, fmtTime} from './scoring.js';
 import {engraveText} from './engrave.js';
 import {tzOf, eventDays, localMs, fmtDays} from './regwindow.js';
+import {practiceNote} from './practice.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const ord = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
 const className = (c, id) => (c.classes || []).find(k => k.id === id)?.name || '';
@@ -18,7 +19,7 @@ const DAY = 864e5, SOON = 2 * 3600e3;
 // starts a new day at midnight UTC, which is 6 PM Central in winter but 7 PM in summer, so when that moment falls within
 // two hours after 6 PM they wait for it. Returns the time to send at, or 0 for right away.
 export function holdUntil(c, now = Date.now()) {
-  const tz = tzOf(c), {start, end} = eventDays(c); if (!start) return 0;
+  const tz = tzOf(c), {start, end} = eventDays(c); if (!start || c.practice) return 0;   // practice: see them right away
   const today = new Intl.DateTimeFormat('en-CA', {timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date(now));
   if (today < start || today > end) return 0;
   const six = localMs(today, HOLD_UNTIL, tz), reset = Math.ceil(six / DAY) * DAY, at = reset - six <= SOON ? reset : six;
@@ -75,7 +76,7 @@ export function personEmail({c, runs = [], scores = [], codes = {}}, g, site) {
   const note = p => p.handoff === 'picked' ? 'Already picked up. Enjoy!' : p.handoff === 'shipped' ? `Shipped${p.tracking ? ', tracking ' + p.tracking : ''}.` : p.kind === 'egift' && !codes[p.id]?.code ? 'Your code is on its way. It will show in My garage.' : '';
   const ship = g.prizes.some(p => ['ship', 'owed'].includes(p.handoff) && p.kind !== 'egift'), pickup = g.prizes.some(p => (p.handoff || 'pending') === 'pending' && p.kind !== 'egift');
   const podiums = [...new Map(rows.map(x => [x.k.id, x])).values()];
-  const html = `<div style="font-family:system-ui,sans-serif;max-width:620px">
+  const html = `<div style="font-family:system-ui,sans-serif;max-width:620px">${practiceNote(c)}
   ${win ? `<h2>Congratulations, ${esc(theirs ? listOf(kids) : first)}!</h2>
   <p>${theirs ? `Hi ${esc(first)}, here’s what ${esc(who)}` : 'Here’s what you'} won at <b>${esc(c.name)}</b>.</p>
   <h3 style="margin-bottom:6px">${theirs ? 'Prizes' : 'Your prizes'}</h3>

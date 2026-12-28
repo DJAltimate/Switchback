@@ -59,9 +59,11 @@ service cloud.firestore {
     function regOpen(cid) {
       let c = get(/databases/$(database)/documents/contests/$(cid)).data;
       let t = request.time.toMillis();
+      // Practice events (contest.practice, made by admins) also need the invite link opened, and stop before the real contest day.
       return c.get('regMode', '') == '' ? c.get('regOpen', false) == true
         : (c.regMode != 'closed' && (c.get('regUntil', 0) == 0 || t < c.get('regUntil', 0))
-           && (c.regMode == 'open' || (c.get('published', false) == true && (t >= c.get('regFrom', 0) || earlyOk(c, t)))));
+           && (c.regMode == 'open' || (c.get('published', false) == true && (t >= c.get('regFrom', 0) || earlyOk(c, t))))
+           && (c.get('practice', null) == null || (t < c.practice.end && exists(/databases/$(database)/documents/contests/$(cid)/invited/$(request.auth.uid)))));
     }
     // Returning drivers' early window: automatic mode, after regEarlyFrom, for someone on the competition's returning list
     // (returning/{compId}~{email}: from check-in records, or added by an organizer).
@@ -452,9 +454,11 @@ service cloud.firestore {
     match /contests/{cid} {
       allow read: if true;
       // Organizers add events while their competition's plan is in force (see planOk).
-      allow create: if isAdmin() || (isOrg(request.resource.data.get('compId', '')) && planOk(request.resource.data.get('compId', '')));
+      allow create: if isAdmin() || (isOrg(request.resource.data.get('compId', '')) && planOk(request.resource.data.get('compId', ''))
+        && request.resource.data.get('practice', null) == null);
       // Organizers can't move an event to another competition; admins can. Moderators with the voting job open and close voting.
-      allow update: if isAdmin() || (isOrg(resource.data.get('compId', '')) && request.resource.data.get('compId', '') == resource.data.get('compId', ''))
+      allow update: if isAdmin() || (isOrg(resource.data.get('compId', '')) && request.resource.data.get('compId', '') == resource.data.get('compId', '')
+          && request.resource.data.get('practice', null) == resource.data.get('practice', null))
         || (modCan(cid, 'vote') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['vote']))
         // Moderators with the prizes job mark a class's results final (or reopen it) and move a prize down a place;
         // their screen also saves the event's recap (winners and totals) for Home.
@@ -486,6 +490,16 @@ service cloud.firestore {
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['counts', 'wait', 'withdrawn', 'ts', 'email'])
               && request.resource.data.get('email', request.auth.token.email) == request.auth.token.email
               && request.resource.data.counts.size() == 0 && request.resource.data.withdrawn == true);
+        allow delete: if isStaff(cid);
+      }
+      // Practice events: who opened the invite link. The link's code is checked against the event's own (private/invite), so
+      // nobody can join without it, and a replaced link stops working. Whoever joined stays joined.
+      match /invited/{uid} {
+        allow read: if onTeam(cid) || (signedIn() && request.auth.uid == uid);
+        allow create: if signedIn() && request.auth.uid == uid && request.auth.token.email_verified == true
+          && request.resource.data.keys().hasOnly(['code', 'at']) && request.resource.data.code is string && request.resource.data.code.size() >= 16 && request.resource.data.at is number
+          && request.time.toMillis() < get(/databases/$(database)/documents/contests/$(cid)).data.practice.end
+          && request.resource.data.code == get(/databases/$(database)/documents/contests/$(cid)/private/invite).data.code;
         allow delete: if isStaff(cid);
       }
       // Drivers' and judges' emails, and drivers' form answers, apart from their registrations: the person, the organizers, and moderators with

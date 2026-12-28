@@ -5,6 +5,7 @@ import {blog} from './bugs.js';
 import {deckSnd} from './audio.js';
 import {orderChanged} from './lib/schedule.js';
 import {upAlert, soonAlert} from './lib/youth.js';
+import {practiceTitle} from './lib/practice.js';
 let G = {};
 export function initPublish(g) { G = g; }
 // ---- publishing, and phone alerts ----
@@ -48,6 +49,7 @@ function alertsFor(prev, next, sent) {
 async function sendPush(msgs) {
   msgs.forEach(m => blog(`phone alert: ${m.title} (${m.uid.slice(-6)})`));
   if (DEMO) return;
+  msgs = msgs.map(m => ({...m, title: practiceTitle(G.ST.c, m.title)}));
   try { await fetch('/api/push', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: G.ST.cid, idToken: await G.db.idToken(), msgs: msgs.slice(0, 60)})}); } catch (e) {}
 }
 // A new published schedule: redraw, update judges' seat prompts, and tell this driver if their place changed.

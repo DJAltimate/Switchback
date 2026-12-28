@@ -1253,3 +1253,52 @@ test('scores from a judge hold numbers; pictures hold only a picture', async () 
   await assertSucceeds(card('data:image/jpeg;base64,AAAA+/9=')); await assertSucceeds(card(''));
   for (const bad of ['data:image/png;base64,AA" onerror="x', 'https://example.com/a.png', 'data:image/svg+xml;base64,AAAA']) await assertFails(card(bad));
 });
+
+// ---------- practice events ----------
+const CODE = 'abcdefgh12345678';
+async function seedPractice(extra = {}) {
+  await env.withSecurityRulesDisabled(async ctx => { const db = ctx.firestore();
+    const live = (await getDoc(doc(db, 'contests/open'))).data();
+    await setDoc(doc(db, 'contests/prac'), { ...live, published: false, regMode: 'open', regOpen: true, regUntil: 0, practice: { of: 'open', end: NOW + 3600e3, del: NOW + 7200e3 }, ...extra });
+    await setDoc(doc(db, 'contests/prac/private/invite'), { code: CODE, at: NOW });
+  });
+}
+const joinIt = (u, code = CODE, verified = true) => setDoc(d(as(u, verified), `contests/prac/invited/${u.uid}`), { code, at: NOW });
+const signUp = u => setDoc(d(as(u), `contests/prac/entries/${u.uid}`), entry(u));
+test('practice: only someone who opened the invite link can register', async () => {
+  await seedPractice();
+  await assertFails(signUp(users.driver));
+  await assertFails(joinIt(users.driver, 'wrongwrongwrong1'));
+  await assertFails(joinIt(users.driver, CODE, false));
+  await assertFails(setDoc(d(as(users.driver), `contests/prac/invited/${users.driver2.uid}`), { code: CODE, at: NOW }));
+  await assertFails(getDoc(d(as(users.driver), 'contests/prac/private/invite')));
+  await assertSucceeds(joinIt(users.driver));
+  await assertSucceeds(signUp(users.driver));
+  await assertSucceeds(getDoc(d(as(users.driver), `contests/prac/invited/${users.driver.uid}`)));
+  await assertFails(signUp(users.driver2));
+});
+test('practice: a replaced link stops working, and people who joined stay in', async () => {
+  await seedPractice(); await assertSucceeds(joinIt(users.driver));
+  await assertSucceeds(setDoc(d(as(users.admin), 'contests/prac/private/invite'), { code: 'newcode-newcode-1', at: NOW }));
+  await assertFails(joinIt(users.driver2)); await assertSucceeds(signUp(users.driver));
+});
+test('practice: nobody joins or registers once it has closed', async () => {
+  await seedPractice(); await assertSucceeds(joinIt(users.driver));
+  await seedPractice({ practice: { of: 'open', end: NOW - 1000, del: NOW + 1e9 } });
+  await assertFails(joinIt(users.driver2)); await assertFails(signUp(users.driver));
+});
+test('practice: a real event has no invite link, and only admins make or unmake a practice event', async () => {
+  await seedPractice();
+  await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), 'contests/open/private/invite'), { code: CODE, at: NOW }));
+  await assertFails(setDoc(d(as(users.driver), `contests/open/invited/${users.driver.uid}`), { code: CODE, at: NOW }));
+  const practice = { of: 'open', end: NOW + 1e6, del: NOW + 2e6 };
+  await assertFails(setDoc(d(as(users.mod), 'contests/new1'), { compId: 'comp1', name: 'x', practice }));
+  await assertSucceeds(setDoc(d(as(users.mod), 'contests/new1'), { compId: 'comp1', name: 'x' }));
+  await assertFails(updateDoc(d(as(users.mod), 'contests/new1'), { practice }));
+  await assertFails(updateDoc(d(as(users.mod), 'contests/prac'), { practice: null }));
+  await assertSucceeds(updateDoc(d(as(users.mod), 'contests/prac'), { location: 'Shop' }));
+  await assertSucceeds(updateDoc(d(as(users.admin), 'contests/new1'), { practice }));
+});
+test('practice: registering for a real event still needs no invitation', async () => {
+  await assertSucceeds(setDoc(d(as(users.driver2), `contests/open/entries/${users.driver2.uid}`), entry(users.driver2)));
+});

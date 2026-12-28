@@ -127,7 +127,7 @@ async function invDialog(x) {
 let ED = null;
 // Stock follows hand-off: picked up or shipped takes one; going back to not handed out returns it.
 export async function stockOnHandoff(p, next) {
-  if (!p?.inventoryId || !comp()) return {};
+  if (!p?.inventoryId || !comp() || H.ST().c?.practice) return {};
   const item = (H.ST().inv || []).find(x => x.id === p.inventoryId); if (!item) return {};
   const take = TAKEN.includes(next) && !p.stockTaken, give = !TAKEN.includes(next) && p.stockTaken;
   if (!take && !give) return {};

@@ -35,6 +35,7 @@ export async function onPerkEmail({request, env}) {
   if (!perks.length) return json({sent: 0});
   if (!env.RESEND_API_KEY || !env.MAIL_FROM) return json({sent: 0, error: 'Email is not set up.'});
   const c = {id: cid, ...fromFirestore(await (await fetch(base(env) + 'contests/' + cid)).json())}, site = new URL(request.url).origin;
+  if (c.practice) return json({sent: 0});   // a practice gives out no real codes
   const r = await fetch('https://api.resend.com/emails', {method: 'POST', headers: {authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json'},
     body: JSON.stringify({from: env.MAIL_FROM, to: [to], subject: `Your discount code${perks.length > 1 ? 's' : ''} from ${c.name}`, html: perkEmail(c, entry, perks, site)})});
   if (!r.ok) return json({sent: 0, error: 'Email service said ' + r.status}, 502);

@@ -14,6 +14,7 @@ import {onPrizeNotify} from './prizenotify.js';
 import {onCrawlagon} from './crawlagon.js';
 import {onQR} from './qrpng.js';
 import {onShare} from './share.js';
+import {onPractice} from './practice.js';
 
 // Static files in ./public are served by Cloudflare. Only /api/* and the /s/* share links reach this Worker.
 export default {
@@ -30,6 +31,7 @@ export default {
     if (url.pathname === '/api/reg-sync' && request.method === 'POST') return onRegSync({request, env});
     if (url.pathname === '/api/reg-changed' && request.method === 'POST') return onRegChanged({request, env}, gfs);
     if (url.pathname.startsWith('/api/backups')) return onBackups({request, env});
+    if (url.pathname === '/api/practice' && request.method === 'POST') return onPractice({request, env});
     if (url.pathname === '/api/results-email' && request.method === 'POST') return onResultsEmail({request, env});
     if (url.pathname === '/api/prize-notify' && request.method === 'POST') return onPrizeNotify({request, env});
     if (url.pathname === '/api/perk-email' && request.method === 'POST') return onPerkEmail({request, env});

@@ -6,6 +6,7 @@
 import {fromFirestore, calAttach} from './confirm.js';
 import {mailLimited} from './signinlink.js';
 import {withEmails} from '../public/lib/contacts.js';
+import {practiceNote} from '../public/lib/practice.js';
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
 const base = env => `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/`;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -30,7 +31,7 @@ export async function onCalendar({request, env}) {
     if (!er.ok) return json({error: 'entry not found'}, er.status === 403 ? 403 : 404);
     const e = {uid, email, ...fromFirestore(await er.json())};
     if (!e.withdrawn || !e.email || await mailLimited(env, uid)) return json({sent: 0});
-    const st = await send(env, e.email, `Cancelled: ${c.name}`, `<div style="font-family:system-ui,sans-serif"><p>You withdrew from <b>${esc(c.name)}</b>, so it's been taken off your calendar.</p><p>Changed your mind? <a href="${site}/#/c/${cid}/register">Register again</a> while registration is open.</p></div>`, calAttach(c, e, cid, site, env, 'CANCEL'));
+    const st = await send(env, e.email, `Cancelled: ${c.name}`, `<div style="font-family:system-ui,sans-serif">${practiceNote(c)}<p>You withdrew from <b>${esc(c.name)}</b>, so it's been taken off your calendar.</p><p>Changed your mind? <a href="${site}/#/c/${cid}/register">Register again</a> while registration is open.</p></div>`, calAttach(c, e, cid, site, env, 'CANCEL'));
     return json({sent: st >= 200 && st < 300 ? 1 : 0});
   }
   // update: organizers only (drivers' emails are readable only by them and moderators allowed to see emails)
@@ -43,7 +44,7 @@ export async function onCalendar({request, env}) {
   const list = withEmails(...all).map(e => ({...e, uid: e.id})).filter(e => !e.withdrawn && e.email).sort((a, b) => a.uid.localeCompare(b.uid)), slice = list.slice(from, from + PAGE);
   let sent = 0, error = '';
   for (const e of slice) {
-    const st = await send(env, e.email, `Updated: ${c.name}`, `<div style="font-family:system-ui,sans-serif"><p>The date, time or place for <b>${esc(c.name)}</b> changed. The attached invite updates it on your calendar.</p><p><a href="${site}/#/c/${cid}/info">See the event</a></p></div>`, calAttach(c, e, cid, site, env, 'REQUEST'));
+    const st = await send(env, e.email, `Updated: ${c.name}`, `<div style="font-family:system-ui,sans-serif">${practiceNote(c)}<p>The date, time or place for <b>${esc(c.name)}</b> changed. The attached invite updates it on your calendar.</p><p><a href="${site}/#/c/${cid}/info">See the event</a></p></div>`, calAttach(c, e, cid, site, env, 'REQUEST'));
     if (st >= 200 && st < 300) sent++; else if (st === 429) { error = 'The email plan’s daily limit is reached. Press Send again tomorrow.'; break; } else error = 'Email service said ' + st;
   }
   const next = from + PAGE < list.length && !error.includes('limit') ? from + PAGE : null;

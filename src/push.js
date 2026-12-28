@@ -7,6 +7,7 @@
 import {fromFirestore} from './confirm.js';
 import {upAlert} from '../public/lib/youth.js';
 import {inLiveHours} from '../public/lib/regwindow.js';
+import {practiceTitle} from '../public/lib/practice.js';
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
 const enc = new TextEncoder();
 export const b64u = {
@@ -129,7 +130,7 @@ export async function onPushCalled({request, env}, fs) {
   const push = await fs.getDoc(env, `contests/${cid}/push/${run.uid}`);
   const course = (c?.courses || []).find(x => x.id === run.courseId)?.name || 'the course';
   const subs = Object.values(push?.subs || {}).filter(s => s?.endpoint && s.keys?.p256dh && s.keys?.auth && /^https:\/\//.test(s.endpoint));
-  const url = `${new URL(request.url).origin}/#/c/${cid}/schedule`, msg = {...upAlert({...run, display: String(run.display || '').slice(0, 80)}, course), tag: 'run-' + runId, url};
+  const url = `${new URL(request.url).origin}/#/c/${cid}/schedule`, msg = {...upAlert({...run, display: String(run.display || '').slice(0, 80)}, course), tag: 'run-' + runId, url}; msg.title = practiceTitle(c, msg.title);
   let sent = 0, failed = 0;
   for (const s of subs.slice(0, 5)) { try { const st = await sendOne(env, s, msg); if (st >= 200 && st < 300) sent++; else failed++; } catch (e) { failed++; } }
   return json({sent, failed});

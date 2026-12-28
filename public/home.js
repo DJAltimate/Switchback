@@ -6,12 +6,14 @@ import {applyPlan} from './prizes.js';
 import {listOrder} from './lib/recap.js';
 import {doneOr, latestHTML} from './recapcard.js';
 import {nextEventBox, followNext, stopNext} from './nextevent.js';
+import {takeEvents, practiceHome} from './practice.js';
 let G = {};
 export function initHome(g) { G = g; }
 // ---------- contest list ----------
-// All events are watched once, for the home page and competition pages.
+// All events are watched once, for the home page and competition pages. Practice events are taken out here (practice.js).
 let CONTESTS = null; const contestListeners = new Set();
-function watchContests() { G.db.watch('contests', cs => { CONTESTS = cs; contestListeners.forEach(f => { try { f(cs); } catch (e) {} }); }); }
+function watchContests() { G.db.watch('contests', cs => { CONTESTS = takeEvents(cs); tellContests(); }); }
+function tellContests() { contestListeners.forEach(f => { try { f(CONTESTS); } catch (e) {} }); }
 function onContests(f) { contestListeners.add(f); return () => contestListeners.delete(f); }
 function listPage() {
   const draw = () => {
@@ -30,6 +32,7 @@ function listPage() {
       ${groups.map(g => `<div class="compgrp"><div class="row" style="justify-content:space-between;align-items:baseline"><h2><a href="#/k/${g.k.id}">${G.esc(g.k.name)}</a></h2>${mine.includes(g.k) ? `<a class="btn sm" href="#/k/${g.k.id}">Manage</a>` : ''}</div>${compHTML(g)}</div>`).join('')}
       ${loose.length ? `${groups.length ? '<h2>Other events</h2>' : ''}${loose.map(doneOr(card)).join('')}` : ''}
       ${!vis.length && !groups.length ? '<div class="empty">No events yet.</div>' : ''}
+      ${practiceHome()}
       ${G.user?.admin ? '<button class="btn pri" data-a="newc">+ New event</button> ' : ''}${latest ? `</div>${latest}</div>` : ''}
       <div class="card applycta"><b>Run RC crawling events?</b> Set up your own competition on Switchback: registration, check-in, judging and live results. <a href="#/apply">Apply to run a competition</a></div>`;
     followNext(G, () => CONTESTS);
@@ -52,4 +55,4 @@ async function newContest(base = {}, from = '') {
   location.hash = `#/c/${id}/setup`;
 }
 
-export {CONTESTS, watchContests, onContests, listPage, newContest};
+export {CONTESTS, watchContests, tellContests, onContests, listPage, newContest};

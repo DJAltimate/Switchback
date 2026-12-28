@@ -238,7 +238,7 @@ async function numberCheck(c, counts, self, kidCounts, carsFor, kidIds, kidNames
       (kidCounts[k.id] || []).forEach((n, j) => { for (let t = 0; t < (Number(n) || 0); t++) if (kidIds[j]) one(`k${j}_${t}`, `${G.user.uid}#kid:${kidIds[j]}`, `${kidNames[j] || 'Youth driver'} (${name})`); });
     } catch (e) { return String(e); }
   }
-  if (!c.compId) return [];
+  if (!c.compId || c.practice) return [];   // practice events reserve no numbers
   const list = wanted(slots), clash = clashes(list);
   if (clash.length) { const [cid, num] = clash[0].split('~'); return `Two of your drivers would both race #${num} in ${comp.classes.find(x => x.id === cid)?.name || 'one class'}. Each driver in a class needs their own number.`; }
   for (const s of list) {
@@ -303,7 +303,7 @@ async function submitOnce(st) {
     if (now) { Object.assign(split, {fit: now.counts, wait: now.wait}); Object.assign(entry, now); }
     clearTimeout(slow); if (r.cid === cid) { r.base = deskKey(entry); r.was = sent; }   // unless they've opened another event's form
     await ssSaveFromForm(G.user.uid, entry, ssSnap, st).catch(e => G.toast('Show and Shine entry not saved: ' + e.message));
-    saveTruckNumbers(classNums);
+    if (!c.practice) saveTruckNumbers(classNums);
     if (st.newKids?.length) { const kids = [...(st.profile?.kids || []), ...st.newKids].slice(-12); st.newKids = []; saveProfile(G.user.uid, {kids}).catch(() => {}); st.profile = {...(st.profile || {}), kids}; }
     if (!st.profile?.first || st.profile.first !== r.first.trim() || st.profile.last !== r.last.trim()) { saveProfile(G.user.uid, {first: r.first.trim(), last: r.last.trim()}).catch(() => {}); st.profile = {...(st.profile || {}), first: r.first.trim(), last: r.last.trim()}; }
     syncReg(G, cid, G.user.uid);   // already checked in: runs follow the change, and the check-in desk hears about it

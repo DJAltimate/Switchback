@@ -107,6 +107,7 @@ export async function onSponsorNudge({request, env}) {
   if (!env.RESEND_API_KEY || !env.MAIL_FROM) return json({error: 'Email is not set up.'});
   const u = await who(env, idToken); if (!u?.email) return json({error: 'not signed in'}, 401);
   const c = await getDoc(env, 'contests/' + cid); if (!c?.compId) return json({error: 'event not found'}, 404);
+  if (c.practice) return json({error: 'Practice events don\u2019t email sponsors.'}, 400);
   const admin = await getDoc(env, 'admins/' + u.localId);
   if (!admin && !(await organizerEmails(env, c.compId).catch(() => [])).includes(u.email.toLowerCase())) return json({error: 'organizers only'}, 403);
   const now = Date.now(), today = localDate(now, TZ);

@@ -4,6 +4,7 @@
 import {fmtDays} from '../public/lib/regwindow.js';
 import {icsText, icsMany, calEvents, b64} from '../public/lib/ics.js';
 import {kidName} from '../public/lib/youth.js';
+import {practiceNote} from '../public/lib/practice.js';
 import {mailLimited} from './signinlink.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function fromFS(v) {
@@ -36,7 +37,7 @@ export function buildEmail(contest, entry, site = '', cid = '') {
   const picked = (contest.classes || []).filter(k => entry.counts?.[k.id]), waits = waiting(contest, entry);
   const others = (contest.dates || []).filter(d => d.date).map(d => `${esc(d.label)} ${esc(d.date)}`);
   const dates = (contest.start ? [esc(fmtDays(contest)), ...others] : others).join('<br>');
-  return `<div style="font-family:system-ui,sans-serif;max-width:600px">
+  return `<div style="font-family:system-ui,sans-serif;max-width:600px">${practiceNote(contest)}
   <h2>${picked.length || !waits.length ? `You're registered for ${esc(contest.name)}` : `You're on the waitlist for ${esc(contest.name)}`}</h2>
   <p>Hi ${esc(String(entry.name).split(' ')[0])}, thanks for signing up.</p>
   <p><b>When:</b><br>${dates || 'To be announced'}</p><p><b>Where:</b> ${esc(contest.location)}</p>

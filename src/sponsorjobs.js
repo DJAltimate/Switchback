@@ -4,6 +4,7 @@
 // moderators also get the list of everything not yet made. Prizes marked made or delivered get no reminders.
 import {listDocs, getDoc, patchDoc, organizerEmails} from './gfs.js';
 import {tzOf, fmtDays} from '../public/lib/regwindow.js';
+import {liveOnly} from '../public/lib/practice.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const MARKS = [14, 7, 1];
 const ord = n => ['', '1st', '2nd', '3rd'][n] || n + 'th';
@@ -21,7 +22,7 @@ export function reminderEmail(sponsorName, c, items, days, site) {
 
 export async function sponsorTick(env, now = Date.now()) {
   const site = env.SITE_URL || 'https://events.minirockrumble.com', mailOn = !!(env.RESEND_API_KEY && env.MAIL_FROM), out = {sent: 0, organizer: 0};
-  const cs = (await listDocs(env, 'contests')).filter(c => c.compId);
+  const cs = liveOnly(await listDocs(env, 'contests')).filter(c => c.compId);
   let access = null, comps = {}, sponsors = {};
   for (const c of cs) {
     const tz = tzOf(c), today = localDate(now, tz);

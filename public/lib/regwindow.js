@@ -44,7 +44,8 @@ export function regWindow(c) {
   const o = c?.regOpenAt || {}, cl = c?.regCloseAt || {};
   const from = okDate(o.date) ? localMs(o.date, okTime(o.time) ? o.time : '00:00', tz) : 0;
   const early = okDate(cl.date) ? (okTime(cl.time) ? localMs(cl.date, cl.time, tz) : localMs(nextDay(cl.date), '00:00', tz)) : 0;
-  const until = early && endMs ? Math.min(early, endMs) : (early || endMs);
+  const stop = Number(c?.practice?.end) || 0;   // a practice event stops before the real contest (lib/practice.js)
+  const ends = [early, endMs, stop].filter(Boolean), until = ends.length ? Math.min(...ends) : 0;
   // Returning drivers' early window (auto mode only): opens before everyone else's.
   const ea = c?.regEarlyAt || {}, earlyFrom = okDate(ea.date) ? localMs(ea.date, okTime(ea.time) ? ea.time : '00:00', tz) : 0;
   return {from, until, tz, earlyFrom: earlyFrom && (!from || earlyFrom < from) ? earlyFrom : 0};
@@ -102,7 +103,7 @@ export function regLine(s) {
 // most 4 windows, so the 4th runs to the end of the last day. No contest dates: no list (no limit).
 export const LIVE_BEFORE = 60 * 60e3, LIVE_AFTER = 2 * 60 * 60e3, LIVE_MAX = 4;
 export function liveWins(c) {
-  const {start, end} = eventDays(c); if (!start) return null;
+  const {start, end} = eventDays(c); if (!start || c.practice) return null;   // practice events: alerts any time
   const tz = tzOf(c), timed = okTime(c.dayStart) && okTime(c.dayEnd), wins = [];
   for (let d = start, n = 0; d <= end && n < 60; d = nextDay(d), n++) {
     let f = localMs(d, timed ? c.dayStart : '00:00', tz), u = timed ? localMs(d, c.dayEnd, tz) : localMs(nextDay(d), '00:00', tz);
