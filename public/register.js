@@ -1,5 +1,6 @@
 // Register tab: the registration form, youth and parent details, and saving an entry.
 // Moved out of app.js unchanged; app.js passes in what it owns through G (live getters).
+import {alertSlot, fillAlerts, warmAlerts} from './alertsetup.js';
 import {formAsks} from './firsttime.js';
 import {DEMO} from './lib/store.js';
 import {eventOnly, compClassOf} from './lib/classes.js';
@@ -75,7 +76,7 @@ function register() {
   ${mine && !wd ? (mine.present ? '<p class="sub">You\u2019re checked in. To withdraw now, see the check-in table.</p>' : '<p><button type="button" class="btn warn" data-a="withdraw">Withdraw from this event</button></p>') : ''}<div id="rmsg">${G.ST.regMsg && G.ST.regMsg.cid === G.ST.cid ? G.ST.regMsg.html : ''}</div></form>`;
   if (locked) body.querySelectorAll('[data-rself], [data-rkid], select[name=young], input[name=adult], input[name=parent]').forEach(x => { x.disabled = true; });
   if (quickOn(c)) { liveNumbers(); quickNext(); }
-  regCheck();
+  regCheck(); warmAlerts(c.id || G.ST.cid); fillAlerts();
 }
 const saveButton = (mine, wd) => `<p><button class="btn pri big" type="submit" data-regsave>${mine && !wd ? 'Update registration' : 'Submit registration'}</button></p><p class="sub" id="regsame" role="status" hidden>\u2713 Your registration is up to date. If you change something above, you can update it here.</p>`;
 // Does the form differ from the saved registration? Yes when there's nothing complete to compare it with.
@@ -279,7 +280,7 @@ async function submitOnce(st) {
   const c = st.c, cid = st.cid, msg = G.$('#rmsg'), r = reg;
   // The message sits under the form, below the fold on a phone, so bring it into view.
   // (The form can be redrawn while saving, so the message is found again each time.)
-  const say = html => { const el = G.ST === st && G.$('#rmsg'); if (el) { el.innerHTML = html; el.scrollIntoView({behavior: 'smooth', block: 'center'}); } };
+  const say = html => { const el = G.ST === st && G.$('#rmsg'); if (el) { el.innerHTML = html; fillAlerts(); el.scrollIntoView({behavior: 'smooth', block: 'center'}); } };
   const bad = t => { st.regMsg = null; say(`<div class="note">${G.esc(t)}</div>`); };
   // The check-in desk changed this registration while the form was open: show their version instead of saving over it.
   if (st.mine && deskKey(st.mine) !== r.base) { reg.init = false; st.regMsg = null; register(); return say('<div class="note"><b>The check-in desk just changed your registration.</b> The form now shows their changes. Make yours again if you still need them, then save.</div>'); }
@@ -310,7 +311,7 @@ async function submitOnce(st) {
     let emailed = false;
     if (!DEMO) { try { const res = await fetch('/api/confirm', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({contestId: cid, ...(others ? {more: others.cids} : {}), idToken: await G.db.idToken()})}); emailed = res.ok; } catch (e) {} }
     const waitK = Object.keys(split.wait || {}).map(k => (c.classes.find(x => x.id === k) || {}).name).filter(Boolean);
-    st.regMsg = {cid, html: `<div class="good"><h3>${Object.keys(split.fit).length ? 'You\u2019re in!' : 'You\u2019re on the waitlist'}</h3>${waitK.length ? `<p><b>Waitlist:</b> ${G.esc(waitK.join(', '))} ${waitK.length > 1 ? 'are' : 'is'} full. You\u2019re in line and will be moved in automatically, with an email, if a spot opens.</p>` : ''}${lostHTML([...lost, ...(others?.lost || [])])}${others ? others.html : ''}${emailed ? 'A confirmation email with your class rules is on its way.' : DEMO ? '(Demo: an email would be sent here.)' : 'We could not send the confirmation email, but your entry is saved.'}${emailed ? ' It includes a calendar invite.' : ''}${G.ST === st ? calButtons({...entry, uid: G.user.uid}) : ''}</div>`};
+    st.regMsg = {cid, html: `<div class="good"><h3>${Object.keys(split.fit).length ? 'You\u2019re in!' : 'You\u2019re on the waitlist'}</h3>${waitK.length ? `<p><b>Waitlist:</b> ${G.esc(waitK.join(', '))} ${waitK.length > 1 ? 'are' : 'is'} full. You\u2019re in line and will be moved in automatically, with an email, if a spot opens.</p>` : ''}${lostHTML([...lost, ...(others?.lost || [])])}${others ? others.html : ''}${emailed ? 'A confirmation email with your class rules is on its way.' : DEMO ? '(Demo: an email would be sent here.)' : 'We could not send the confirmation email, but your entry is saved.'}${emailed ? ' It includes a calendar invite.' : ''}${G.ST === st ? calButtons({...entry, uid: G.user.uid}) : ''}</div>${Object.keys(split.fit).length ? alertSlot(cid, c.name, true) : ''}`};
     st.regSaving = false; if (G.ST === st && st.tab === 'register') { register(); say(st.regMsg.html); }
   } catch (e) { st.regSaving = false; bad('Could not save: ' + e.message); }
   finally { clearTimeout(slow); st.regSaving = false; }
