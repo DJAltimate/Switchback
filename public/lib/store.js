@@ -46,6 +46,10 @@ async function firebase() {
   const track = (pr, p = '') => { pending++; ping(); wlog(p, 'sent'); pr.then(() => wlog(p, 'saved'), e => { wlog(p, 'failed', e); dispatchEvent(new CustomEvent('sb-write-error', {detail: e})); }).finally(() => { pending--; ping(); }); return pr; };
   const soft = (pr, p) => Promise.race([track(pr, p), new Promise(r => setTimeout(r, 1500))]);
   const ref = p => { const s = p.split('/'); return s.length % 2 ? F.collection(db, p) : F.doc(db, p); };
+  const listen = (p, cb, refused = () => {}) => {
+    const r = ref(p);
+    return F.onSnapshot(r, s => cb(r.type === 'collection' || s.docs ? s.docs.map(d => ({id: d.id, ...d.data()})) : (s.exists() ? {id: s.id, ...s.data()} : null)), e => { console.warn(p, e.code); if (e.code === 'permission-denied') refused(); });
+  };
   return {
     demo: false, stuck: stuck && {signIn: signInStuck},
     async onAuth(cb) {
@@ -85,9 +89,13 @@ async function firebase() {
     },
     signOut: () => A.signOut(auth),
     idToken: () => auth.currentUser.getIdToken(),
-    watch(p, cb) {
-      const r = ref(p);
-      return F.onSnapshot(r, s => cb(r.type === 'collection' || s.docs ? s.docs.map(d => ({id: d.id, ...d.data()})) : (s.exists() ? {id: s.id, ...s.data()} : null)), e => console.warn(p, e.code));
+    watch(p, cb) { return listen(p, cb); },
+    // A feed the server refuses until something this phone is still saving arrives (a judge's PIN). A refused feed never comes
+    // back by itself, so ask again: after 1, 2, 3, 4, then every 5 seconds, for about two minutes.
+    watchRetry(p, cb) {
+      let off = null, t = null, n = 0, ended = false;
+      const go = () => { off = listen(p, cb, () => { if (!ended && n < 26) t = setTimeout(go, Math.min(1000 * ++n, 5000)); }); };
+      go(); return () => { ended = true; clearTimeout(t); off?.(); };
     },
     // A collection filtered on one field, for collections people may only read their own documents of.
     watchWhere(p, field, value, cb) {
@@ -187,6 +195,7 @@ function demo() {
     async idToken() { return 'demo'; },
     pending: () => 0, async clockOffset() { return {o: 0, rtt: 0}; },
     async list(p) { return Object.keys(data).filter(k => k.startsWith(p + '/') && !k.slice(p.length + 1).includes('/')).map(k => ({id: k.split('/').pop(), ...data[k]})); },
+    watchRetry(p, cb) { return this.watch(p, cb); },
     watchWhere(p, field, value, cb) { return this.watch(p, l => cb(l.filter(x => x[field] === value))); },
     watch(p, cb) { const f = () => cb(isCol(p) ? kids(p) : (data[p] ? {id: p.split('/').pop(), ...data[p]} : null)); subs.add(f); f(); return () => subs.delete(f); },
     async get(p) { return data[p] ? {id: p.split('/').pop(), ...data[p]} : null; },
