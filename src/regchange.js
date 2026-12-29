@@ -8,6 +8,7 @@
 import {syncRuns, changeAlert} from '../public/lib/runmatch.js';
 import {modActive} from '../public/lib/roles.js';
 import {inLiveHours} from '../public/lib/regwindow.js';
+import {practiceTitle} from '../public/lib/practice.js';
 import {sendOne} from './push.js';
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
 const DESK = ['present', 'tech', 'pay', 'walkin'];
@@ -45,6 +46,7 @@ async function tellStaff(env, fs, c, uid, msg, now) {
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return 0;
   const [phones, team, admins] = await Promise.all([fs.listDocs(env, `contests/${c.id}/push`), fs.teamMembers(env, c.compId), fs.listDocs(env, 'admins')]);
   const emails = new Set(team.filter(m => m.role === 'organizer' || (modActive(m, c.id, now) && DESK.some(p => m.perms?.includes(p)))).map(m => String(m.email).toLowerCase())), boss = new Set(admins.map(a => a.id));
+  msg = {...msg, title: practiceTitle(c, msg.title)};
   const subs = phones.filter(p => p.id !== uid && (boss.has(p.id) || emails.has(String(p.email || '').toLowerCase()))).flatMap(p => Object.values(p.subs || {}).slice(0, 5)).filter(s => s?.endpoint && s.keys?.p256dh && s.keys?.auth && /^https:\/\//.test(s.endpoint)).slice(0, 25);
   const got = await Promise.all(subs.map(s => sendOne(env, s, msg).catch(() => 0)));
   return got.filter(st => st >= 200 && st < 300).length;

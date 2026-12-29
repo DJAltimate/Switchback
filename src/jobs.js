@@ -6,6 +6,7 @@
 //   cron (every 10 min)              results and prizes emails that are due (resultsmail.js), then registration timing (regjobs.js),
 //                                     then multi-date registration (multijobs.js)
 //   cron (every 10 min)              Crawlagon links saved on an event are moved to their own record (courselinks.js)
+//   cron (every 10 min)              practice events are closed and cleaned up (practice.js)
 //   cron (every 10 min), last        contact details are moved to their own records (contacts.js)
 //   cron (nightly)                    back up everything to R2, keep 30 days, and sweep every open registration's waitlist.
 import {digestTick} from './sponsorupdate.js';
@@ -20,6 +21,8 @@ import {resultsTick} from './resultsmail.js';
 import {courseLinksTick} from './courselinks.js';
 import {multiTick} from './multijobs.js';
 import {sponsorTick} from './sponsorjobs.js';
+import {practiceTick} from './practice.js';
+import {practiceNote} from '../public/lib/practice.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
 async function mail(env, to, subject, html) {
@@ -70,7 +73,7 @@ export async function syncContest(env, cid, site, moved = [], uid = '') {
   for (const d of done) {
     if (d.e.id === uid) continue;   // still registering: their confirmation email comes next and says it
     const k = classes.find(x => x.id === d.classId) || {};
-    await mail(env, await emailOf(env, cid, d.e), `You're in: ${k.name} at ${c.name}`, `<div style="font-family:system-ui,sans-serif;max-width:600px"><h2>A spot opened up. You're in!</h2>
+    await mail(env, await emailOf(env, cid, d.e), `You're in: ${k.name} at ${c.name}`, `<div style="font-family:system-ui,sans-serif;max-width:600px">${practiceNote(c)}<h2>A spot opened up. You're in!</h2>
       <p>Hi ${esc(String(d.e.name || '').split(' ')[0])}, you were on the waitlist for <b>${esc(k.name)}</b> at <b>${esc(c.name)}</b>, and a spot opened. You're now entered${d.n > 1 ? ` with ${d.n} drivers` : ''}.</p>
       <p>Entry fees are collected at check-in. If you can't make it any more, please update your registration so the next person can have the spot.</p>
       <p><a href="${site}/#/c/${cid}/register">See your registration</a></p></div>`);
@@ -126,7 +129,7 @@ export async function backupNow(env, why = 'nightly') {
 }
 // The account a sign-in token says it is for. Not checked here: use it only with a request Google checks the token on.
 function uidOf(idToken) { try { return JSON.parse(atob(String(idToken).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).user_id || ''; } catch (e) { return ''; } }
-async function isAdmin(env, idToken) {
+export async function isAdmin(env, idToken) {
   const uid = uidOf(idToken);
   if (!/^[\w-]{1,128}$/.test(uid)) return false;
   const r = await fetch(`https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/admins/${uid}`, {headers: {authorization: 'Bearer ' + idToken}});
@@ -155,8 +158,9 @@ export async function scheduled(event, env, ctx) {
       try { await resultsTick(env, Date.now(), budget); } catch (e) {}
       if (budget.left >= 20) { try { await regTick(env, Date.now(), budget); } catch (e) {} }
       if (budget.cs) { try { await multiTick(env, Date.now(), budget, budget.cs); } catch (e) {} }
-      if (budget.cs) { try { await courseLinksTick(env, budget, budget.cs); } catch (e) {} }
-      if (budget.cs) { try { await tidyTick(env, Date.now(), budget, budget.cs); } catch (e) {} }
+      if (budget.cs) { try { await courseLinksTick(env, budget, budget.all); } catch (e) {} }
+      if (budget.cs) { try { await tidyTick(env, Date.now(), budget, budget.all); } catch (e) {} }
+      if (budget.all) { try { await practiceTick(env, Date.now(), budget, budget.all); } catch (e) {} }
       return;
     }
     if (event.cron === env.CRON_SWEEP || /^30 /.test(event.cron || '')) {

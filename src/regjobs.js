@@ -10,6 +10,7 @@ import {getDoc, listDocs, patchDoc, organizerEmails} from './gfs.js';
 import {listEntries} from './contacts.js';
 import {sendOne} from './push.js';
 import {regState, eventStart, fmtDays, fmtWhen, closeShown, nextDay} from '../public/lib/regwindow.js';
+import {liveOnly} from '../public/lib/practice.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const PAST_EVENTS = 5;          // how many earlier events of the competition to draw drivers from
 const AHEAD = 864e5;            // announced this long before the opening
@@ -38,7 +39,7 @@ export function announceEmail(list, person, site, compName = '', now = Date.now(
 export async function regTick(env, now = Date.now(), budget = {left: 42}) {
   const site = env.SITE_URL || 'https://events.minirockrumble.com', out = {closed: [], announced: []};
   const use = n => { budget.left -= n; return budget.left >= 0; };
-  use(2); const cs = await listDocs(env, 'contests'); budget.cs = cs;   // the sign-in token and the list (multijobs.js reuses it)
+  use(2); const all = await listDocs(env, 'contests'), cs = liveOnly(all); Object.assign(budget, {cs, all});   // the sign-in token and the list (the jobs after this one reuse it); practice events are announced to nobody
   // Older events: their switch goes off after the contest days.
   for (const c of cs) if (!c.regMode && c.regOpen && regState(c, now).why === 'ended' && use(1)) { await patchDoc(env, `contests/${c.id}`, {regOpen: false}); out.closed.push(c.id); }
   const due = cs.filter(c => c.regMode && c.published && c.compId && Number(c.regFrom) && now >= c.regFrom - AHEAD && now - c.regFrom < LATE

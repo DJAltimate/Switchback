@@ -19,7 +19,7 @@ export function initDates(g, h) { G = g; H = h;
     else if (t.matches?.('[data-mwhole]')) { D.whole = t.checked; const s = startPicked(D.list, true); D.list.forEach(x => { if (x.group === 'series' && !D.have[x.c.id] && s.has(x.c.id)) t.checked ? D.picked.add(x.c.id) : D.picked.delete(x.c.id); }); draw(); }
   });
 }
-const choices = c => dateChoices(c, G.contests() || [], {seasonOf: contestSeasonId, seriesOf: contestSeriesId, state: x => regFor(x, G.now()), quick: quickOn, form: formOf, startOf: eventStart});
+const choices = c => c.practice ? [] : dateChoices(c, G.contests() || [], {seasonOf: contestSeasonId, seriesOf: contestSeriesId, state: x => regFor(x, G.now()), quick: quickOn, form: formOf, startOf: eventStart});
 
 // The box, in the new form's classes step (only for someone who isn't registered for this date yet).
 export function datesHTML() {

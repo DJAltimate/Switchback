@@ -15,6 +15,7 @@ import {classUsage, splitRequest, honestWaits} from '../public/lib/waitlist.js';
 import {mapChoices, formKey} from '../public/lib/multidate.js';
 import {totals} from '../public/lib/youth.js';
 import {formOf} from '../public/forms.js';
+import {liveOnly} from '../public/lib/practice.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const AHEAD = 864e5;           // the returning list is made up to a day before the early window
 const PAST = 12;               // earlier events read for check-in records
@@ -95,7 +96,7 @@ export async function multiTick(env, now = Date.now(), budget = {left: 40}, cs =
   const site = env.SITE_URL || 'https://events.minirockrumble.com', out = {returning: 0, converted: 0, added: 0, mailed: 0};
   const use = n => { budget.left -= n; return budget.left >= 0; }, mail = {};
   const tell = (uid, email, name, compId, item) => { if (!email) return; (mail[uid] ||= {email, name, compId, items: []}).items.push(item); };
-  if (!cs) { if (!use(1)) return out; cs = await listDocs(env, 'contests'); }
+  if (!cs) { if (!use(1)) return out; cs = liveOnly(await listDocs(env, 'contests')); }
   const auto = cs.filter(c => c.regMode === 'auto' && c.published && Number(c.regFrom) > 0);
 
   // 1. Returning drivers, from check-in records.

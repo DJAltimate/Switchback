@@ -88,6 +88,16 @@ export async function allDocs(env, budget, keep = () => true) {
   }
   return out;
 }
+// The paths of everything under a document, however deep (names only, 500 a request).
+export async function namesUnder(env, path) {
+  const out = []; let after = null;
+  for (;;) {
+    const q = {structuredQuery: {select: {fields: [{fieldPath: '__name__'}]}, from: [{allDescendants: true}], orderBy: [{field: {fieldPath: '__name__'}}], limit: 500, ...(after ? {startAt: {values: [{referenceValue: after}], before: false}} : {})}};
+    const docs = (await call(env, `${base(env)}/${path}:runQuery`, {method: 'POST', body: JSON.stringify(q)}) || []).filter(r => r.document).map(r => r.document.name);
+    docs.forEach(n => { const p = n.split('/documents/')[1]; if (p.startsWith(path + '/')) out.push(p); });
+    if (docs.length < 500) return out; after = docs[docs.length - 1];
+  }
+}
 // Documents of a collection whose field equals a value (one request, up to `limit`).
 export async function queryEq(env, collection, field, value, limit = 500) {
   const q = {structuredQuery: {from: [{collectionId: collection}], where: {fieldFilter: {field: {fieldPath: field}, op: 'EQUAL', value: toFS(value)}}, limit}};

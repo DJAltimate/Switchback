@@ -9,6 +9,7 @@ import {fromFirestore} from './confirm.js';
 import {withEmails} from '../public/lib/contacts.js';
 import {sendOne} from './push.js';
 import {awardLabel, prizeRow, isTold, winKey} from '../public/lib/resultsmail.js';
+import {practiceNote, practiceTitle} from '../public/lib/practice.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
 const base = env => `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/`;
@@ -24,7 +25,7 @@ async function listAs(env, path, token) {
 export function winnerEmail(c, entry, prizes, codes, site) {
   const first = esc(String(entry.name || '').split(' ')[0] || 'there'), award = awardLabel(c, prizes[0]);
   const ship = prizes.some(p => ['ship', 'owed'].includes(p.handoff)), picked = prizes.every(p => p.handoff === 'picked');
-  return `<div style="font-family:system-ui,sans-serif;max-width:600px">
+  return `<div style="font-family:system-ui,sans-serif;max-width:600px">${practiceNote(c)}
   <h2>Congratulations, you won ${esc(award)}!</h2>
   <p>Hi ${first}, here’s what you won at <b>${esc(c.name)}</b>:</p>
   <table style="border-collapse:collapse;width:100%">${prizes.map(p => prizeRow(c, p, codes[p.id])).join('')}</table>
@@ -65,7 +66,7 @@ export async function onPrizeNotify({request, env}) {
   if (!test && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) {
     for (const {uid, ps} of targets.slice(0, 25)) {
       const subs = Object.values(pushes.find(x => x.id === uid)?.subs || {}).filter(s => s?.endpoint && /^https:\/\//.test(s.endpoint)).slice(0, 3);
-      for (const s of subs) { try { const st = await sendOne(env, s, {title: `You won ${awardLabel(c, ps[0])}!`, body: `${ps.map(p => p.title).join(' + ').slice(0, 120)}. Tap to see your prize.`, tag: 'prize-' + cid, url: `${site}/#/me`}); if (st >= 200 && st < 300) alerts++; } catch (e) {} }
+      for (const s of subs) { try { const st = await sendOne(env, s, {title: practiceTitle(c, `You won ${awardLabel(c, ps[0])}!`), body: `${ps.map(p => p.title).join(' + ').slice(0, 120)}. Tap to see your prize.`, tag: 'prize-' + cid, url: `${site}/#/me`}); if (st >= 200 && st < 300) alerts++; } catch (e) {} }
     }
   }
   // Record what was sent (emails that went out, or alerts when email isn't set up).
