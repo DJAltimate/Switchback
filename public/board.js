@@ -1,6 +1,7 @@
 // Results: the leaderboard, podium, text/CSV export and a driver's shareable result.
 // Moved out of app.js unchanged; app.js passes in what it owns (live contest data, the signed-in person, helpers).
 import {rankClass, fmtTime} from './lib/scoring.js';
+import {isLeft} from './lib/runalerts.js';
 import {prizeLine} from './prizes.js';
 import {resultsMailCard} from './resultsmail.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -64,8 +65,8 @@ function podium(rows) {
 }
 function boardHTML(limit = 99) {
   const c = G.ST().c, out = (c.classes || []).map(k => {
-    const rows = rankClass(G.ST().scores.filter(s => s.classId === k.id));
-    return `<div class="sec">${esc(k.name)}</div>${rows.length ? podium(rows) + (rows.length > 3 ? '<div class="card">' + rows.slice(3, limit).map(r => `<div class="deck row"><b style="width:28px">${r.rank}</b><div class="grow">${esc(G.dn(r))}${r.pointOut ? ' <span class="pill out">OUT</span>' : ''}${r.timedOut ? ' <span class="pill w">time</span>' : ''}</div><b>${r.total}</b><span class="sub" style="width:64px;text-align:right">${fmtTime(r.timeMs)}</span></div>`).join('') + '</div>' : '') : '<div class="card empty">No scores yet</div>'}`;
+    const rows = rankClass(G.ST().scores.filter(s => s.classId === k.id)), gone = limit < 99 ? [] : G.ST().runs.filter(r => r.classId === k.id && isLeft(r));
+    return `<div class="sec">${esc(k.name)}</div>${rows.length ? podium(rows) + (rows.length > 3 ? '<div class="card">' + rows.slice(3, limit).map(r => `<div class="deck row"><b style="width:28px">${r.rank}</b><div class="grow">${esc(G.dn(r))}${r.pointOut ? ' <span class="pill out">OUT</span>' : ''}${r.timedOut ? ' <span class="pill w">time</span>' : ''}</div><b>${r.total}</b><span class="sub" style="width:64px;text-align:right">${fmtTime(r.timeMs)}</span></div>`).join('') + '</div>' : '') : '<div class="card empty">No scores yet</div>'}${gone.length ? `<p class="sub">Did not run: ${gone.map(r => esc(G.dn(r))).join(', ')}</p>` : ''}`;
   }).join('');
   return out || '<div class="empty">No classes yet.</div>';
 }

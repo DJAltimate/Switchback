@@ -113,3 +113,9 @@ export async function commit(env, ops) {
   const writes = ops.map(o => o.del ? {delete: name(o.del), ...only(o)} : o.patch ? {update: {name: name(o.patch), fields: toFS(o.data || {}).mapValue.fields}, updateMask: {fieldPaths: [...Object.keys(o.data || {}), ...(o.remove || [])]}, ...(o.updateTime ? {currentDocument: {updateTime: o.updateTime}} : {})} : {update: {name: name(o.set), fields: toFS(o.data).mapValue.fields}, ...only(o)});
   return call(env, `${base(env)}:commit`, {method: 'POST', body: JSON.stringify({writes})});
 }
+// Documents of one subcollection (of the document at parent) whose field is one of these values.
+export async function queryIn(env, parent, collection, field, values, limit = 50) {
+  const q = {structuredQuery: {from: [{collectionId: collection}], where: {fieldFilter: {field: {fieldPath: field}, op: 'IN', value: toFS(values)}}, limit}};
+  const rows = await call(env, `${base(env)}/${parent}:runQuery`, {method: 'POST', body: JSON.stringify(q)});
+  return (rows || []).filter(r => r.document).map(r => ({id: r.document.name.split('/').pop(), _updateTime: r.document.updateTime, ...fromFirestore(r.document)}));
+}

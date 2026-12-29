@@ -799,7 +799,24 @@ service cloud.firestore {
         allow write: if isStaff(cid);
       }
       // Public live boards (on deck, spots left): kept up to date by whoever on the team has the screen open.
-      match /live/{doc}  { allow read: if true; allow write: if onTeam(cid); }
+      // live/start = the contest was started ({at, by, name}): run alerts go out from then on, so only organizers, and in
+      // competition hours moderators who call drivers or manage run order, may write it.
+      match /live/{doc} {
+        allow read: if true;
+        allow write: if doc != 'start' ? onTeam(cid) : (isStaff(cid) || ((modCan(cid, 'calls') || modCan(cid, 'order')) && inHours(cid)));
+      }
+      // A called driver's answer: on my way ('way') or needs a little more time ('time'). Only for their own run, while it is
+      // called, and tied to that call.
+      match /replies/{rid} {
+        allow get: if isJudge(cid) || onTeam(cid) || (signedIn() && (resource == null || resource.data.uid == request.auth.uid));
+        allow list: if isJudge(cid) || onTeam(cid);
+        allow create, update: if signedIn() && request.resource.data.keys().hasOnly(['uid', 'a', 'at', 'calledAt'])
+          && request.resource.data.uid == request.auth.uid && request.resource.data.a in ['way', 'time'] && request.resource.data.at is number
+          && get(/databases/$(database)/documents/contests/$(cid)/runs/$(rid)).data.uid == request.auth.uid
+          && get(/databases/$(database)/documents/contests/$(cid)/runs/$(rid)).data.state == 'called'
+          && get(/databases/$(database)/documents/contests/$(cid)/runs/$(rid)).data.calledAt == request.resource.data.calledAt;
+        allow delete: if isStaff(cid);
+      }
       // Activity log: every staff action, by name. Anyone on the team adds their own lines; nobody edits or deletes them.
       match /activity/{id} {
         allow read: if isStaff(cid);

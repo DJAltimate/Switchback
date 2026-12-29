@@ -1302,3 +1302,30 @@ test('practice: a real event has no invite link, and only admins make or unmake 
 test('practice: registering for a real event still needs no invitation', async () => {
   await assertSucceeds(setDoc(d(as(users.driver2), `contests/open/entries/${users.driver2.uid}`), entry(users.driver2)));
 });
+
+test('contest start: organizers any time; moderators with calls or run order in competition hours; nobody else', async () => {
+  const start = u => setDoc(d(as(u), 'contests/open/live/start'), { at: NOW, by: u.uid, name: 'x' });
+  await assertSucceeds(start(users.mod)); await assertSucceeds(start(users.admin));
+  await assertSucceeds(start(users.marshal));
+  for (const u of [users.desk, users.judge, users.driver, users.otherMod, users.expired]) await assertFails(start(u));
+  await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), 'contests/open'), { liveWins: [{ f: NOW - 9e6, u: NOW - 8e6 }] }));
+  await assertFails(start(users.marshal), 'after hours'); await assertSucceeds(start(users.mod));
+  await assertSucceeds(getDoc(d(anon(), 'contests/open/live/start')));
+});
+test('on my way: a driver answers their own call, and only judges and the team see the others', async () => {
+  const run = (id, o) => env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), 'contests/open/runs/' + id), { uid: users.driver.uid, classId: 'k', state: 'called', calledAt: 500, ...o }));
+  await run('rA', {}); await run('rB', { uid: users.driver2.uid }); await run('rC', { state: 'waiting' });
+  const say = (u, id, o = {}) => setDoc(d(as(u), 'contests/open/replies/' + id), { uid: u.uid, a: 'way', at: NOW, calledAt: 500, ...o });
+  await assertSucceeds(getDoc(d(as(users.driver), 'contests/open/replies/rA')), 'before there is an answer');
+  await assertSucceeds(say(users.driver, 'rA')); await assertSucceeds(say(users.driver, 'rA', { a: 'time' }));
+  await assertFails(say(users.driver, 'rB'), 'someone else\u2019s run'); await assertFails(say(users.driver, 'rC'), 'not called');
+  await assertFails(say(users.driver, 'rA', { calledAt: 400 }), 'an earlier call'); await assertFails(say(users.driver, 'rA', { a: 'hi' })); await assertFails(say(users.driver, 'rA', { note: 'x' }));
+  await assertSucceeds(getDoc(d(as(users.driver), 'contests/open/replies/rA'))); await assertFails(getDoc(d(as(users.driver2), 'contests/open/replies/rA')));
+  await assertSucceeds(getDocs(collection(as(users.marshal), 'contests/open/replies'))); await assertFails(getDocs(collection(as(users.driver), 'contests/open/replies')));
+});
+test('no-shows: a judge can swap runs, send one to the end and call the next', async () => {
+  await env.withSecurityRulesDisabled(async ctx => { for (const [id, uid, state] of [['nA', 'driver1', 'called'], ['nB', 'driver2', 'waiting']]) await setDoc(doc(ctx.firestore(), 'contests/open/runs/' + id), { uid, classId: 'k', state, seq: 1, present: true, paid: true, tech: true }); });
+  const db = as(users.judge), b = writeBatch(db);
+  b.update(doc(db, 'contests/open/runs/nA'), { state: 'waiting', seq: 9, pinOrder: false, skips: 1, missed: 1, missedAt: NOW, missOpen: true }); b.update(doc(db, 'contests/open/runs/nB'), { state: 'called', calledAt: NOW, missOpen: false });
+  await assertSucceeds(b.commit());
+});

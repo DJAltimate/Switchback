@@ -40,14 +40,14 @@ function schedHTML(rows, staff) {
   </div>`).join('');
   const filters = `<div class="row schedf"><span class="sub">Course</span><button class="chip ${fc ? '' : 'on'}" data-a="schedc" data-v="">All</button>${(c.courses || []).map(co => `<button class="chip ${fc === co.id ? 'on' : ''}" data-a="schedc" data-v="${co.id}">${G.esc(co.name)}</button>`).join('')}
     ${!staff && G.user && rows.some(r => G.isMe(r.uid)) ? `<span class="sub" style="margin-left:8px">Show</span><button class="chip ${G.ST.schedMine ? '' : 'on'}" data-a="schedmine" data-v="" aria-pressed="${G.ST.schedMine ? 'false' : 'true'}">Everyone</button><button class="chip ${G.ST.schedMine ? 'on' : ''}" data-a="schedmine" data-v="1" aria-pressed="${G.ST.schedMine ? 'true' : 'false'}">My runs</button>` : ''}</div>`;
-  const empty = G.ST.runs.length && G.ST.runs.every(r => r.state === 'done' || r.state === 'noshow') ? `All runs are finished. <a href="#/c/${G.ST.cid}/results">See the results</a>.` : 'No runs on the schedule yet. Runs appear once the driver is checked in, teched and paid.';
+  const empty = G.ST.runs.length && G.ST.runs.every(r => r.state === 'done' || r.state === 'noshow' || r.left) ? `All runs are finished. <a href="#/c/${G.ST.cid}/results">See the results</a>.` : 'No runs on the schedule yet. Runs appear once the driver is checked in, teched and paid.';
   return filters + `<div class="sched ${staff ? 'staff' : ''} slots${slots}">${body || `<div class="muted" style="padding:12px">${empty}</div>`}</div>`;
 }
 function notReady() {
   const free = G.freeRunIds(), cls = id => (G.ST.c.classes.find(k => k.id === id) || {}).name || '';
   // A class pointing at a course that no longer exists (or none) would drop its runs from the schedule without a word.
   const onCourse = r => (G.ST.c.courses || []).some(co => co.id === r.courseId);
-  const list = G.runsNow().filter(r => r.state === 'waiting').map(r => ({r, miss: [...G.checkStatus(r, free), ...(onCourse(r) ? [] : ['no course: pick one for this class in Setup'])]})).filter(x => x.miss.length)
+  const list = G.runsNow().filter(r => r.state === 'waiting' && !r.left).map(r => ({r, miss: [...G.checkStatus(r, free), ...(onCourse(r) ? [] : ['no course: pick one for this class in Setup'])]})).filter(x => x.miss.length)
     .concat((G.ST.entries || []).flatMap(e => G.lateSlots(e).map(s => ({r: {display: s.label, classId: s.k.id}, miss: ['added after check-in: tick it on Check-in']}))));
   if (!list.length) return '';
   return `<details class="card"><summary><b>${list.length} run${list.length > 1 ? 's' : ''} not on the schedule yet</b> <span class="sub">\u00b7 they join when the driver is marked present, teched and paid on Check-in</span></summary>
@@ -108,7 +108,7 @@ async function reorderCourse(list, movedId) {
   const row = G.schedRows().find(x => x.id === movedId), moved = G.ST.runs.find(r => r.id === movedId);
   await Promise.all(runs.map((r, i) => {
     const d = r.seq !== seqs[i] ? {seq: seqs[i]} : {};
-    if (r.id === movedId) { d.pinOrder = true; if (!moved.judgesPinned && row?.judges?.some(Boolean)) { d.judges = row.judges; d.judgesPinned = true; } }
+    if (r.id === movedId) { d.pinOrder = true; d.movedAt = G.now(); if (!moved.judgesPinned && row?.judges?.some(Boolean)) { d.judges = row.judges; d.judgesPinned = true; } }
     return Object.keys(d).length ? G.db.set(`contests/${G.ST.cid}/runs/${r.id}`, d) : null;
   }));
   G.ST.drawn = null; G.draw(G.ST.tab);
@@ -155,4 +155,4 @@ document.addEventListener('dragover', e => { const s = e.target.closest?.('.sjsl
 document.addEventListener('dragleave', e => { e.target.closest?.('.sjslot')?.classList.remove('over'); });
 document.addEventListener('drop', e => { const s = e.target.closest?.('.sjslot'); if (!s) return; e.preventDefault(); s.classList.remove('over'); const u = e.dataTransfer.getData('text/plain'); if (u) pinJudge(s.dataset.r, Number(s.dataset.s), u); });
 
-export {schedHTML, notReady, rosterStatus, judgeRoster, removeJudge, scheduleTab, nudgeRun, pinJudge};
+export {schedHTML, notReady, rosterStatus, judgeRoster, removeJudge, scheduleTab, moveRun, nudgeRun, pinJudge};

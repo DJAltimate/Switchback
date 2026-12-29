@@ -45,6 +45,7 @@ await edit({
   [E + '/entries/riv']: {uid: 'riv', name: 'Rita Vale', counts: {k: 1}, present: true}, [E + '/entries/bob']: {uid: 'bob', name: 'Bob Stone', counts: {k: 1}, present: true},
   [E + '/runs/r1']: run('riv', 'Rita V.', 1), [E + '/runs/r2']: run('riv', 'Zoe (Rita V.)', 2, {kid: 0, kidId: 'k1'}), [E + '/runs/r3']: run('bob', 'Bob S.', 3),
   [E + '/judges/demo-admin']: {name: 'Demo Admin', ts: 1}, [E + '/judges/j2']: {name: 'Kim Lee', ts: 1}, [E + '/judges/j3']: {name: 'Lou Park', ts: 1},
+  [E + '/live/start']: {at: Date.now()},
   [E + '/seats/c1']: {lead: seat('demo-admin', 'Demo Admin'), second: seat('j2', 'Kim Lee')},
   'rivals/riv~demo-admin': {from: 'riv', to: 'demo-admin', status: 'asked', at: 1}
 });

@@ -2,6 +2,7 @@
 // Moved out of app.js unchanged; app.js passes in what it owns through G (live getters).
 import {paint} from './lib/paint.js';
 import {dingDong, onDeckChime} from './audio.js';
+import {myAnswer} from './runflow.js';
 import {qrSVG} from './lib/qr.js';
 let G = {};
 export function initQrCheckin(g) { G = g; }
@@ -37,7 +38,7 @@ async function ckScan() {
 function ckScanStop() { scanStream?.getTracks().forEach(t => t.stop()); scanStream = null; document.querySelector('.scanov')?.remove(); }
 function myCard() {
   const m = G.myRuns(); if (!m.length) return '';
-  return `<div class="card mine ${m.some(x => x.lvl >= 2) ? 'hot' : ''}"><h3>Your runs</h3>${m.map(x => `<div class="mrow lv${x.lvl}"><b>${G.esc(x.cls)}${x.driver ? ` <span class="sub">${x.driver}</span>` : ''}</b><span>${G.esc(x.text)}${x.r.state === 'called' ? G.noShowTimer(x.r) : ''}</span></div>`).join('')}
+  return `<div class="card mine ${m.some(x => x.lvl >= 2) ? 'hot' : ''}"><h3>Your runs</h3>${m.map(x => `<div class="mrow lv${x.lvl}"><b>${G.esc(x.cls)}${x.driver ? ` <span class="sub">${x.driver}</span>` : ''}</b><span>${G.esc(x.text)}${x.r.state === 'called' ? G.noShowTimer(x.r) : ''}</span>${myAnswer(x.r)}</div>`).join('')}
   ${'Notification' in window || navigator.vibrate ? '<p class="sub">Keep this page open: your phone will beep when you\u2019re on deck.</p>' : ''}</div>`;
 }
 function myAlerts() {

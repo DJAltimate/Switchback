@@ -7,6 +7,7 @@
 //                                     then multi-date registration (multijobs.js)
 //   cron (every 10 min)              Crawlagon links saved on an event are moved to their own record (courselinks.js)
 //   cron (every 10 min)              practice events are closed and cleaned up (practice.js)
+//   cron (every minute)              run alerts whose phone lost its signal, and "ready to start?" (runalerts.js)
 //   cron (every 10 min), last        contact details are moved to their own records (contacts.js)
 //   cron (nightly)                    back up everything to R2, keep 30 days, and sweep every open registration's waitlist.
 import {digestTick} from './sponsorupdate.js';
@@ -22,6 +23,7 @@ import {courseLinksTick} from './courselinks.js';
 import {multiTick} from './multijobs.js';
 import {sponsorTick} from './sponsorjobs.js';
 import {practiceTick} from './practice.js';
+import {alertsTick, watchTick} from './runalerts.js';
 import {practiceNote} from '../public/lib/practice.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
@@ -153,10 +155,14 @@ export async function scheduled(event, env, ctx) {
   ctx.waitUntil((async () => {
     if (event.cron === '0 4 * * *') { if (hasSA(env)) { try { await digestTick(env); } catch (e) {} } return; }
     if (event.cron === '0 14 * * *') { if (hasSA(env)) { try { await sponsorTick(env); } catch (e) {} } return; }
-    if (event.cron === '*/10 * * * *') { if (!hasSA(env)) return;
+    // One trigger does both (a free Cloudflare account has five): every tenth minute the jobs below, otherwise run alerts.
+    const every = event.cron === '* * * * *', tenth = new Date(event.scheduledTime || Date.now()).getUTCMinutes() % 10 === 0;
+    if (every && !tenth) { try { await alertsTick(env, gfs); } catch (e) {} return; }
+    if (every || event.cron === '*/10 * * * *') { if (!hasSA(env)) return;
       const budget = {left: 42};   // all three jobs share one run's outside requests; registration waits for the next run if emails used them up
       try { await resultsTick(env, Date.now(), budget); } catch (e) {}
       if (budget.left >= 20) { try { await regTick(env, Date.now(), budget); } catch (e) {} }
+      if (budget.all) { try { await watchTick(env, gfs, Date.now(), budget, budget.all); } catch (e) {} }
       if (budget.cs) { try { await multiTick(env, Date.now(), budget, budget.cs); } catch (e) {} }
       if (budget.cs) { try { await courseLinksTick(env, budget, budget.all); } catch (e) {} }
       if (budget.cs) { try { await tidyTick(env, Date.now(), budget, budget.all); } catch (e) {} }

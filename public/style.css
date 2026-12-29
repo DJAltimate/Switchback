@@ -732,3 +732,18 @@ body:has(.jl:not(.jlmenu)) :is(#swp,#brk,#upd){display:none}
 .nextev{display:flex;flex-direction:column;gap:8px;border-left:6px solid var(--acc)}.nextev h2{margin:0}.nextev .nxtop{justify-content:space-between;align-items:center}
 /* Setting up phone alerts, after registering and on Home (alertsetup.js) */
 .alset{border:2px solid var(--acc);color:var(--ink);font-weight:400}.alset h3{margin:0 0 2px}.alset p{margin:10px 0 0}.alset .sub{font-size:14px}.alset ol{list-style:none;margin:10px 0 0;padding:0}.alset li{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px dashed var(--line)}.alset li>i{flex:none;width:26px;height:26px;border-radius:50%;background:var(--acc);color:var(--acc-ink);font:700 15px/26px var(--body);text-align:center}.alset .k{display:inline-block;border:1.5px solid var(--line);border-radius:7px;padding:0 7px;font-weight:600;background:var(--bg);white-space:nowrap}.alset .btn.big{display:block;width:100%;text-align:center;margin-top:12px}.alset .later{display:block;margin:10px auto 0;padding:6px 10px}
+
+/* Contest day flow (runflow.js): pop-ups, answers from the driver at the line, and the "contest not started" bar. */
+.rfm{align-items:center;z-index:210}
+.rfm .modalbox{border:3px solid var(--acc);border-radius:18px;padding:22px 18px;max-width:440px;text-align:center;max-height:calc(100dvh - 40px);overflow-y:auto}
+.rfm h2{margin:0 0 6px;font-size:32px;line-height:1.1}.rfm p{margin:6px 0;font-size:17px}.rfm p.sub{font-size:14px}
+.rfm .l{text-align:left}.rfm .l h2{font-size:26px}
+.rfm .btn{display:block;width:100%;min-height:54px;font-size:17px;margin:10px 0 0}.rfm .btn.big{min-height:66px;font-size:21px;margin-top:16px}
+.opt{display:block;width:100%;text-align:left;border:2px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:12px 14px;margin:10px 0;font:700 17px var(--body);cursor:pointer}
+.opt.a{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 18%,var(--card))}.opt small{display:block;font-weight:500;font-size:14px;margin-top:3px}
+.opt input{width:20px;height:20px;vertical-align:-3px;margin-right:6px}
+.rep{border-radius:10px;padding:11px 12px;margin:12px 0;font-weight:700;font-size:16px}.rep.no{background:var(--wbg)}
+.rep.yes{background:color-mix(in srgb,var(--acc) 25%,var(--card));border:2px solid var(--acc)}
+.rep small{display:block;font-weight:500;font-size:13px;margin-top:2px}.rep .btn{margin-top:8px}
+.startbar{border:2px solid var(--acc);border-radius:14px;padding:12px 14px;margin:10px 0;background:color-mix(in srgb,var(--acc) 15%,var(--card))}.startbar b{font-size:17px}
+.rfstart{width:100%;margin-top:10px}.missed{border:2px solid var(--acc)}.evtimes{font-weight:700;margin:2px 0}

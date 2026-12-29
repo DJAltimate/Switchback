@@ -34,12 +34,14 @@ import {setupProblem, fixCourses, plainNumbers, plainScore} from './lib/setupche
 import {initScoreHist, audit, historyHTML, disputesHTML, saveScore} from './scorehist.js';
 import {initScoreEdit, scoresTab} from './scoreedit.js';
 import {initQrCheckin, ckCodeHTML, ckTab, ckScan, ckScanStop, myCard, myAlerts} from './qrcheckin.js';
-import {initSchedTable, schedHTML, notReady, rosterStatus, judgeRoster, removeJudge, scheduleTab, nudgeRun, pinJudge} from './schedtable.js';
+import {initSchedTable, schedHTML, notReady, rosterStatus, judgeRoster, removeJudge, scheduleTab, moveRun, nudgeRun, pinJudge} from './schedtable.js';
+import {initRunFlow, watchWrites, watchAllReplies, flowChanged, started, waitStart, answerHTML, noShow} from './runflow.js';
+import {isLeft} from './lib/runalerts.js';
 import {initPublish, publishSoon, sendPush, schedArrived} from './publish.js';
 import {initSeriesForm, seriesFormHTML, afterSetupSave} from './seriesform.js';
 import {initRegister, reg, register, isMinor, isAdultReg, ccFor, liveNumbers, regRedraw, spotsPill, submitReg, regCheck, calKey, calUpdate} from './register.js';
 import {initCheckin, checkin, publishClassUse, ckList, entryById, slotById, setPresent} from './checkin.js';
-import {initRunControl, dn, runsNow, queueNow, runControl, truckPick, setTruck, kidNamesHTML, saveKidName, collectedOf, noShowTimer, setState, callRun, callNextAfter, pushCalled, judgeEdit} from './runcontrol.js';
+import {initRunControl, dn, runsNow, queueNow, runControl, truckPick, setTruck, kidNamesHTML, saveKidName, collectedOf, noShowTimer, setState, callRun, judgeEdit} from './runcontrol.js';
 import {initInfoTab, gateCountText, courseMapSVG, info} from './infotab.js';
 import {OPEN_TIME, linksPath, linksFrom, pullLinks} from './lib/courselinks.js';
 import {initSlots, slotsFor, runCar, baseRun, lateSlots, regChangeAlert, joinLine, patchRun} from './slots.js';
@@ -67,7 +69,7 @@ import {SLOTS, slotOf, mapsToNotes, parseWav, fromB64} from './lib/sounds.js';
 import {ask} from './lib/ask.js';
 import {leftoverIds, matchClass} from './lib/runmatch.js';
 import {syncReg} from './regsync.js';
-import {disp, totals, slotWho, kidName, slotLabel, nick, carKey, slotCar, regChange, upAlert, soonAlert, runKid} from './lib/youth.js';
+import {disp, totals, slotWho, kidName, slotLabel, nick, carKey, slotCar, regChange, runKid} from './lib/youth.js';
 import {calEvents, icsText, googleLinks} from './lib/ics.js';
 import {TZS, DEFAULT_TZ, tzOf, eventDays, eventStart, regState, regFields, regLine, fmtWhen, fmtDays, closeShown, liveWins} from './lib/regwindow.js';
 import {initEarly, regFor, isReturning} from './early.js';
@@ -89,6 +91,8 @@ initRecapCard({get esc() { return esc; }, get db() { return db; }, get dateStr()
 initHome({get app() { return app; }, get esc() { return esc; }, get uid8() { return uid8; }, get slug() { return slug; }, get db() { return db; }, get user() { return user; }, get unsubs() { return unsubs; }, get skLines() { return skLines; }, get dateStr() { return dateStr; }, get regPill() { return regPill; }, get browserTz() { return browserTz; }, get toast() { return toast; }});
 initPractice({get db() { return db; }, get user() { return user; }, get esc() { return esc; }, get toast() { return toast; }, get ST() { return ST; }, get uid8() { return uid8; }, now: () => now(), slotsFor: e => slotsFor(e), baseRun: (e, s) => baseRun(e, s), route: () => route(),
   changed: id => { tellContests(); if (ST.c && ST.cid === id) { ST.drawn = null; draw(ST.tab); } }});
+initRunFlow({get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get unsubs() { return unsubs; }, get ST() { return ST; }, get STAFF() { return STAFF; }, get TEAM() { return TEAM; }, get CAN() { return CAN; }, get draw() { return draw; }, get now() { return now; }, get toast() { return toast; }, get isMe() { return isMe; }, get dn() { return dn; }, get jName() { return jName; }, get logAct() { return logAct; }, get snapDocs() { return snapDocs; }, get restoreDocs() { return restoreDocs; },
+  get runsNow() { return runsNow; }, get queueNow() { return queueNow; }, get schedRows() { return schedRows; }, get moveRun() { return moveRun; }, judging: () => ST.tab === 'judge', seated: co => !!mySeat(co), scoring: () => (ST.tab === 'judge' && !!(J.runId || J.counting))});
 initSlots({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get ST() { return ST; }, get disp() { return disp; }, get TEAM() { return TEAM; }, get CAN() { return CAN; }});
 initInfoTab({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get unsubs() { return unsubs; }, get ST() { return ST; }, get STAFF() { return STAFF; }, get draw() { return draw; }, get dateStr() { return dateStr; }, get regTimer() { return regTimer; }, get now() { return now; }});
 initRunControl({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get disp() { return disp; }, get draw() { return draw; }, get slotsFor() { return slotsFor; }, get runCar() { return runCar; }, get patchRun() { return patchRun; }, get schedRows() { return schedRows; }, get schedRank() { return schedRank; }, get callable() { return callable; }, get dutyMap() { return dutyMap; }, get seatCourse() { return seatCourse; }, get now() { return now; }, get TWO() { return TWO; }, get seatDoc() { return seatDoc; }, get leadFirst() { return leadFirst; }, get toast() { return toast; }, get snapDocs() { return snapDocs; }});
@@ -98,7 +102,7 @@ initGates({get esc() { return esc; }});
 initFinish({get esc() { return esc; }});
 initEarly({db: () => db, user: () => user, redraw: () => { if (ST.c && ['info', 'register'].includes(ST.tab)) { ST.drawn = null; draw(ST.tab); } }});
 initSeriesForm({db: () => db, get esc() { return esc; }, get toast() { return toast; }, contests: () => CONTESTS});
-initPublish({get saveJudgeBars() { return saveJudgeBars; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get TEAM() { return TEAM; }, get draw() { return draw; }, get DEVICE() { return DEVICE; }, get personName() { return personName; }, get isMe() { return isMe; }, get shortName() { return shortName; }, get fmtClock() { return fmtClock; }, get schedRows() { return schedRows; }, get swapBanner() { return swapBanner; }, get now() { return now; }, get toast() { return toast; }});
+initPublish({get started() { return started; }, get saveJudgeBars() { return saveJudgeBars; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get TEAM() { return TEAM; }, get draw() { return draw; }, get DEVICE() { return DEVICE; }, get personName() { return personName; }, get isMe() { return isMe; }, get shortName() { return shortName; }, get fmtClock() { return fmtClock; }, get schedRows() { return schedRows; }, get swapBanner() { return swapBanner; }, get now() { return now; }, get toast() { return toast; }});
 initJudgeBars({get personName() { return personName; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get draw() { return draw; }, get runsNow() { return runsNow; }, get samePerson() { return samePerson; }, get swapBanner() { return swapBanner; }});
 initSchedTable({get $() { return $; }, get esc() { return esc; }, get db() { return db; }, get user() { return user; }, get ST() { return ST; }, get STAFF() { return STAFF; }, get CAN() { return CAN; }, get draw() { return draw; }, get logAct() { return logAct; }, get lateSlots() { return lateSlots; }, get dn() { return dn; }, get runsNow() { return runsNow; }, get judgeEdit() { return judgeEdit; }, get personName() { return personName; }, get samePerson() { return samePerson; }, get isMe() { return isMe; }, get shortName() { return shortName; }, get judgeLabel() { return judgeLabel; }, get fmtClock() { return fmtClock; }, get onDutyJudges() { return onDutyJudges; }, get seatsNow() { return seatsNow; }, get freeRunIds() { return freeRunIds; }, get checkStatus() { return checkStatus; }, get PLAN() { return PLAN; }, get schedRows() { return schedRows; }, get dutyMap() { return dutyMap; }, get seatCourse() { return seatCourse; }, get dutyCourse() { return dutyCourse; }, get courseName() { return courseName; }, get courseBusy() { return courseBusy; }, get now() { return now; }, get TWO() { return TWO; }, get seatDoc() { return seatDoc; }, get toast() { return toast; }});
 initQrCheckin({get $() { return $; }, get esc() { return esc; }, get user() { return user; }, get ST() { return ST; }, get CAN() { return CAN; }, get slotsFor() { return slotsFor; }, get entryById() { return entryById; }, get setPresent() { return setPresent; }, get noShowTimer() { return noShowTimer; }, get myRuns() { return myRuns; }, get toast() { return toast; }});
@@ -121,6 +125,7 @@ async function main() {
   initResultsMail({get ST() { return ST; }, get db() { return db; }, STAFF: () => STAFF(), esc, toast: (...x) => toast(...x), now: () => now(), demo: DEMO});
   initBoard({ST: () => ST, user: () => user, toast: (...x) => toast(...x), CAN: p => CAN(p), STAFF: () => STAFF(), dateStr: c => dateStr(c), dn: x => dn(x), isMe: u => isMe(u)});
   // Every live feed notes when it last delivered data, so a bug report can show a stalled feed.
+  watchWrites(db);
   { const w = db.watch.bind(db); db.watch = (p, cb) => w(p, v => { feedSeen(p); cb(v); }); }
   initBugs({db: () => db, user: () => user, esc, toast, state: diagState});
   initDriverCard({db: () => db, user: () => user, esc, toast, ask, sk: skLines, seasons: () => allSeasons().filter(s => s.published), contestsReady: () => !!CONTESTS, onContests});
@@ -279,6 +284,7 @@ async function settleRecap(cid) {
 function staffSubs() {
   const cid = ST.cid; if (!cid || ST.staffOn || !TEAM()) return; ST.staffOn = true;
   const full = STAFF();
+  if (full || CAN(['calls', 'order'])) watchAllReplies(cid);
   if (full || CAN(['judges', 'editscore'])) judgeWatch(cid);
   if (full) {
     const fresh = () => { const sel = $('#rssel'); if (sel) { const v = sel.value; sel.innerHTML = rulesetOptions(ST.c?.compId || ''); sel.value = v; } const n = $('#rsnew'); if (n && D) n.innerHTML = newerRulesetHTML(D, rulesLocked()); };
@@ -307,7 +313,7 @@ function staffSubs() {
 }
 // Two-judge data (seats and each judge's scorecard) is only readable by judges and admins, so it is watched once the person is one.
 function judgeWatch(cid) {
-  if (ST.jw) return; ST.jw = true;
+  if (ST.jw) return; ST.jw = true; watchAllReplies(cid);
   watchJudgeRivals(cid, unsubs);
   if (!TEAM()) unsubs.push(db.watch(`contests/${cid}/judgeBars/all`, b => { ST.judgeBars = b; swapBanner(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/seats`, s => { ST.seats = s; syncJudgeRivals(); breakBanner(); swapBanner(); draw(ST.tab); }));
@@ -319,7 +325,8 @@ function contestPage(cid, tab) {
   clearSubs(); ST = {cid, tab, runs: [], allRuns: [], entries: [], scores: [], live: null, c: null, loaded: {}};
   unsubs.push(db.watch('contests/' + cid, c => { ST.c = c = plainNumbers(withSkipButton(c)); if (!c) { app.innerHTML = '<p class="muted">Event not found.</p>'; return; } settleSoon(); liveSync(cid, c); followPack(c.compId || '', c.soundSet || ''); if ((c.compId || '') !== ST.spComp) { ST.spUn?.(); ST.spComp = c.compId || ''; ST.spUn = watchSponsors(ST.spComp); } staffSubs(); if (ST.staffOn && ST.mineSub) { ST.mineSub(); ST.mineSub = null; } draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/ssEntries`, x => { ST.ssEntries = x; ssRegSync(); ssRefresh(); }));
-  unsubs.push(db.watch(`contests/${cid}/runs`, r => { r = r.filter(x => x.classId); /* not what a late tap leaves behind after the run is deleted */ if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.allRuns = r; shownRuns(); ST.loaded.runs = true; settleSoon(); syncJudgeRivals(); resultSounds(ST.tab); myAlerts(); if (ST.breaks) applyCovers(); swapBanner(); draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/runs`, r => { r = r.filter(x => x.classId); /* not what a late tap leaves behind after the run is deleted */ if (ST.prevRuns) runSounds(ST.prevRuns, r, ST.tab); ST.prevRuns = Object.fromEntries(r.map(x => [x.id, x])); ST.allRuns = r; shownRuns(); ST.loaded.runs = true; settleSoon(); syncJudgeRivals(); resultSounds(ST.tab); myAlerts(); flowChanged(); if (ST.breaks) applyCovers(); swapBanner(); draw(ST.tab); }));
+  unsubs.push(db.watch(`contests/${cid}/live/start`, s => { ST.start = s; flowChanged(); draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/state`, l => { ST.live = l; draw(ST.tab); }));
   unsubs.push(db.watch(`contests/${cid}/live/classes`, u => { ST.classUse = u?.use || null; ST.loaded.classUse = true; settleSoon(); if (ST.tab === 'register') document.querySelectorAll('.spots[data-k]').forEach(el => { const k = (ST.c.classes || []).find(x => x.id === el.dataset.k); if (k) el.innerHTML = spotsPill(k); }); }));
   unsubs.push(db.watch(`contests/${cid}/live/schedule`, s => { const prev = ST.sched; ST.sched = s; schedArrived(prev, s); }));
@@ -481,11 +488,11 @@ function liveSync(cid, c) {
 }
 // Only fully checked-in runs go on the schedule and can be called.
 function freeRunIds() { const s = new Set(); (ST.entries || []).forEach(e => slotsFor(e).forEach(x => { if (x.free) s.add(x.id); })); return s; }
-function checkStatus(r, free = freeRunIds()) { const miss = []; if (!r.present) miss.push('not here'); if (!r.tech) miss.push('no tech'); if (!r.paid && !free.has(r.id)) miss.push('not paid'); return miss; }
+function checkStatus(r, free = freeRunIds()) { const miss = []; if (isLeft(r)) miss.push('left'); if (!r.present) miss.push('not here'); if (!r.tech) miss.push('no tech'); if (!r.paid && !free.has(r.id)) miss.push('not paid'); return miss; }
 let PLAN = null, PLANKEY = '';
 function schedPlan(withJudges = true) {
   const c = ST.c; if (!c) return null;
-  const free = withJudges ? freeRunIds() : new Set(), runs = runsNow().filter(r => r.state !== 'waiting' || !checkStatus(r, free).length), duty = withJudges ? onDutyJudges() : [], seats = withJudges ? seatsNow() : {}, loads = withJudges ? judgeLoads() : {};
+  const free = withJudges ? freeRunIds() : new Set((ST.sched?.rows || []).map(r => r.id)), runs = runsNow().filter(r => r.state !== 'waiting' || !checkStatus(r, free).length), duty = withJudges ? onDutyJudges() : [], seats = withJudges ? seatsNow() : {}, loads = withJudges ? judgeLoads() : {};
   const key = JSON.stringify([withJudges, Math.floor(now() / 60e3), runs.map(r => [r.id, r.state, r.seq, !!r.present, !!r.tech, !!r.paid, r.calledAt || 0, r.courseId, r.judges || null, !!r.judgesPinned, !!r.pinOrder, r.uid]),
     duty, seats, loads, withJudges ? ST.judgeRivals || 0 : 0, TWO(), c.minGap, c.judgeBlock, (c.courses || []).map(x => x.id), withJudges ? duty.map(personName).concat(runs.map(r => personName(r.uid))) : 0]);
   if (key === PLANKEY && PLAN) return PLAN;
@@ -498,7 +505,8 @@ function schedPlan(withJudges = true) {
 function schedRows() {
   if (!ST.c) return [];
   if (TEAM()) return schedPlan(true)?.rows || [];
-  const p = ST.sched; if (p?.rows && now() - (p.at || 0) < 10 * 60e3) return p.rows;
+  // A swap or a missed call since the copy was made moved the line: work it out here until the next copy.
+  const p = ST.sched, at = p?.at || 0; if (p?.rows && now() - at < 10 * 60e3 && !ST.runs.some(r => Math.max(r.swapAt || 0, r.missedAt || 0, r.leftAt || 0, r.movedAt || 0) > at)) return p.rows;
   return schedPlan(false)?.rows || [];
 }
 function schedRank() { const r = schedRows(); return r.length ? Object.fromEntries(r.map((x, i) => [x.id, i])) : null; }
@@ -587,6 +595,8 @@ function myRuns() {
     let lvl = 0, text;
     if (r.state === 'running') { lvl = 4; text = `Running now on ${course(r.courseId)}. Good luck!`; }
     else if (r.state === 'called') { lvl = 3; text = `You\u2019re up! Go to ${course(r.courseId)} now.`; }
+    else if (isLeft(r)) text = 'Did not run. If you\u2019re back, see the organizer.';
+    else if (deck >= 0 && !started()) { lvl = 1; text = `In line on ${course(r.courseId)}: ${deck + 1}. The contest hasn\u2019t started yet.`; }
     else if (deck >= 0) { lvl = 2; text = deck === 0 ? `On deck: you\u2019re next on ${course(r.courseId)}. Head to the start.` : `On deck on ${course(r.courseId)} (${deck + 1} away). Get your rig ready.`; }
     else if (r.state === 'done') { const sc = ST.scores.find(s => s.id === r.id && s.status === 'final'), rk = sc && rankClass(ST.scores.filter(s => s.classId === r.classId)).find(x => x.id === r.id);
       text = sc ? `Done: ${sc.total} pts, ${fmtTime(sc.timeMs)}${rk ? ` \u00b7 ${ord(rk.rank)} place so far` : ''}` : 'Done. Waiting for the score.'; }
@@ -641,7 +651,7 @@ function dash() {
   es.forEach(e => { let o = 0, c = 0; slotsFor(e).forEach(s => { slots++; if (s.free) { freeN++; freeVal += s.fee; } else { o += s.fee; if (s.run.paid) c += s.fee; } }); owed += o; coll += collectedOf(e, o, c); });
   const here = es.filter(e => e.present), owesN = es.filter(e => slotsFor(e).some(s => !s.free && !s.run.paid)).length;
   const techN = here.filter(e => slotsFor(e).some(s => !s.run.tech)).length, away = es.length - here.length;
-  const done = runs.filter(r => r.state === 'done').length, liveRuns = runs.filter(r => r.present !== false);
+  const done = runs.filter(r => r.state === 'done').length, liveRuns = runs.filter(r => r.present !== false && !isLeft(r));
   const vols = es.filter(e => e.present && e.judge && e.judge !== 'no').length, onDuty = Object.values(ST.live?.judges || {}).flat().length;
   const tile = (n, l, sub = '', href = '') => `<${href ? `a href="${href}"` : 'div'} class="dtile">${''}<b>${n}</b><span>${l}</span>${sub ? `<i>${sub}</i>` : ''}</${href ? 'a' : 'div'}>`;
   const ck = f => `#/c/${ST.cid}/checkin" data-a="ckgo" data-f="${f}`;
@@ -672,7 +682,7 @@ function tv() {
   const rowsN = shown.length <= 4 ? 8 : (shown.length <= 6 ? 7 : 6);
   if (!tvt) tvt = setInterval(() => { tvi++; if (ST.drawn === 'tv') tv(); }, 12000);
   const active = new Set(); (c.courses || []).forEach(co => { const o = q.courses[co.id]; if (o?.running) active.add(o.running.classId); if (o?.called) active.add(o.called.classId); });
-  const done = ST.runs.filter(r => r.state === 'done').length, total = ST.runs.length;
+  const done = ST.runs.filter(r => r.state === 'done').length, total = ST.runs.filter(r => !isLeft(r)).length;
   const left = (c.courses || []).map(co => { const o = q.courses[co.id] || {onDeck: []}, r = o.running, sc = r && ST.scores.find(x => x.id === r.id);
     return `<div class="tvc"><div class="tvc-h">${esc(co.name)}</div>
     <div class="lbl">Running now</div>${r ? `<div class="tvbig">${esc(dn(r))}</div><div class="tvcls">${esc(cls(r.classId))}</div>
@@ -895,9 +905,10 @@ function setup() {
   <h4 style="margin:16px 0 4px">Contest days</h4>
   <div class="row wrap"><label class="f2">Start<input type="date" data-p="start" value="${esc(D.start || '')}"></label><label class="f2">End<input type="date" data-p="end" value="${esc(D.end || '')}" min="${esc(D.start || '')}"></label>
     <label class="f2">Time zone<select data-p="tz">${TZS.map(([k, v]) => `<option value="${k}" ${D.tz === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
-  <div class="row wrap"><label class="f2">Starts each day at<input type="time" data-p="dayStart" value="${esc(D.dayStart || '')}"></label><label class="f2">Ends each day at<input type="time" data-p="dayEnd" value="${esc(D.dayEnd || '')}"></label></div>
+  <div class="row wrap"><label class="f2">Doors open<input type="time" data-p="dayStart" value="${esc(D.dayStart || '')}"></label><label class="f2">Contest starts<input type="time" data-p="contestStart" value="${esc(D.contestStart || '')}"></label><label class="f2">Contest ends<input type="time" data-p="dayEnd" value="${esc(D.dayEnd || '')}"></label></div>
   ${isPractice(D) ? '' : seasonSetupHTML()}
-  <p class="sub">The times go on drivers’ calendars. Leave them blank for all-day calendar entries. They also set competition hours: judges and moderators can only send drivers phone alerts from an hour before the start to two hours after the end of each contest day (all day when blank). Organizers can send any time.</p>
+  <p class="sub">Drivers see when doors open and when the contest starts on the event page and in their calendar. 10 minutes before the contest starts, organizers get a pop-up to start it. Same times each day.</p>
+  <p class="sub">The times go on drivers’ calendars. Leave them blank for all-day calendar entries. They also set competition hours: judges and moderators can only send drivers phone alerts from an hour before doors open to two hours after the end of each contest day (all day when blank). Organizers can send any time.</p>
   <p class="sub">For a one-day event, leave End blank or the same as Start. Registration always closes when the last contest day ends.</p>
   <label class="f">Other dates <span class="muted">(setup day, practice night… shown on the event page; they don’t affect registration)</span></label>${(D.dates || []).map((d, i) => `<div class="row"><input type="date" data-p="dates.${i}.date" value="${esc(d.date)}"><input type="text" class="grow" data-p="dates.${i}.label" value="${esc(d.label)}" placeholder="Label (e.g. Setup night)"><button class="rm" data-a="deldate" data-i="${i}">remove</button></div>`).join('')}<button class="btn sm" data-a="adddate">+ Add date</button>
   ${isPractice(D) ? '' : `<div class="radio"><label><input type="checkbox" data-p="published" ${D.published ? 'checked' : ''}> Published (visible to the public)</label></div>`}
@@ -1283,14 +1294,14 @@ function judge() {
   }
   if (!run) {
     const nx = o.onDeck[0], bar = nx && barredSeat(nx, seatDoc(J.courseId), two);
-    paint(body, head + `<div class="course"><div class="muted">No one is at the line.</div>${bar ? `<p class="note">${esc(barMsg(bar, nx))}</p>` : ''}${nx ? `<p>Next up: <b>${esc(nx.display)}</b> <span class="sub">${esc(cls(nx.classId))}</span></p><button class="btn pri big" data-a="st" data-j="1" data-r="${nx.id}" data-v="called">Call ${esc(nx.display)}</button>` : '<p class="muted">Nobody is ready. Check-in and tech must be done first.</p>'}</div>`); return;
+    paint(body, head + `<div class="course"><div class="muted">No one is at the line.</div>${bar ? `<p class="note">${esc(barMsg(bar, nx))}</p>` : ''}${nx ? `<p>Next up: <b>${esc(nx.display)}</b> <span class="sub">${esc(cls(nx.classId))}</span></p>${waitStart() || `<button class="btn pri big" data-a="st" data-j="1" data-r="${nx.id}" data-v="called">Call ${esc(nx.display)}</button>`}` : '<p class="muted">Nobody is ready. Check-in and tech must be done first.</p>'}</div>`); return;
   }
   if (run.state === 'called') {
     // Voided on the other judge's screen: this one starts over too. Holding on to the old card, it took the restart for the run
     // it was already scoring and stayed on "At the line".
     if (J.runId) J = {courseId: J.courseId};
     const bar = barredSeat(run, seatDoc(run.courseId), two);
-    paint(body, head + `<div class="course"><div class="sub">At the line</div><div class="now">${esc(run.display)}</div><div class="sub">${esc(cls(run.classId))}</div>${bar ? `<p class="note">${esc(barMsg(bar, run))}</p>` : ''}${canRunClock(run.courseId) ? `<p>${bar ? '' : `<button class="btn ok big" data-a="jstart" data-r="${run.id}">Start run and timer</button> `}<button class="btn warn" data-a="st" data-j="1" data-r="${run.id}" data-v="back">No-show</button></p>` : bar ? '' : `<p class="note">Waiting on ${esc(leadFirst(run.courseId))} to start the run. Your screen will count down with theirs.</p>`}</div>`); return;
+    paint(body, head + `<div class="course"><div class="sub">At the line</div><div class="now">${esc(run.display)}</div><div class="sub">${esc(cls(run.classId))}</div>${bar ? `<p class="note">${esc(barMsg(bar, run))}</p>` : ''}${answerHTML(run)}${canRunClock(run.courseId) ? `<p>${bar ? '' : `<button class="btn ok big" data-a="jstart" data-r="${run.id}">Start run and timer</button> `}<button class="btn warn" data-a="st" data-j="1" data-r="${run.id}" data-v="back">No-show</button></p>` : bar ? '' : `<p class="note">Waiting on ${esc(leadFirst(run.courseId))} to start the run. Your screen will count down with theirs.</p>`}</div>`); return;
   }
   if (run.state === 'running' && run.startedAt > now()) { J = {courseId: J.courseId}; return countdownView(run, head); }
   if (CD.t) { clearInterval(CD.t); CD = {saw: run.id}; }
@@ -1732,11 +1743,9 @@ document.addEventListener('click', async e => {
     const ids = [...new Set([...slotsFor(en).filter(s => s.run.uid).map(s => s.id), ...leftoverIds([en], ST.c.classes, ST.allRuns)])], snap = snapDocs([`contests/${ST.cid}/entries/${id}`, ...mail, ...ids.map(r => `contests/${ST.cid}/runs/${r}`), ...scored.map(x => `contests/${ST.cid}/scores/${x.id}`)]); for (const x of scored) { audit(x.id, 'delete', x, null, 'Registration deleted'); await db.del(`contests/${ST.cid}/scores/${x.id}`); } for (const r of ids) await db.del(`contests/${ST.cid}/runs/${r}`); await db.del(`contests/${ST.cid}/entries/${id}`); for (const p of mail) await db.del(p); toast(`Deleted ${en.name}\u2019s registration.`, () => restoreDocs(snap), 10000); prizesFollow(scored.map(x => x.classId)); }
   else if (a === 'walkin') walkIn();
   else if (a === 'st' && t.dataset.v === 'called') callRun(t);
-  else if (a === 'st') { const rid = t.dataset.r, v = t.dataset.v, was = runsNow().find(x => x.id === rid), snap = snapDocs([`contests/${ST.cid}/runs/${rid}`]); await setState(rid, v); if (v === 'called') pushCalled(rid);
-    // No-show for the driver at the line: call the next driver on that course straight away (undo puts both back).
-    const nx = v === 'back' && was?.state === 'called' ? await callNextAfter(was) : null;
-    if (nx) snap.push(nx.snap);
-    const r = snap[0][1], msg = {back: `${r?.display || 'Driver'} sent to the back of the line.${nx ? ` ${dn(nx.run)} called to the line.` : ''}`, done: `Run ended for ${r?.display || 'driver'} (no score).`}[v];
+  else if (a === 'st') { const rid = t.dataset.r, v = t.dataset.v, was = runsNow().find(x => x.id === rid), snap = snapDocs([`contests/${ST.cid}/runs/${rid}`]); if (v === 'back' && was?.state === 'called') return noShow(rid);   // asks what happened
+    await setState(rid, v);
+    const r = snap[0][1], msg = {back: `${r?.display || 'Driver'} sent to the back of the line.`, done: `Run ended for ${r?.display || 'driver'} (no score).`}[v];
     if (msg) toast(msg, () => restoreDocs(snap)); }
   else if (a === 'pin') pinSubmit();
   else if (a === 'jc') { J = {courseId: t.dataset.c}; jPick = t.dataset.c === dutyCourse(user.uid) ? null : t.dataset.c; ST.drawn = null; judge(); }

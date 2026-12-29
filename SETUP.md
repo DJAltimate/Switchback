@@ -180,6 +180,14 @@ Organizers can drag ⠇ (or tap ▲▼) to move a run in its course's line, and 
 
 One organizer's screen keeps the schedule up to date for everyone (any signed-in organizer page that's open; if it closes, another takes over within a minute). Keep Run control open on a phone or laptop during the event.
 
+## Contest day: starting, calling and no-shows
+- **Setup → Contest days** has **Doors open**, **Contest starts** and **Contest ends**. Drivers see the first two on the event page and in their calendar.
+- Ten minutes before **Contest starts**, organizers and moderators who call drivers or manage run order get a pop-up (and a phone alert, if on) with **Start the contest**. After "Not yet" the button stays on top of the Manage pages. **Nobody can be called and no run alerts go out until it's pressed.** Press it once each contest day.
+- Drivers get up to three alerts per run: 2 or fewer runs ahead, next in line, and called. The server sends them (`src/runalerts.js`), so no screen has to stay open. It also checks once a minute for calls whose phone lost its signal.
+- A called driver can tap **I'm on my way** or **I need a little more time**; both judges see it. It never blocks Start or No-show.
+- **No-show** asks: **Swap with** the next driver, **Can't find** them (end of the line, and the organizer is asked what to do), or **Keep waiting**.
+- **Run control → Driver Left/Remove From Schedule** takes a driver's remaining runs off the schedule ("Did not run", no score) and can put them back at the end of the line.
+
 ## Phone alerts
 
 Drivers turn them on from the card shown right after registering, the same card under "Your next event" on Home, or the Schedule tab. Alerts are turned on **for each event**; on a phone that already has them for another event it's one tap. They get an alert when their run order changes, when they're 2 runs away, and when they're called to the line.
@@ -489,7 +497,7 @@ Stored in `prizeplans/{id}` (+ `items`), `competitions/{id}/inventory` and `cont
 
 ## Calendar invites for drivers
 
-- In **Setup → Contest days**, set **Starts each day at** and **Ends each day at** (leave blank for all-day entries).
+- In **Setup → Contest days**, set **Doors open** and **Contest ends** (leave blank for all-day entries).
 - The registration confirmation email now carries a calendar invite. Gmail, Outlook and Apple Mail show an "Add to calendar" button for it (Gmail may add it on its own, depending on the driver's settings). It holds each contest day, plus setup day for drivers who said they'd help set up (any "Other date" whose label contains "setup").
 - After registering, drivers also get **Google Calendar** and **Apple / Outlook (.ics)** buttons on the "You're in!" screen and on their registration page.
 - If you change the dates, times, setup day, place or name of a published event and save Setup, you're asked whether to email registered drivers an updated invite. It replaces the old entry on their calendar. Each invite is one email toward Resend's 100 a day.

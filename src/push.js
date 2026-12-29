@@ -3,11 +3,9 @@
 //   POST /api/push {cid, idToken, msgs: [{uid, title, body, tag}]} -> sends each message to that person's phones.
 // Only an organizer of the contest can send: the phones' addresses (contests/{cid}/push/{uid}) are read with the
 // caller's own sign-in, and Firestore's rules only let organizers read them.
+// Run alerts are sent by the server itself: see runalerts.js.
 // Needs VAPID_PUBLIC_KEY (variable) and VAPID_PRIVATE_KEY (secret); Admin > Bugs > Phone alerts makes a pair.
 import {fromFirestore} from './confirm.js';
-import {upAlert} from '../public/lib/youth.js';
-import {inLiveHours} from '../public/lib/regwindow.js';
-import {practiceTitle} from '../public/lib/practice.js';
 const json = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {'content-type': 'application/json'}});
 const enc = new TextEncoder();
 export const b64u = {
@@ -96,42 +94,5 @@ export async function onPushPost({request, env}) {
     }
   }));
   if (denied && !sent) return json({sent, failed, error: 'not an organizer of this event'}, 403);
-  return json({sent, failed});
-}
-
-// POST /api/push/called {cid, idToken, runId}: the "You're up!" alert for a run a judge just called.
-// Judges can't read drivers' phone addresses, so the Worker reads them with the service account, but only when
-// the caller is a judge of this contest (or holds a judge seat on the run's course), the run is really 'called'
-// right now, it is competition hours (contest liveWins), and nobody has sent its alert yet (run.upSent). The alert text is fixed here, not taken from the caller.
-export async function onPushCalled({request, env}, fs) {
-  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return json({sent: 0, error: 'Phone alerts are not set up (VAPID keys missing).'}, 503);
-  if (!fs.hasSA(env)) return json({sent: 0, error: 'Server is missing GOOGLE_SA_KEY.'}, 503);
-  let b; try { b = await request.json(); } catch (e) { return json({error: 'bad request'}, 400); }
-  const {cid, idToken, runId} = b || {};
-  if (!/^[\w-]{1,80}$/.test(cid || '') || !/^[\w-]{1,128}$/.test(runId || '') || !idToken) return json({error: 'bad request'}, 400);
-  let uid = ''; try { uid = JSON.parse(atob(idToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).user_id || ''; } catch (e) {}
-  if (!/^[\w-]{1,128}$/.test(uid)) return json({error: 'bad sign-in'}, 401);
-  // Reading your own judge record with your own sign-in proves who you are: 200 = a judge, 404 = signed in but not one.
-  const me = await fetch(fsUrl(env, `contests/${cid}/judges/${uid}`), {headers: {authorization: 'Bearer ' + idToken}});
-  if (me.status !== 200 && me.status !== 404) return json({error: 'bad sign-in'}, 401);
-  const run = await fs.getDoc(env, `contests/${cid}/runs/${runId}`);
-  if (!run) return json({error: 'no such run'}, 404);
-  if (me.status === 404) {
-    const seat = await fs.getDoc(env, `contests/${cid}/seats/${run.courseId}`);
-    if (seat?.lead?.uid !== uid && seat?.second?.uid !== uid) return json({error: 'judges only'}, 403);
-  }
-  const c = await fs.getDoc(env, `contests/${cid}`);
-  if (!inLiveHours(c, Date.now())) return json({sent: 0, error: 'outside competition hours'}, 403);   // Setup: contest days and daily times
-  if (run.state !== 'called') return json({sent: 0, error: 'run is not called'}, 409);
-  if (run.upSent) return json({sent: 0, already: true});
-  if (!run.uid) return json({sent: 0});
-  try { await fs.patchDoc(env, `contests/${cid}/runs/${runId}`, {upSent: Date.now()}, {updateTime: run._updateTime}); }   // fails if the run changed meanwhile
-  catch (e) { return json({sent: 0, error: 'run changed, try again'}, 409); }
-  const push = await fs.getDoc(env, `contests/${cid}/push/${run.uid}`);
-  const course = (c?.courses || []).find(x => x.id === run.courseId)?.name || 'the course';
-  const subs = Object.values(push?.subs || {}).filter(s => s?.endpoint && s.keys?.p256dh && s.keys?.auth && /^https:\/\//.test(s.endpoint));
-  const url = `${new URL(request.url).origin}/#/c/${cid}/schedule`, msg = {...upAlert({...run, display: String(run.display || '').slice(0, 80)}, course), tag: 'run-' + runId, url}; msg.title = practiceTitle(c, msg.title);
-  let sent = 0, failed = 0;
-  for (const s of subs.slice(0, 5)) { try { const st = await sendOne(env, s, msg); if (st >= 200 && st < 300) sent++; else failed++; } catch (e) { failed++; } }
   return json({sent, failed});
 }

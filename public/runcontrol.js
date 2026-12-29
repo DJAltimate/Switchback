@@ -1,8 +1,6 @@
 // Run control tab: the queue on each course, calling and starting runs, judges on duty.
 // Moved out of app.js unchanged; app.js passes in what it owns through G (live getters).
 import {truckSnap} from './lib/fit.js';
-import {DEMO} from './lib/store.js';
-import {blog} from './bugs.js';
 import {deriveQueue} from './lib/queue.js';
 import {paint} from './lib/paint.js';
 import {checksHTML} from './devcheck.js';
@@ -11,6 +9,7 @@ import {ckList, entryById, slotById} from './checkin.js';
 import {deckSnd, reliefAlert} from './audio.js';
 import {ask} from './lib/ask.js';
 import {barredSeat, barMsg} from './judgebars.js';
+import {started, waitStart, answerHTML, flowCards} from './runflow.js';
 import {runName} from './lib/runmatch.js';
 import {slotWho, kidName, nick, carKey} from './lib/youth.js';
 let G = {};
@@ -37,14 +36,14 @@ function runControl() {
   G.ST.rcInit = true; G.ST.prevDeck = deckKey; G.ST.prevAlert = alertKey;
   const view = G.ST.rcView || (() => { try { return localStorage.getItem('sb_rcview'); } catch (e) { return null; } })() || 'courses';
   const seg = `<div class="seg"><button class="${view === 'courses' ? 'on' : ''}" data-a="rcview" data-v="courses">Courses</button><button class="${view === 'schedule' ? 'on' : ''}" data-a="rcview" data-v="schedule">Full schedule</button></div>`;
-  if (view === 'schedule') { paint(G.$('#tabbody'), seg + checksHTML() + judgeRoster(q.courses, true) + notReady() + schedHTML(G.schedRows(), true) + '<p class="sub">Drag \u2807 (or use \u25b2\u25bc) to move a run in its course\u2019s line. A judge you pick stays with the run unless they go off duty, take a break, or would be judging family or a rival; the schedule then picks someone else.</p>'); return; }
-  paint(G.$('#tabbody'), seg + checksHTML() + (q.alerts.length ? q.alerts.map(a => `<div class="note"><b>${G.esc(nm(a.uid))}</b> is judging ${G.esc(c.courses.find(x => x.id === a.courseId).name)} but is ${a.reason}. Relieve them. Suggested: ${q.replacements.slice(0, 3).map(v => `<button class="btn sm" data-a="swap" data-c="${a.courseId}" data-u="${a.uid}" data-n="${v.uid}">${G.esc(v.name)}</button>`).join(' ') || 'no free volunteer present'} <button class="btn sm warn" data-a="relieve" data-c="${a.courseId}" data-u="${a.uid}">Just remove</button></div>`).join('') : '')
+  if (view === 'schedule') { paint(G.$('#tabbody'), seg + flowCards() + checksHTML() + judgeRoster(q.courses, true) + notReady() + schedHTML(G.schedRows(), true) + '<p class="sub">Drag \u2807 (or use \u25b2\u25bc) to move a run in its course\u2019s line. A judge you pick stays with the run unless they go off duty, take a break, or would be judging family or a rival; the schedule then picks someone else.</p>'); return; }
+  paint(G.$('#tabbody'), seg + flowCards() + checksHTML() + (q.alerts.length ? q.alerts.map(a => `<div class="note"><b>${G.esc(nm(a.uid))}</b> is judging ${G.esc(c.courses.find(x => x.id === a.courseId).name)} but is ${a.reason}. Relieve them. Suggested: ${q.replacements.slice(0, 3).map(v => `<button class="btn sm" data-a="swap" data-c="${a.courseId}" data-u="${a.uid}" data-n="${v.uid}">${G.esc(v.name)}</button>`).join(' ') || 'no free volunteer present'} <button class="btn sm warn" data-a="relieve" data-c="${a.courseId}" data-u="${a.uid}">Just remove</button></div>`).join('') : '')
   + c.courses.map(co => { const o = q.courses[co.id], bar = o.called && barredSeat(o.called, G.seatDoc(co.id), G.TWO());
     return `<div class="course"><h3>${G.esc(co.name)}</h3>
     <div class="sub">Now running</div>${o.running ? `<div class="now">${G.esc(o.running.display)}</div><div class="sub">${G.esc(cls(o.running.classId))}</div><button class="btn ok" data-a="st" data-r="${o.running.id}" data-v="done">End run (no score)</button> <button class="btn warn" data-a="st" data-r="${o.running.id}" data-v="back">Back to line</button>` : '<div class="muted">Nobody</div>'}
-    <div class="sub" style="margin-top:10px">Called to the line</div>${o.called ? `<div class="now">${G.esc(dn(o.called))}</div><div class="sub">${G.esc(cls(o.called.classId))}</div>${bar ? `<p class="note">${G.esc(barMsg(bar, o.called))}</p>` : ''}${G.seatDoc(co.id).lead?.uid ? `<span class="note">${G.esc(G.leadFirst(co.id))} starts this run from the judge screen.</span>` : `<button class="btn pri" data-a="rcstart" data-r="${o.called.id}">Start run</button>`} <button class="btn warn" data-a="st" data-r="${o.called.id}" data-v="back">No-show (to back)</button>${noShowTimer(o.called)}` : '<div class="muted">Nobody</div>'}
+    <div class="sub" style="margin-top:10px">Called to the line</div>${o.called ? `<div class="now">${G.esc(dn(o.called))}</div><div class="sub">${G.esc(cls(o.called.classId))}</div>${bar ? `<p class="note">${G.esc(barMsg(bar, o.called))}</p>` : ''}${G.seatDoc(co.id).lead?.uid ? `<span class="note">${G.esc(G.leadFirst(co.id))} starts this run from the judge screen.</span>` : `<button class="btn pri" data-a="rcstart" data-r="${o.called.id}">Start run</button>`} <button class="btn warn" data-a="st" data-r="${o.called.id}" data-v="back">No-show\u2026</button>${noShowTimer(o.called)}${answerHTML(o.called)}` : '<div class="muted">Nobody</div>'}
     <div class="sub" style="margin-top:10px">On deck (${o.waitingCount} waiting)</div>
-    ${o.onDeck.map((r, i) => `<div class="deck row"><div class="grow"><b>${G.esc(dn(r))}</b> <span class="sub">${G.esc(cls(r.classId))}</span></div>${i === 0 && !o.called && !o.running ? `<button class="btn pri sm" data-a="st" data-r="${r.id}" data-v="called">Call</button>` : ''}<button class="btn sm" data-a="st" data-r="${r.id}" data-v="back">To back</button></div>`).join('') || '<div class="muted">Nobody ready. Check people in and tick tech.</div>'}
+    ${o.onDeck.map((r, i) => `<div class="deck row"><div class="grow"><b>${G.esc(dn(r))}</b> <span class="sub">${G.esc(cls(r.classId))}</span></div>${i === 0 && !o.called && !o.running && started() ? `<button class="btn pri sm" data-a="st" data-r="${r.id}" data-v="called">Call</button>` : ''}<button class="btn sm" data-a="st" data-r="${r.id}" data-v="back">To back</button></div>`).join('') || '<div class="muted">Nobody ready. Check people in and tick tech.</div>'}
     ${G.TWO() ? `<div class="sub" style="margin-top:10px">Scoring seats</div><div class="row"><span class="pill">Lead: ${G.esc(G.seatDoc(co.id).lead?.name || 'open')}</span><span class="pill">Second: ${G.esc(G.seatDoc(co.id).second?.name || 'open')}</span>${G.seatDoc(co.id).lead || G.seatDoc(co.id).second ? `<button class="btn sm" data-a="clearseat" data-c="${co.id}">Clear seats</button>` : ''}</div>` : ''}
     <div class="sub" style="margin-top:10px">Judges on duty</div>
     <div class="row">${(G.dutyMap()[co.id] || []).map(u => `<span class="pill js-${rosterStatus(u, q.courses).key}">${G.esc(nm(u))} <button class="rm" data-a="relieve" data-c="${co.id}" data-u="${u}">✕</button></span>`).join('') || '<span class="muted">None</span>'}
@@ -109,47 +108,25 @@ function tickNoShow() {
 setInterval(tickNoShow, 1000);
 async function setState(rid, v) {
   const r = G.ST.runs.find(x => x.id === rid), p = `contests/${G.ST.cid}/runs/${rid}`;
-  if (v === 'back') return G.db.set(p, {state: 'waiting', seq: Date.now(), skips: (r.skips || 0) + 1, upSent: null});
+  if (v === 'back') return G.db.set(p, {state: 'waiting', seq: Date.now(), skips: (r.skips || 0) + 1, movedAt: G.now()});
   const ts = {called: 'calledAt', running: 'startedAt', done: 'finishedAt'}[v];
-  return G.db.set(p, {state: v, [ts]: Date.now(), ...(v === 'called' ? {upSent: null} : {})});
+  return G.db.set(p, {state: v, [ts]: Date.now(), ...(v === 'called' ? {missOpen: false} : {})});
 }
-// A judge just called a driver: ask the server to send their "You're up!" alert now. Judges can't read drivers'
-// phone addresses themselves, and an organizer's screen (which otherwise sends it) may not be open.
 // Call a driver to the line. Only the run the button was drawn for, only while it is still waiting, and only when
 // nobody else is at the line or running on that course: a second tap, or a second judge tapping a Call button that the
 // schedule had just moved on to the next driver, must not put two drivers at the line.
 async function callRun(btn) {
   const rid = btn.dataset.r, r = runsNow().find(x => x.id === rid); if (!r || btn.disabled) return;
+  if (!started()) return G.toast('The contest hasn\u2019t started yet. An organizer starts it.');
   const busy = runsNow().find(x => x.courseId === r.courseId && x.id !== rid && (x.state === 'called' || x.state === 'running'));
   if (busy) { G.toast(`${dn(busy)} is already ${busy.state === 'running' ? 'running' : 'at the line'} on this course.`); G.ST.drawn = null; return G.draw(G.ST.tab); }
   if (r.state !== 'waiting') { G.toast(`${dn(r)} is already ${r.state === 'running' ? 'running' : 'at the line'}.`); return; }
   btn.disabled = true;
   let res;
-  try { res = await G.db.guarded([`contests/${G.ST.cid}/runs/${rid}`], ([run]) => !run ? 'gone' : run.state !== 'waiting' ? 'not waiting' : {state: 'called', calledAt: Date.now(), upSent: null}); }
+  try { res = await G.db.guarded([`contests/${G.ST.cid}/runs/${rid}`], ([run]) => !run ? 'gone' : run.state !== 'waiting' ? 'not waiting' : {state: 'called', calledAt: Date.now(), missOpen: false}); }
   catch (e) { btn.disabled = false; return G.toast('Could not call the driver. Check the connection and try again.'); }
   if (res !== true) { G.toast(`${dn(r)} was already called.`); G.ST.drawn = null; return G.draw(G.ST.tab); }
-  pushCalled(rid);
-}
-// After a no-show: call the next driver on deck for that course, if nobody else is at the line or running there.
-// Returns {run, snap} (snap = the next run as it was, for undo), or null when nobody was called.
-async function callNextAfter(gone) {
-  const {q} = queueNow(), o = q.courses[gone.courseId]; if (!o) return null;
-  const busy = runsNow().some(x => x.courseId === gone.courseId && x.id !== gone.id && (x.state === 'called' || x.state === 'running'));
-  const run = o.onDeck.find(x => x.id !== gone.id && x.state === 'waiting'); if (busy || !run) return null;
-  const path = `contests/${G.ST.cid}/runs/${run.id}`, snap = G.snapDocs([path])[0];
-  let res; try { res = await G.db.guarded([path], ([r]) => !r ? 'gone' : r.state !== 'waiting' ? 'not waiting' : {state: 'called', calledAt: Date.now(), upSent: null}); } catch (e) { return null; }
-  if (res !== true) return null;
-  pushCalled(run.id);
-  return {run, snap};
-}
-async function pushCalled(rid, again = true) {
-  if (DEMO || !G.user) return;
-  try {
-    const r = await fetch('/api/push/called', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: G.ST.cid, idToken: await G.db.idToken(), runId: rid})});
-    if (r.status === 409 && again) setTimeout(() => pushCalled(rid, false), 2500);
-    else if (r.ok) { const j = await r.json().catch(() => ({})); if (j.sent) blog(`phone alert: You're up (run ${rid.slice(-6)})`); }
-  } catch (e) {}
 }
 async function judgeEdit(cid, fn) { const j = JSON.parse(JSON.stringify(G.ST.live?.judges || {})); fn(j); await G.db.set(`contests/${G.ST.cid}/live/state`, {judges: j}, false); }
 
-export {dn, runsNow, queueNow, runControl, truckPick, setTruck, kidNamesHTML, saveKidName, collectedOf, noShowTimer, setState, callRun, callNextAfter, pushCalled, judgeEdit};
+export {dn, runsNow, queueNow, runControl, truckPick, setTruck, kidNamesHTML, saveKidName, collectedOf, noShowTimer, setState, callRun, judgeEdit};

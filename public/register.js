@@ -394,7 +394,7 @@ function calButtons(entry) {
     <a class="btn sm" href="data:text/calendar;charset=utf-8,${encodeURIComponent(ics)}" download="${G.esc(fname)}.ics">Apple / Outlook (.ics)</a></div>`;
 }
 // The calendar changes for drivers when the dates, times, setup days or place change.
-const calKey = c => JSON.stringify([c.name, eventDays(c).start || '', eventDays(c).end || '', c.dayStart || '', c.dayEnd || '', tzOf(c), c.location || '', (c.dates || []).filter(d => /set\s*-?up/i.test(d.label || '')).map(d => d.date)]);
+const calKey = c => JSON.stringify([c.name, eventDays(c).start || '', eventDays(c).end || '', c.dayStart || '', c.dayEnd || '', ...(c.contestStart ? [c.contestStart] : []), tzOf(c), c.location || '', (c.dates || []).filter(d => /set\s*-?up/i.test(d.label || '')).map(d => d.date)]);
 async function calUpdate() {
   const n = (G.ST.entries || []).filter(e => !e.withdrawn).length; if (!n) return;
   const go = await ask({title: 'Update drivers\u2019 calendars?', message: `The date, time or place changed. Send the ${n} registered driver${n === 1 ? '' : 's'} an updated calendar invite by email? Each one counts toward the email plan\u2019s 100 a day.`, ok: 'Send updates', cancel: 'Not now', input: false});

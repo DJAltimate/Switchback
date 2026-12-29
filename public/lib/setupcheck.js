@@ -5,6 +5,7 @@ const day = s => { const y = Number(String(s).slice(0, 4)); return !s || (y >= 2
 export function setupProblem(c) {
   if (!String(c.name || '').trim()) return 'The event needs a name.';
   if (!day(c.start) || !day(c.end) || (c.dates || []).some(d => !day(d.date))) return 'Check the contest days: one of the years looks wrong.';
+  if (c.dayStart && c.contestStart && c.contestStart < c.dayStart && !(c.dayEnd && c.dayEnd < c.dayStart)) return 'The contest can\u2019t start before the doors open. Check the two times.';
   for (const k of c.classes || []) {
     if (!String(k.name || '').trim()) return 'One of the classes has no name.';
     if (bad(k.feeAdult, 0) || bad(k.feeYoung, 0)) return `The entry fees for ${k.name} can\u2019t be below zero.`;
