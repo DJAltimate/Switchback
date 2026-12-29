@@ -27,6 +27,7 @@ import {paint, afterPaint} from './lib/paint.js';
 import {initResultsMail} from './resultsmail.js';
 import {initContacts, saveWithEmail, watchMine as watchMyEntry} from './contacts.js';
 import {initBoard, exportCSV, exportText, resultsExtras, shareResult, podium, boardHTML} from './board.js';
+import {entered} from './lib/nextevent.js';
 import {initPush, isIOS, standalone, pushCard, pushState, pushOn, pushTest, pushOff} from './push.js';
 import {initDevCheck, CHK, checkTab, runChecks, saveCheck, checksHTML, practiceTab, practiceClick} from './devcheck.js';
 import {setupProblem, fixCourses, plainNumbers, plainScore} from './lib/setupcheck.js';
@@ -549,9 +550,10 @@ addEventListener('appinstalled', () => { installEvt = null; const el = $('#inst'
 function installNudge() {
   const el = $('#inst'); if (!el) return;
   const phone = isIOS || /Android/i.test(navigator.userAgent), until = Number((() => { try { return localStorage.getItem('sb_inst_snooze'); } catch (e) { return 0; } })() || 0);
-  if (!phone || standalone() || !ST.c || !['info', 'live', 'schedule', 'register', 'results'].includes(ST.tab) || Date.now() < until || (!installEvt && !isIOS)) { el.hidden = true; return; }
+  if (!phone || standalone() || !ST.c || !['info', 'live', 'schedule', 'register', 'results'].includes(ST.tab) || Date.now() < until || (!installEvt && !isIOS) || entered(ST.mine)) {   // registered drivers get the alerts card instead (alertsetup.js)
+    el.hidden = true; return; }
   if (!el.hidden) return;
-  el.innerHTML = `<img src="icon-192.png" alt=""><div class="grow"><b>Add Switchback to your home screen</b><div class="sub">${installEvt ? 'Opens full screen like an app, and lets you get alerts when you\u2019re up.' : 'Tap <b>Share</b> <span aria-hidden="true">\u2191\u20de</span> at the bottom of Safari, then <b>Add to Home Screen</b>. Opening it from there gives you full screen and phone alerts when you\u2019re up.'}</div></div>
+  el.innerHTML = `<img src="icon-192.png" alt=""><div class="grow"><b>Add Switchback to your home screen</b><div class="sub">${installEvt ? 'Opens full screen like an app, and lets you get alerts when you\u2019re up.' : 'In Safari, tap <b>\u2022\u2022\u2022</b> then <b>Share</b> (or just the Share button), then <b>Add to Home Screen</b>. Opening it from there gives you full screen and phone alerts when you\u2019re up.'}</div></div>
     ${installEvt ? '<button class="btn pri sm" data-a="instgo">Install</button>' : ''}<button class="btn sm" data-a="instno" aria-label="Not now">Not now</button>`;
   el.hidden = false;
 }
@@ -1810,7 +1812,7 @@ document.addEventListener('click', async e => {
   else if (a === 'joff' || a === 'jon') await db.set(`contests/${ST.cid}/judges/${t.dataset.u}`, {off: a === 'joff'});
   else if (a === 'duty') { await db.set(`contests/${ST.cid}/judges/${user.uid}`, {off: t.dataset.v === 'off'}); toast(t.dataset.v === 'off' ? 'You\u2019re off duty. The schedule won\u2019t give you runs until you\u2019re back.' : 'You\u2019re back on duty.'); }
   else if (a === 'swtake') { if (t.dataset.cid !== ST.cid) { location.hash = `#/c/${t.dataset.cid}/judge`; return; } if (t.dataset.open && seatDoc(t.dataset.c)[t.dataset.k]?.uid) { swapBanner(); return toast('Someone just took that seat.'); } if (await takeSeat(t.dataset.c, t.dataset.k, !t.dataset.open) === false) return; jPick = t.dataset.c; ST.drawn = null; swapBanner(); if (ST.tab === 'judge') judge(); else location.hash = `#/c/${ST.cid}/judge`; }
-  else if (a === 'pushon') pushOn();
+  else if (a === 'pushon') pushOn(t.dataset.cid || ST.cid);
   else if (a === 'pushoff') pushOff();
   else if (a === 'pushtest') pushTest();
   else if (a === 'relieve') { const co = t.dataset.c, u = t.dataset.u, sd = seatDoc(co); judgeEdit(0, j => (j[co] = (j[co] || []).filter(x => x !== u)));

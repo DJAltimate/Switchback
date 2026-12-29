@@ -182,9 +182,9 @@ One organizer's screen keeps the schedule up to date for everyone (any signed-in
 
 ## Phone alerts
 
-Drivers turn them on from the Schedule tab. They get an alert when their run order changes, when they're 2 runs away, and when they're called to the line.
+Drivers turn them on from the card shown right after registering, the same card under "Your next event" on Home, or the Schedule tab. Alerts are turned on **for each event**; on a phone that already has them for another event it's one tap. They get an alert when their run order changes, when they're 2 runs away, and when they're called to the line.
 - **Android:** works in Chrome after tapping "Allow".
-- **iPhone (iOS 16.4+):** only after Share → Add to Home Screen, then opening Switchback from the home screen. The Schedule tab explains this.
+- **iPhone (iOS 16.4+):** only after Share → Add to Home Screen, then opening Switchback from the home screen. All three places show the steps. The home-screen app needs its own sign-in (Google or the 6-digit code).
 - **Setup, once:** Admin → Bugs → **Phone alerts setup** makes a key pair in your browser. In Cloudflare → switchback → Settings → Variables and Secrets add `VAPID_PUBLIC_KEY` (Text) and `VAPID_PRIVATE_KEY` (Secret), then deploy. Re-publish `firestore.rules` (new `push` rules and judges' off-duty rule).
 - Alerts are sent by Cloudflare directly; there's no cost and no third-party service.
 - **Testing:** after turning alerts on, tap **Send me a test alert** on the Schedule tab. It sends a real alert to that person's own devices only and shows the result for each one (sent, expired, or refused). Lock the phone or switch apps to see it pop up. For a dress rehearsal, have everyone do this on their own phone.
@@ -203,7 +203,7 @@ The Dashboard shows them as the day goes: first call to last finish, average and
 
 ## Home-screen app
 
-Phones get a one-time card on contest pages: Android shows an **Install** button; iPhone shows the Share → Add to Home Screen steps. "Not now" hides it for 14 days.
+Phones get a one-time card on contest pages: Android shows an **Install** button; iPhone shows the Share → Add to Home Screen steps. "Not now" hides it for 14 days. Drivers registered for the event don't get it; they get the alerts card (`public/alertsetup.js`) until alerts are on, or until they tap "Not for this event".
 
 ## Driver profiles and garage (My garage)
 
