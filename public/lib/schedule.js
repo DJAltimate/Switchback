@@ -7,6 +7,7 @@
 //  - A judge never scores a run they're barred from (barred(judge, run): the two are rivals, see lib/rivals.js).
 //  - A driver gets at least `minGap` other runs' worth of time between their own runs, across all courses.
 //    Each youth driver a parent brings is their own driver here, though they share the parent's account (uid).
+//  - The line keeps the order it was last shown in (prev). Only a driver who wouldn't get their rest moves back.
 //  - Judges stay on their course; standby judges rotate in to keep the number of runs per judge even.
 //  - Runs an organizer moved by hand (pinOrder) and judges they picked by hand (judgesPinned) are kept
 //    when the rules allow it.
@@ -38,7 +39,17 @@ const overlaps = (list, s, e) => (list || []).some(([a, b]) => a < e && s < b);
 // known by their saved id, because their place on the registration can change during the day.
 export const driverKey = r => r.kid == null ? r.uid : `${r.uid}#k${r.kidId || r.kid}`;
 
-export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle = {}, nameOf = () => '', personOf = u => u, onDuty = [], seats = {}, loads = {}, balance = 4, barred = () => false}) {
+// The line as it was last shown, so it doesn't shuffle by itself each time the pace of the day changes. line: waiting runs in seq
+// order; prev: the last published rows. A run that was moved since (by hand, a swap, sent back, just joined, another course) goes
+// where its seq says; everyone else keeps their place. Moving by hand can leave the moved run's own seq as it was: hence movedAt.
+function keepOrder(line, prev) {
+  const at = new Map((prev || []).map((x, i) => [x.id, {i, x}])), same = r => { const p = at.get(r.id); return !!p && p.x.seq != null && p.x.seq === r.seq && (p.x.movedAt || 0) === (r.movedAt || 0) && p.x.courseId === r.courseId; };
+  const out = line.filter(same).sort((a, b) => at.get(a.id).i - at.get(b.id).i);
+  line.filter(r => !same(r)).forEach(r => { let i = out.length; while (i > 0 && out[i - 1].seq > r.seq) i--; out.splice(i, 0, r); });
+  return out;
+}
+
+export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle = {}, nameOf = () => '', personOf = u => u, onDuty = [], seats = {}, loads = {}, balance = 4, barred = () => false, prev = null}) {
   const cyc = id => cycle[id] || 360e3, rows = [], lastEnd = {}, T = {}, lists = {};
   // Drivers who just finished a run need their rest too, counted from when that run really ended.
   const lastDone = {};
@@ -53,7 +64,7 @@ export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle =
       rows.push({r, start: s, end: e, flags: []}); lastEnd[driverKey(r)] = Math.max(lastEnd[driverKey(r)] || 0, e); t = e;
     });
     T[c.id] = t;
-    lists[c.id] = live.filter(r => r.courseId === c.id && r.state === 'waiting').sort((a, b) => (a.seq - b.seq) || a.id.localeCompare(b.id));
+    lists[c.id] = keepOrder(live.filter(r => r.courseId === c.id && r.state === 'waiting').sort((a, b) => (a.seq - b.seq) || a.id.localeCompare(b.id)), prev);
   });
   // Fill the courses side by side in time order, skipping a driver who ran too recently (another driver goes first).
   for (;;) {
@@ -126,7 +137,7 @@ export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle =
     x.judges = out; x.swap = out.map((j, s) => { const sat = (seats[co] || [])[s] || null; return !!j && !!sat && j !== sat; });   // someone else is in that seat now
   });
   return {
-    rows: rows.map((x, i) => ({id: x.r.id, uid: x.r.uid, courseId: x.r.courseId, classId: x.r.classId, state: x.r.state, present: !!x.r.present, display: x.r.display, carNumber: x.r.carNumber || '',
+    rows: rows.map((x, i) => ({id: x.r.id, uid: x.r.uid, courseId: x.r.courseId, classId: x.r.classId, state: x.r.state, present: !!x.r.present, display: x.r.display, carNumber: x.r.carNumber || '', seq: x.r.seq ?? null, movedAt: x.r.movedAt || 0,
       rank: i, start: Math.round(x.start), end: Math.round(x.end), restUntil: Math.round(x.restUntil || 0), pinOrder: !!x.r.pinOrder, judges: x.judges, swap: x.swap, flags: [...new Set(x.flags)]})),
     loads: load
   };

@@ -56,9 +56,10 @@ const sorted = v => (v && typeof v === 'object' ? Object.fromEntries(Object.keys
 // The line as the app shows it: fully checked-in runs, in schedule order.
 async function lineOf(env, fs, cid, c, runs, now) {
   const here = runs.filter(r => r.state !== 'waiting' || (r.present && r.tech && !isLeft(r))), unpaid = [...new Set(here.filter(r => r.state === 'waiting' && !r.paid).map(r => r.uid))].slice(0, 15), free = new Set();
+  const shown = await fs.getDoc(env, `contests/${cid}/live/schedule`);   // keeps the order the app shows
   for (const e of await Promise.all(unpaid.map(u => fs.getDoc(env, `contests/${cid}/entries/${u}`)))) if (e) slotList(e, c.classes, runs).forEach(s => { if (s.free) free.add(s.id); });
   const courses = c.courses || [], line = here.filter(r => r.state !== 'waiting' || r.paid || free.has(r.id));
-  return planSchedule({now, courses, runs: line, minGap: Number(c.minGap ?? 2), cycle: cycleTimes(line, courses, Number(c.timeLimitSec) || 480)}).rows;
+  return planSchedule({now, courses, runs: line, minGap: Number(c.minGap ?? 2), cycle: cycleTimes(line, courses, Number(c.timeLimitSec) || 480), prev: shown?.rows}).rows;
 }
 const courseName = (c, id) => (c.courses || []).find(x => x.id === id)?.name || 'the course';
 const phones = push => Object.values(push?.subs || {}).filter(s => s?.endpoint && s.keys?.p256dh && s.keys?.auth && /^https:\/\//.test(s.endpoint)).slice(0, 5);

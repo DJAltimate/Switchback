@@ -495,12 +495,12 @@ let PLAN = null, PLANKEY = '';
 function schedPlan(withJudges = true) {
   const c = ST.c; if (!c) return null;
   const free = withJudges ? freeRunIds() : new Set((ST.sched?.rows || []).map(r => r.id)), runs = runsNow().filter(r => r.state !== 'waiting' || !checkStatus(r, free).length), duty = withJudges ? onDutyJudges() : [], seats = withJudges ? seatsNow() : {}, loads = withJudges ? judgeLoads() : {};
-  const key = JSON.stringify([withJudges, Math.floor(now() / 60e3), runs.map(r => [r.id, r.state, r.seq, !!r.present, !!r.tech, !!r.paid, r.calledAt || 0, r.courseId, r.judges || null, !!r.judgesPinned, !!r.pinOrder, r.uid]),
+  const key = JSON.stringify([withJudges, Math.floor(now() / 60e3), runs.map(r => [r.id, r.state, r.seq, !!r.present, !!r.tech, !!r.paid, r.calledAt || 0, r.courseId, r.judges || null, !!r.judgesPinned, !!r.pinOrder, r.movedAt || 0, r.uid]), (ST.sched?.rows || []).map(r => [r.id, r.seq, r.movedAt]),
     duty, seats, loads, withJudges ? ST.judgeRivals || 0 : 0, TWO(), c.minGap, c.judgeBlock, (c.courses || []).map(x => x.id), withJudges ? duty.map(personName).concat(runs.map(r => personName(r.uid))) : 0]);
   if (key === PLANKEY && PLAN) return PLAN;
   PLANKEY = key;
   PLAN = planSchedule({now: now(), courses: c.courses || [], runs, slots: TWO() ? 2 : 1, minGap: Number(c.minGap ?? 2), cycle: cycleTimes(runs, c.courses || [], Number(c.timeLimitSec) || 480),
-    nameOf: personName, personOf: uid => ID().personKey(uid), onDuty: duty, seats, loads, balance: Number(c.judgeBlock ?? 4), barred: isRival});
+    nameOf: personName, personOf: uid => ID().personKey(uid), onDuty: duty, seats, loads, balance: Number(c.judgeBlock ?? 4), barred: isRival, prev: ST.sched?.rows});
   return PLAN;
 }
 // The rows everyone works from: organizers use their own fresh plan; others use the published copy, or work out the order alone.
