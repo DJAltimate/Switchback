@@ -37,6 +37,7 @@ await other.evaluate(([E, docs]) => { const d = JSON.parse(localStorage.getItem(
   '': {name: 'Rest Rumble', published: true, start: '2026-12-22', end: '2026-12-22', dates: [], courses: [{id: 'c1', name: 'Course 1'}], classes: [{id: 'k', name: 'Stock', courseId: 'c1'}], scoreButtons: [{id: 'gate', label: 'Gate touch', pts: 10}], timeLimitSec: 1, judgesPerRun: 1, minGap: 1},
   '/entries/ann': {uid: 'ann', name: 'Ann Bell', counts: {k: 2}, present: true},
   '/runs/ann_k_0': run({state: 'done', finishedAt: Date.now() - REST + 12000}), '/runs/ann_k_1': run({k: 1, state: 'waiting', seq: 2}),   // 12 seconds of rest left
+  '/live/start': {at: Date.now() - 60e3},   // calls wait for this
   '/judges/demo-admin': {name: 'Demo Admin', ts: 1}, '/seats/c1': {lead: {uid: 'demo-admin', name: 'Demo Admin'}}
 }]);
 await page.goto(base + '#/c/jc/judge');

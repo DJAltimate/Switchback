@@ -105,6 +105,25 @@ assert.deepEqual(p.rows.map(r => r.id), ['y1', 'b1', 'd1', 'y2']);
 // ...and a parent still never judges their own child's run.
 p = planSchedule({now, courses: [{id: 'c1'}], cycle, nameOf, runs: [R('y1', 'J2', 'c1', 1, {kid: 0})], onDuty: ['J2', 'J3'], seats: {c1: ['J2']}, balance: 0});
 assert.deepEqual(p.rows[0].judges, ['J3']);
+
+// The line keeps the order it was last shown in. A has two classes; as the pace changes, only A may move back, and nobody trades back.
+{
+  const line = [R('a1', 'A', 'c2', 1), R('b1', 'B', 'c1', 1), R('d1', 'D', 'c1', 2), R('a2', 'A', 'c1', 3), R('e1', 'E', 'c1', 4), R('f1', 'F', 'c1', 5), R('g1', 'G', 'c1', 6)];
+  const go = (runs, prev, c1 = 6, c2 = 6) => planSchedule({now, courses, cycle: {c1: c1 * M, c2: c2 * M}, runs, minGap: 2, prev}).rows, c1 = l => l.filter(r => r.courseId === 'c1').map(r => r.id).join(' ');
+  const slow = go(line, null, 6, 9), fast = go(line, slow, 6, 3);
+  assert.equal(c1(slow), 'b1 d1 e1 f1 a2 g1'); assert.equal(c1(go(line, null, 6, 3)), 'b1 d1 e1 a2 f1 g1', 'without the last order it would trade places');
+  assert.equal(c1(fast), c1(slow), 'a change of pace alone moves nobody');
+  assert.equal(c1(go(line, fast, 6, 14)), 'b1 d1 e1 f1 g1 a2', 'a driver who would not get their rest still moves back');
+  // A move by hand counts even when it leaves the moved run's own seq as it was: a2 (3) dragged below g1.
+  const seqs = [1, 2, 3, 4, 5, 6], want = ['b1', 'd1', 'e1', 'f1', 'g1', 'a2'], by = Object.fromEntries(line.map(r => [r.id, r])), T = [by.a1, ...want.map((id, i) => ({...by[id], seq: seqs[i], ...(id === 'a2' ? {pinOrder: true, movedAt: 5} : {})}))];
+  assert.equal(c1(go(T, slow)), want.join(' '));
+  const two = [R('x', 'X', 'c1', 5), R('y', 'Y', 'c1', 1)], shown = [{id: 'x', courseId: 'c1', seq: 5}, {id: 'y', courseId: 'c1', seq: 1}];
+  assert.equal(c1(go(two, shown)), 'x y'); assert.equal(c1(go([{...two[0], pinOrder: true, movedAt: 9}, two[1]], shown)), 'y x', 'dragged down');
+  // Sent back, just joined, and swapped to the front.
+  assert.equal(c1(go([...line.map(r => r.id === 'b1' ? {...r, seq: 50} : r), R('n1', 'N', 'c1', 60)], slow)), 'd1 e1 f1 a2 g1 b1 n1');
+  assert.equal(c1(go(line.map(r => r.id === 'g1' ? {...r, seq: 0} : r), slow)).split(' ')[0], 'g1');
+  assert.equal(c1(go(line, slow.map(({seq, ...r}) => r))), c1(go(line)), 'rows saved before this existed are ignored');
+}
 console.log('schedule ok');
 // 12. Empty judge seats, only on courses that still have runs to judge.
 {

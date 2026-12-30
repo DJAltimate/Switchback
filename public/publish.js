@@ -17,7 +17,7 @@ async function publishSched() {
   G.saveJudgeBars();
   const rows = G.schedRows(), names = {};
   rows.forEach(r => (r.judges || []).forEach(u => { if (u) names[u] = G.shortName(G.personName(u)); }));
-  const key = JSON.stringify(rows.map(r => [r.id, r.courseId, r.state, r.present, r.judges, r.flags, Math.round(r.start / 60e3)]));
+  const key = JSON.stringify(rows.map(r => [r.id, r.seq, r.movedAt, r.courseId, r.state, r.present, r.judges, r.flags, Math.round(r.start / 60e3)]));
   if (key === pubKey && L?.dev === G.DEVICE && t - (L.ts || 0) < 45e3) return;
   pubBusy = true;
   try {
