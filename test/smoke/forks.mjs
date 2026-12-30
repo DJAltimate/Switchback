@@ -39,7 +39,8 @@ await page.goto(base + '#/'); await page.waitForSelector('a[href^="#/c/"]');
 const other = await ctx.newPage(); await other.goto(base + 'config.js');   // writes to the demo store like another device would
 // Waits until the app's page has heard of the change: on a slow computer the next step could otherwise run on the old data.
 let edits = 0;
-const edit = async patch => { edits++; await other.evaluate(([patch, n]) => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'); Object.entries(patch).forEach(([k, v]) => { if (v) d[k] = {...d[k], ...v}; else delete d[k]; }); d['test/edit'] = {n}; localStorage.setItem('rcc_demo', JSON.stringify(d)); }, [patch, edits]); await page.waitForFunction(n => window.heardEdit >= n, edits); };
+// The app can save at the same moment from what it had before, which wipes the change out of the store: then it's made again.
+const edit = async patch => { edits++; for (let i = 0; i < 5; i++) { await other.evaluate(([patch, n]) => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'); Object.entries(patch).forEach(([k, v]) => { if (v) d[k] = {...d[k], ...v}; else delete d[k]; }); d['test/edit'] = {n}; localStorage.setItem('rcc_demo', JSON.stringify(d)); }, [patch, edits]); await page.waitForFunction(n => window.heardEdit >= n, edits); if (await page.evaluate(n => JSON.parse(localStorage.getItem('rcc_demo'))['test/edit']?.n >= n, edits)) return; } };
 const get = p => page.evaluate(p => JSON.parse(localStorage.getItem('rcc_demo'))[p], p), text = () => page.innerText('#tabbody'), shot = async n => { if (SHOTS) await page.screenshot({path: join(SHOTS, n + '.png')}); };
 const until = async (fn, msg) => { let ok = false; for (let i = 0; i < 30 && !(ok = await fn()); i++) await page.waitForTimeout(100); check(ok, msg); };
 const seat = (uid, name) => ({uid, name});

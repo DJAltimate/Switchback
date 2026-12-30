@@ -414,7 +414,7 @@ async function click(t) {
     return;
   }
   if (a === 'final') {
-    const rows = rowsFor(k), of = l => (ST().runs || []).filter(r => r.classId === k && l.includes(r.state)).length, live = of(['called', 'running', 'judging']), left = (ST().runs || []).filter(r => r.classId === k && r.present && (r.state || 'waiting') === 'waiting').length;
+    const rows = rowsFor(k), of = l => (ST().runs || []).filter(r => r.classId === k && l.includes(r.state)).length, live = of(['called', 'running', 'judging']), left = (ST().runs || []).filter(r => r.classId === k && r.present && !r.left && (r.state || 'waiting') === 'waiting').length;
     if (!rows.length) return G.toast('No finished runs in this class yet.');
     if (!live && left && await ask({title: 'Not everyone has run', message: `${left} checked-in run${left > 1 ? 's' : ''} in this class ${left > 1 ? 'haven\u2019t' : 'hasn\u2019t'} happened yet. Mark the results final anyway?`, input: false, ok: 'Mark final'}) === null) return;
     if (live && await ask({title: 'Runs still going', message: `${live} run${live > 1 ? 's are' : ' is'} still in progress in this class. Mark the results final anyway?`, input: false, ok: 'Mark final'}) === null) return;

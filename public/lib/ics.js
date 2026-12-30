@@ -4,6 +4,7 @@
 // Every entry has a stable UID per driver and day, so a later invite with a higher SEQUENCE updates it and a
 // METHOD:CANCEL invite removes it.
 import {eventDays, localMs, tzOf} from './regwindow.js';
+import {timesLine} from './runalerts.js';
 const okDate = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
 const okTime = t => typeof t === 'string' && /^\d{2}:\d{2}$/.test(t);
 const nextDay = d => new Date(Date.parse(d + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10);
@@ -36,7 +37,8 @@ export function icsText(c, entry, {cid, site = '', method = 'REQUEST', seq = 0, 
     else lines.push('DTSTART:' + stamp(e.startMs), 'DTEND:' + stamp(e.endMs));
     lines.push('SUMMARY:' + escT(e.title));
     if (c.location) lines.push('LOCATION:' + escT(c.location));
-    lines.push('DESCRIPTION:' + escT(`${desc || `You're registered for ${c.name || 'this event'}.`}${url ? ' Schedule, rules and your check-in code: ' + url : ''}`));
+    const times = c.contestStart && e.uid.indexOf('-setup-') < 0 ? ` ${timesLine(c)}.` : '';
+    lines.push('DESCRIPTION:' + escT(`${desc || `You're registered for ${c.name || 'this event'}.`}${times}${url ? ' Schedule, rules and your check-in code: ' + url : ''}`));
     if (url) lines.push('URL:' + url);
     if (organizer) lines.push('ORGANIZER;CN=' + escT(c.name || 'Switchback') + ':mailto:' + addr(organizer));
     if (entry.email) lines.push('ATTENDEE;CN=' + escT(entry.name || '') + ';ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FALSE:mailto:' + entry.email);
@@ -57,7 +59,7 @@ export function icsMany(list, opts = {}) {
 export function googleLinks(c, entry, cid, site = '') {
   return calEvents(c, entry, cid).map(e => {
     const dates = e.allDay ? `${dateOnly(e.date)}/${dateOnly(nextDay(e.date))}` : `${stamp(e.startMs)}/${stamp(e.endMs)}`;
-    const q = new URLSearchParams({action: 'TEMPLATE', text: e.title, dates, details: site ? `${site}/#/c/${cid}/info` : '', location: c.location || ''});
+    const q = new URLSearchParams({action: 'TEMPLATE', text: e.title, dates, details: [c.contestStart && e.uid.indexOf('-setup-') < 0 ? timesLine(c) + '.' : '', site ? `${site}/#/c/${cid}/info` : ''].filter(Boolean).join(' '), location: c.location || ''});
     return {date: e.date, title: e.title, url: 'https://calendar.google.com/calendar/render?' + q.toString()};
   });
 }

@@ -195,7 +195,7 @@ function resultSounds(tab) {
   if (!(G.ST().loaded?.runs && G.ST().loaded?.scores) || !G.ST().c) return;
   const leaders = {}, done = {};
   (G.ST().c.classes || []).forEach(k => { const rows = rankClass(G.ST().scores.filter(s => s.classId === k.id)); leaders[k.id] = rows[0]?.id || '';
-    const rs = G.ST().runs.filter(r => r.classId === k.id); done[k.id] = rs.length > 0 && rows.length > 0 && rs.every(r => r.state === 'done'); });
+    const rs = G.ST().runs.filter(r => r.classId === k.id && !r.left); done[k.id] = rs.length > 0 && rows.length > 0 && rs.every(r => r.state === 'done'); });
   if (G.ST().prevLeaders && ['tv', 'results', 'live'].includes(tab)) {
     let fin = false, lead = false;
     for (const k in leaders) { if (leaders[k] && leaders[k] !== G.ST().prevLeaders[k]) lead = true; if (done[k] && !G.ST().prevDone[k]) fin = true; }

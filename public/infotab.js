@@ -9,6 +9,7 @@ import {prizeInfoHTML} from './prizes.js';
 import {bisWinnersHTML} from './showshine.js';
 import {perksDriverHTML} from './raffle.js';
 import {linksPath, linksFrom, linksOpen} from './lib/courselinks.js';
+import {timesLine} from './lib/runalerts.js';
 import {fmtWhen, tzOf} from './lib/regwindow.js';
 let G = {};
 export function initInfoTab(g) { G = g; }
@@ -52,7 +53,7 @@ function linkHTML(c, co) {
 const voteBanner = c => c.showShine?.on && c.vote?.state === 'open' ? `<div class="card good"><b>Best in Show voting is open!</b> <a class="btn pri" href="#/c/${G.esc(G.ST.cid)}/vote">Vote now</a></div>` : '';
 function info() {
   const c = G.ST.c; perksWatch(); linksWatch(c);
-  paint(G.$('#tabbody'), `${G.ST.mine && !G.ST.mine.present && G.user ? `<details class="card ckcode"><summary><b>My check-in code</b> <span class="sub">show it at the check-in table</span></summary>${ckCodeHTML(G.user.uid)}</details>` : ''}${voteBanner(c)}${myCard()}${G.ST.mine?.present ? perksDriverHTML(G.ST.perks) : ''}<div class="card"><div>${G.dateStr(c)}</div><div class="sub">${G.esc(c.location)}</div><p class="rules">${G.esc(c.about)}</p>
+  paint(G.$('#tabbody'), `${G.ST.mine && !G.ST.mine.present && G.user ? `<details class="card ckcode"><summary><b>My check-in code</b> <span class="sub">show it at the check-in table</span></summary>${ckCodeHTML(G.user.uid)}</details>` : ''}${voteBanner(c)}${myCard()}${G.ST.mine?.present ? perksDriverHTML(G.ST.perks) : ''}<div class="card"><div>${G.dateStr(c)}</div>${timesLine(c) ? `<div class="evtimes">${G.esc(timesLine(c))}</div>` : ''}<div class="sub">${G.esc(c.location)}</div><p class="rules">${G.esc(c.about)}</p>
    ${regBlock(c)}</div>
    ${c.theme === 'rumble' ? '<div class="mrrlogo"><img src="mrr/logo-full.jpg" alt="Mini Rock Rumble"></div>' : ''}${c.scoringSummary ? `<details class="card"><summary><b>How scoring works</b>${c.ruleset?.name ? ` <span class="sub">\u00b7 ${G.esc(c.ruleset.name)}${c.ruleset.version ? ' ' + G.esc(c.ruleset.version) : ''}</span>` : ''}</summary><div class="rules">${G.esc(c.scoringSummary)}</div>${c.ruleset?.source ? `<p class="sub"><a href="${G.esc(c.ruleset.source)}" target="_blank" rel="noopener">Official rules</a></p>` : ''}</details>` : ''}
    ${(c.courses || []).some(co => co.map) ? `<h2>Courses</h2>${(c.courses || []).filter(co => co.map).map(co => `<details class="card"><summary><b>${G.esc(co.name)}</b> <span class="sub">${G.esc(gateCountText(co.map))}</span></summary>${courseMapSVG(co.map)}${linkHTML(c, co)}</details>`).join('')}` : ''}

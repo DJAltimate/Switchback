@@ -36,16 +36,17 @@ export async function regChanged(env, fs, cid, uid, site, now = Date.now()) {
     const ops = [...p.del.map(id => ({...at(id), del: true})), ...Object.entries(p.set).map(([id, set]) => ({...at(id), set}))];
     if (watch && JSON.stringify(keys) !== JSON.stringify(had)) { const {[uid]: _, ...rest} = told; ops.push({path: `contests/${cid}/private/regchange`, set: {told: keys.length ? {...rest, [uid]: keys} : rest}, updateTime: log?._updateTime || ''}); }
     if (ops.length && !await fs.commitDocs(env, ops)) continue;   // the desk, a judge or another phone got in first: look again
-    const sent = news ? await tellStaff(env, fs, {...c, id: cid}, uid, {...changeAlert(e, {...p, withdrawn}), tag: 'reg-' + uid, url: `${site}/#/c/${cid}/checkin`}, now) : 0;
+    const sent = news ? await tellStaff(env, fs, {...c, id: cid}, DESK, uid, {...changeAlert(e, {...p, withdrawn}), tag: 'reg-' + uid, url: `${site}/#/c/${cid}/checkin`}, now) : 0;
     return {removed: p.del.length, updated: Object.keys(p.set).length, told: news, sent};
   }
   return {error: 'busy, try again'};
 }
 
-async function tellStaff(env, fs, c, uid, msg, now) {
+// A phone alert to an event's admins, organizers and the moderators with one of these jobs (jobs), except the driver it is about (uid).
+export async function tellStaff(env, fs, c, jobs, uid, msg, now) {
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return 0;
   const [phones, team, admins] = await Promise.all([fs.listDocs(env, `contests/${c.id}/push`), fs.teamMembers(env, c.compId), fs.listDocs(env, 'admins')]);
-  const emails = new Set(team.filter(m => m.role === 'organizer' || (modActive(m, c.id, now) && DESK.some(p => m.perms?.includes(p)))).map(m => String(m.email).toLowerCase())), boss = new Set(admins.map(a => a.id));
+  const emails = new Set(team.filter(m => m.role === 'organizer' || (modActive(m, c.id, now) && jobs.some(p => m.perms?.includes(p)))).map(m => String(m.email).toLowerCase())), boss = new Set(admins.map(a => a.id));
   msg = {...msg, title: practiceTitle(c, msg.title)};
   const subs = phones.filter(p => p.id !== uid && (boss.has(p.id) || emails.has(String(p.email || '').toLowerCase()))).flatMap(p => Object.values(p.subs || {}).slice(0, 5)).filter(s => s?.endpoint && s.keys?.p256dh && s.keys?.auth && /^https:\/\//.test(s.endpoint)).slice(0, 25);
   const got = await Promise.all(subs.map(s => sendOne(env, s, msg).catch(() => 0)));

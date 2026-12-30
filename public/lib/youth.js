@@ -55,13 +55,3 @@ export function regChange(prev, next, classes = []) {
 // Phone alert wording. A youth driver's runs alert the parent's phone, so name the youth driver instead of "you".
 // A youth run has kid set (0, 1, ...) and display "Kid name (Parent N.)".
 export const runKid = r => r && r.kid !== null && r.kid !== undefined && r.kid !== '' ? (String(r.display || '').replace(/\s*\([^()]*\)\s*$/, '').trim() || 'Your youth driver') : '';
-export function upAlert(r, course) {
-  const k = runKid(r);
-  return k ? {title: `${k} is up!`, body: `Your youth driver ${k} is up on ${course}. Bring them to the line now.`}
-    : {title: 'You\u2019re up!', body: `${r.display || 'Your run'}: go to ${course} now.`};
-}
-export function soonAlert(r, ahead, course) {
-  const k = runKid(r), n = `${ahead} run${ahead > 1 ? 's' : ''} ahead`;
-  return k ? {title: ahead ? `${k}: ${n}` : `${k} is next`, body: `Your youth driver ${k} on ${course}. Head to the start area.`}
-    : {title: ahead ? `${n} of you` : 'You\u2019re next', body: `${r.display} on ${course}. Head to the start area.`};
-}

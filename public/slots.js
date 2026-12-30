@@ -1,21 +1,14 @@
 // A driver's entries (slots): which runs belong to them, and keeping runs in step with the registration.
 // Moved out of app.js unchanged; app.js passes in what it owns through G (live getters).
-import {applyFree} from './lib/queue.js';
 import {dingDong} from './audio.js';
-import {slotLabel, slotCar, regChange} from './lib/youth.js';
-import {matchClass, runName} from './lib/runmatch.js';
+import {slotCar, regChange} from './lib/youth.js';
+import {runName} from './lib/runmatch.js';
+import {slotList} from './lib/slotlist.js';
 import {syncReg} from './regsync.js';
 let G = {};
 export function initSlots(g) { G = g; }
 // ---------- shared helpers: slots ----------
-function slotsFor(e) {
-  const c = G.ST.c, out = [], own = G.ST.allRuns.filter(r => r.id.startsWith(e.id + '_'));
-  (c.classes || []).forEach(k => { for (const m of matchClass(e, k.id, own).slots) {
-    const {id, i, kid} = m, run = m.run || {}, young = run.young ?? (kid !== null || !e.adult);
-    out.push({id, run, k, i, young, kid, label: slotLabel(e, k.id, i), fee: young ? k.feeYoung : k.feeAdult, uid: e.id});
-  } });
-  applyFree(out, e.free || 0); return out;
-}
+const slotsFor = e => slotList(e, G.ST.c.classes, G.ST.allRuns);
 // The truck an entry runs: its own number and name, or the registrant's default number when none is picked.
 const runCar = (e, s) => { const c = slotCar(e, s.k.id, s.i); return {carNumber: String(c?.number || e.carNumber || ''), carId: c?.id || '', carName: c?.name || ''}; };
 const baseRun = (e, s) => ({uid: e.id, classId: s.k.id, courseId: s.k.courseId, k: s.i, young: s.young, ...runCar(e, s), kid: s.kid ?? null, kidId: s.kid == null ? '' : String(e.kidIds?.[s.kid] || ''), display: runName(e, s.kid), present: !!e.present, seq: Date.now() + s.i, state: 'waiting', paid: false, tech: false});

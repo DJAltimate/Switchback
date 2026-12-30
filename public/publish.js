@@ -1,14 +1,12 @@
-// Publishing the live queue and schedule, and sending phone alerts when a driver's run moves.
+// Publishing the live queue and schedule. The Worker sends the run alerts (src/runalerts.js); sendPush here is for other news.
 // Moved out of app.js unchanged; app.js passes in what it owns through G (live getters).
 import {DEMO} from './lib/store.js';
 import {blog} from './bugs.js';
 import {deckSnd} from './audio.js';
-import {orderChanged} from './lib/schedule.js';
-import {upAlert, soonAlert} from './lib/youth.js';
 import {practiceTitle} from './lib/practice.js';
 let G = {};
 export function initPublish(g) { G = g; }
-// ---- publishing, and phone alerts ----
+// ---- publishing ----
 let pubT = null, pubKey = '', pubBusy = false;
 function publishSoon() { if (!G.ST.c || !G.TEAM() || pubT) return; pubT = setTimeout(() => { pubT = null; publishSched(); }, 1200); }   // at most once per 1.2 s, however often the screen redraws
 setInterval(() => { if (G.ST.c && G.TEAM() && !document.hidden) publishSched(); }, 20e3);
@@ -23,28 +21,9 @@ async function publishSched() {
   if (key === pubKey && L?.dev === G.DEVICE && t - (L.ts || 0) < 45e3) return;
   pubBusy = true;
   try {
-    const sent = {...(G.ST.sched?.sent || {})}, msgs = alertsFor(G.ST.sched?.rows || [], rows, sent);
-    Object.keys(sent).forEach(k => { const id = k.split(':')[0]; if (!k.endsWith(':moved') && !rows.some(r => r.id === id)) delete sent[k]; });
     pubKey = key;
-    await G.db.set(`contests/${G.ST.cid}/live/schedule`, {rows, names, sent, at: t, pub: {dev: G.DEVICE, ts: t}}, false);
-    if (msgs.length) sendPush(msgs);
+    await G.db.set(`contests/${G.ST.cid}/live/schedule`, {rows, names, at: t, pub: {dev: G.DEVICE, ts: t}}, false);
   } catch (e) { blog('schedule publish failed: ' + (e.message || e)); console.warn('schedule publish failed', e); } finally { pubBusy = false; }
-}
-// Who needs a phone alert: their run was called, they're 2 or fewer runs away, or their place in line changed.
-function alertsFor(prev, next, sent) {
-  const msgs = [], t = G.now(), course = id => (G.ST.c.courses || []).find(x => x.id === id)?.name || 'the course';
-  next.forEach((r, i) => {
-    if (!r.uid) return;
-    if (r.state === 'called') { if ((G.ST.runs || []).find(x => x.id === r.id)?.upSent) sent[r.id + ':up'] = sent[r.id + ':up'] || t; if (!sent[r.id + ':up']) { sent[r.id + ':up'] = t; msgs.push({uid: r.uid, ...upAlert(r, course(r.courseId)), tag: 'run-' + r.id}); } return; }
-    if (r.state !== 'waiting') return;
-    const ahead = next.slice(0, i).filter(x => x.courseId === r.courseId).length;
-    if (r.present && ahead <= 2 && !sent[r.id + ':soon']) { sent[r.id + ':soon'] = t; msgs.push({uid: r.uid, ...soonAlert(r, ahead, course(r.courseId)), tag: 'run-' + r.id}); return; }
-    if (prev.length && orderChanged(prev, next, r.id) && t - (sent[r.uid + ':moved'] || 0) > 120e3) {
-      sent[r.uid + ':moved'] = t;
-      msgs.push({uid: r.uid, title: 'Your run order changed', body: `${r.display}: now #${ahead + 1} on ${course(r.courseId)}, about ${G.fmtClock(r.start)}.`, tag: 'order-' + r.uid});
-    }
-  });
-  return msgs;
 }
 async function sendPush(msgs) {
   msgs.forEach(m => blog(`phone alert: ${m.title} (${m.uid.slice(-6)})`));
@@ -52,10 +31,16 @@ async function sendPush(msgs) {
   msgs = msgs.map(m => ({...m, title: practiceTitle(G.ST.c, m.title)}));
   try { await fetch('/api/push', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({cid: G.ST.cid, idToken: await G.db.idToken(), msgs: msgs.slice(0, 60)})}); } catch (e) {}
 }
+// Two or more places later in line, or on another course: the driver should know. Moving up isn't news until they're nearly up.
+function laterNow(prev, rows, r) {
+  const was = prev.find(x => x.id === r.id); if (!was || was.state !== 'waiting' || !G.started()) return false;
+  const pos = (l, x) => l.filter(y => y.courseId === x.courseId).indexOf(x);
+  return was.courseId !== r.courseId || pos(rows, r) >= pos(prev, was) + 2;
+}
 // A new published schedule: redraw, update judges' seat prompts, and tell this driver if their place changed.
 function schedArrived(prev, s) {
   if (G.user && prev?.rows && s?.rows && s.pub?.dev !== G.DEVICE) {
-    const moved = s.rows.filter(r => G.isMe(r.uid) && r.state === 'waiting' && orderChanged(prev.rows, s.rows, r.id));
+    const moved = s.rows.filter(r => G.isMe(r.uid) && r.state === 'waiting' && laterNow(prev.rows, s.rows, r));
     if (moved.length) {
       const r = moved[0], ahead = s.rows.slice(0, s.rows.indexOf(r)).filter(x => x.courseId === r.courseId).length;
       deckSnd(); try { navigator.vibrate?.([200, 100, 200]); } catch (e) {}

@@ -103,6 +103,7 @@ check((await page.evaluate(() => location.hash)) === `#/c/${cid}/judge` && !(awa
   const other3 = await ctx.newPage(); await other3.route(/^https?:\/\/(?!localhost)/, r => r.abort()); await other3.goto(base + 'favicon.svg');
   const ids = ['smokecall1', 'smokecall2'];
   const seed = on => other3.evaluate(([cid, on, ids]) => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'), c = d[`contests/${cid}`], co = c.courses[0].id, k = (c.classes.find(x => x.courseId === co) || {}).id;
+    if (on) d[`contests/${cid}/live/start`] = {at: Date.now()}; else delete d[`contests/${cid}/live/start`];
     ids.forEach((id, i) => { if (on) d[`contests/${cid}/runs/${id}`] = {uid: 'smoke-' + i, courseId: co, classId: k, state: 'waiting', present: true, tech: true, paid: true, seq: i + 1, display: 'Smoke ' + i}; else delete d[`contests/${cid}/runs/${id}`]; });
     localStorage.setItem('rcc_demo', JSON.stringify(d)); }, [cid, on, ids]);
   await seed(true); await page.goto(`${base}#/c/${cid}/run`); await page.waitForTimeout(800);
