@@ -7,6 +7,7 @@
 //  - A judge never scores a run they're barred from (barred(judge, run): the two are rivals, see lib/rivals.js).
 //  - A driver gets at least `minGap` other runs' worth of time between their own runs, across all courses.
 //    Each youth driver a parent brings is their own driver here, though they share the parent's account (uid).
+//  - One account's drivers (a parent and their youth drivers) are never on two courses at the same time.
 //  - The line keeps the order it was last shown in (prev). Only a driver who wouldn't get their rest moves back.
 //  - Judges stay on their course; standby judges rotate in to keep the number of runs per judge even.
 //  - Runs an organizer moved by hand (pinOrder) and judges they picked by hand (judgesPinned) are kept
@@ -50,18 +51,20 @@ function keepOrder(line, prev) {
 }
 
 export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle = {}, nameOf = () => '', personOf = u => u, onDuty = [], seats = {}, loads = {}, balance = 4, barred = () => false, prev = null}) {
-  const cyc = id => cycle[id] || 360e3, rows = [], lastEnd = {}, T = {}, lists = {};
+  const cyc = id => cycle[id] || 360e3, rows = [], lastEnd = {}, T = {}, lists = {}, fam = {};
   // Drivers who just finished a run need their rest too, counted from when that run really ended.
   const lastDone = {};
   runs.forEach(r => { if (r.state === 'done' && r.finishedAt) lastDone[driverKey(r)] = Math.max(lastDone[driverKey(r)] || 0, r.finishedAt); });
   Object.assign(lastEnd, lastDone);
+  // When the account's drivers are done on the other courses.
+  const famSet = (r, e) => { const f = fam[r.uid] = fam[r.uid] || {}; f[r.courseId] = Math.max(f[r.courseId] || 0, e); }, famEnd = r => Math.max(0, ...Object.entries(fam[r.uid] || {}).filter(([c]) => c !== r.courseId).map(([, e]) => e));
   const live = runs.filter(r => r.courseId && courses.some(c => c.id === r.courseId) && (r.state === 'waiting' || r.state === 'called' || r.state === 'running'));
   // 1. Who runs when. Runs already at the line or running keep their place.
   courses.forEach(c => {
     let t = now;
     live.filter(r => r.courseId === c.id && r.state !== 'waiting').sort((a, b) => (a.calledAt || 0) - (b.calledAt || 0)).forEach(r => {
       const s = r.calledAt || now, e = Math.max(s + cyc(c.id), t + 30e3);
-      rows.push({r, start: s, end: e, flags: []}); lastEnd[driverKey(r)] = Math.max(lastEnd[driverKey(r)] || 0, e); t = e;
+      rows.push({r, start: s, end: e, flags: []}); lastEnd[driverKey(r)] = Math.max(lastEnd[driverKey(r)] || 0, e); famSet(r, e); t = e;
     });
     T[c.id] = t;
     lists[c.id] = keepOrder(live.filter(r => r.courseId === c.id && r.state === 'waiting').sort((a, b) => (a.seq - b.seq) || a.id.localeCompare(b.id)), prev);
@@ -71,19 +74,19 @@ export function planSchedule({now, courses, runs, slots = 1, minGap = 2, cycle =
     const open = courses.filter(c => lists[c.id].length).sort((a, b) => T[a.id] - T[b.id] || a.id.localeCompare(b.id));
     if (!open.length) break;
     const c = open[0], L = lists[c.id], t = T[c.id], need = minGap * cyc(c.id);
-    const ok = r => lastEnd[driverKey(r)] == null || t - lastEnd[driverKey(r)] >= need - 1000;
+    const ok = r => (lastEnd[driverKey(r)] == null || t - lastEnd[driverKey(r)] >= need - 1000) && famEnd(r) <= t;
     let i = -1, lim = L.length;
     for (let k = 0; k < L.length; k++) { if (ok(L[k])) { i = k; break; } if (L[k].pinOrder) { lim = k + 1; break; } }   // never jump ahead of a run moved by hand
     const flags = [];
     if (i < 0) {
       const head = L.slice(0, lim);
       if (head[head.length - 1].pinOrder) { i = lim - 1; flags.push('tight'); }   // placed by hand: keep it, but tag it
-      else {   // nobody in line has rested enough yet: this course waits for the first one who will have
-        T[c.id] = Math.min(...head.map(r => lastEnd[driverKey(r)] + need)); continue;
+      else {   // nobody in line can go yet: this course waits for the first one who will have
+        T[c.id] = Math.min(...head.filter(r => !ok(r)).map(r => Math.max(lastEnd[driverKey(r)] == null || t - lastEnd[driverKey(r)] >= need - 1000 ? 0 : lastEnd[driverKey(r)] + need, famEnd(r)))); continue;
       }
     }
     const r = L.splice(i, 1)[0], e = t + cyc(c.id);
-    rows.push({r, start: t, end: e, flags, restUntil: lastDone[driverKey(r)] ? lastDone[driverKey(r)] + need : 0}); lastEnd[driverKey(r)] = Math.max(lastEnd[driverKey(r)] || 0, e); T[c.id] = e;
+    rows.push({r, start: t, end: e, flags, restUntil: lastDone[driverKey(r)] ? lastDone[driverKey(r)] + need : 0}); lastEnd[driverKey(r)] = Math.max(lastEnd[driverKey(r)] || 0, e); famSet(r, e); T[c.id] = e;
   }
   rows.sort((a, b) => a.start - b.start || a.r.courseId.localeCompare(b.r.courseId));
 

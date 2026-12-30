@@ -18,12 +18,15 @@ export function deriveQueue({runs, courses, judges = {}, volunteers = [], deckSi
     called: runs.find(r => r.courseId === c.id && r.state === 'called') || null,
     onDeck: [], waitingCount: cand[c.id].length, line: cand[c.id]
   });
+  // One account's drivers (a parent and their youth drivers) are never called on two courses at once: they wait while
+  // another of them is at the line or running elsewhere, and two courses never both offer the same account next.
+  const away = r => runs.some(x => x.uid === r.uid && x.courseId !== r.courseId && (x.state === 'called' || x.state === 'running')), first = {};
   const claimed = new Set(busy);
   for (let pos = 0; pos < deckSize; pos++) {
     for (let i = 0; i < courses.length; i++) {
       const c = courses[(i + pos) % courses.length];
-      const pick = cand[c.id].find(r => !claimed.has(driverKey(r)) && !out[c.id].onDeck.includes(r));
-      if (pick) { out[c.id].onDeck.push(pick); claimed.add(driverKey(pick)); }
+      const pick = cand[c.id].find(r => !claimed.has(driverKey(r)) && !out[c.id].onDeck.includes(r) && !away(r) && !(first[r.uid] && first[r.uid] !== c.id && !out[c.id].onDeck.length));
+      if (pick) { out[c.id].onDeck.push(pick); claimed.add(driverKey(pick)); if (out[c.id].onDeck.length === 1) first[pick.uid] = first[pick.uid] || c.id; }
     }
   }
   // Judges who are about to run (called, running, or first on deck) must be relieved.
