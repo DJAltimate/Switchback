@@ -39,9 +39,15 @@ function joinLine(s, before, after) { return !ready(before, s.free) && ready(aft
 // What this screen just wrote to each run. On a slow phone a second tick can come before the live feed shows the first
 // one; building on this keeps it from writing the first tick back to unticked.
 const wrote = new Map();
+// Runs this screen just took off the schedule by unticking something. Ticked again within 10 minutes (a wrong tap, or Undo),
+// they get their old place back instead of going to the end of the line.
+const dropped = new Map(), KEEP_PLACE = 10 * 60e3;
 async function patchRun(e, s, patch) {
   const path = `contests/${G.ST.cid}/runs/${s.id}`, w = wrote.get(path), mine = w && Date.now() - w.at < 3000 ? w.doc : {}, base = {...(s.run.uid ? s.run : baseRun(e, s)), ...mine};
-  const p = {...patch, ...joinLine(s, base, {...base, ...patch})}; wrote.set(path, {at: Date.now(), doc: {...mine, ...p}});
+  const next = {...base, ...patch}, back = Date.now() - (dropped.get(path) || 0) < KEEP_PLACE;
+  if (ready(base, s.free) && !ready(next, s.free)) dropped.set(path, Date.now());
+  const p = {...patch, ...(back ? {} : joinLine(s, base, next))}; if (ready(next, s.free)) dropped.delete(path);
+  wrote.set(path, {at: Date.now(), doc: {...mine, ...p}});
   await G.db.set(path, {...(s.run.uid ? {} : base), ...p});
 }
 
