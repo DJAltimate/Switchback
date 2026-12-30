@@ -312,13 +312,15 @@ function staffSubs() {
   unsubs.push(db.watch(`contests/${cid}/entries`, e => { if (ST.prevEntryN !== undefined && e.length > ST.prevEntryN) popNew(); ST.prevEntryN = e.length; if (ST.loaded.entries) regChangeAlert(ST.entries || [], e); ST.entries = e; ST.loaded.entries = true; shownRuns(); publishClassUse(); settleSoon(); draw(ST.tab); }));
 }
 // Two-judge data (seats and each judge's scorecard) is only readable by judges and admins, so it is watched once the person is one.
+const judgeFeed = (p, cb) => db.watchRetry(p, v => { feedSeen(p); cb(v); });
+// Starts as soon as this phone has the judge record, which can be before the server does (slow signal): hence watchRetry.
 function judgeWatch(cid) {
   if (ST.jw) return; ST.jw = true; watchAllReplies(cid);
   watchJudgeRivals(cid, unsubs);
-  if (!TEAM()) unsubs.push(db.watch(`contests/${cid}/judgeBars/all`, b => { ST.judgeBars = b; swapBanner(); draw(ST.tab); }));
-  unsubs.push(db.watch(`contests/${cid}/seats`, s => { ST.seats = s; syncJudgeRivals(); breakBanner(); swapBanner(); draw(ST.tab); }));
-  unsubs.push(db.watch(`contests/${cid}/breaks`, b => { ST.breaks = b; breakAlerts(b); breakBanner(); applyCovers(); draw(ST.tab); }));
-  unsubs.push(db.watch(`contests/${cid}/cards`, c => { const old = new Map((ST.cards || []).map(k => [k.id, k])); ST.cards = c.map(k => { const o = old.get(k.id); return o && (o.ts || 0) > (k.ts || 0) && o.uid !== user?.uid ? o : k; });   // never step back to an older copy than a server fetch gave us
+  if (!TEAM()) unsubs.push(judgeFeed(`contests/${cid}/judgeBars/all`, b => { ST.judgeBars = b; swapBanner(); draw(ST.tab); }));
+  unsubs.push(judgeFeed(`contests/${cid}/seats`, s => { ST.seats = s; syncJudgeRivals(); breakBanner(); swapBanner(); draw(ST.tab); }));
+  unsubs.push(judgeFeed(`contests/${cid}/breaks`, b => { ST.breaks = b; breakAlerts(b); breakBanner(); applyCovers(); draw(ST.tab); }));
+  unsubs.push(judgeFeed(`contests/${cid}/cards`, c => { const old = new Map((ST.cards || []).map(k => [k.id, k])); ST.cards = c.map(k => { const o = old.get(k.id); return o && (o.ts || 0) > (k.ts || 0) && o.uid !== user?.uid ? o : k; });   // never step back to an older copy than a server fetch gave us
  if (ST.c && J.runId) { if (ST.tab === 'judge' && !J.finishing) paintPartner(); } draw(ST.tab); }));
 }
 function contestPage(cid, tab) {
@@ -1081,6 +1083,8 @@ async function partnerFetch(why) {
   } catch (e) {} finally { pfBusy = false; }
 }
 setInterval(() => partnerFetch('timer'), 3000);
+// "Nobody is ready" can end just because time passes (the next driver has had their rest), so look again every few seconds.
+setInterval(() => { if (ST.c && ST.tab === 'judge' && !document.hidden && !J.runId && document.querySelector('#tabbody .course') && !document.querySelector('#tabbody .course button')) draw('judge'); }, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) partnerFetch('screen back'); });
 addEventListener('online', () => partnerFetch('back online'));
 
