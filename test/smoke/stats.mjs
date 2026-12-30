@@ -63,7 +63,8 @@ docs['seasons/stc-s2'] = {compId: 'stc', name: 'Winter now', start: '2026-12-01'
 const other = await ctx.newPage(); await other.goto(base + 'favicon.svg');
 // Waits until the app's page has heard of the change: on a slow computer the next step could otherwise run on the old data.
 let edits = 0;
-const edit = async patch => { edits++; await other.evaluate(([patch, n]) => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'); Object.entries(patch).forEach(([k, v]) => { d[k] = {...d[k], ...v}; }); d['test/edit'] = {n}; localStorage.setItem('rcc_demo', JSON.stringify(d)); }, [patch, edits]); await page.waitForFunction(n => window.heardEdit >= n, edits); };
+// The app can save at the same moment from what it had before, which wipes the change out of the store: then it's made again.
+const edit = async patch => { edits++; for (let i = 0; i < 5; i++) { await other.evaluate(([patch, n]) => { const d = JSON.parse(localStorage.getItem('rcc_demo') || '{}'); Object.entries(patch).forEach(([k, v]) => { d[k] = {...d[k], ...v}; }); d['test/edit'] = {n}; localStorage.setItem('rcc_demo', JSON.stringify(d)); }, [patch, edits]); await page.waitForFunction(n => window.heardEdit >= n, edits); if (await page.evaluate(n => JSON.parse(localStorage.getItem('rcc_demo'))['test/edit']?.n >= n, edits)) return; } };
 const saved = cid => page.evaluate(k => JSON.parse(localStorage.getItem('rcc_demo'))[k] || null, `contests/${cid}/results/k`);
 const text = () => page.innerText('#app'), shot = async n => { if (!SHOTS) return; const css = await page.addStyleTag({content: '#toast{display:none!important}'}); await page.screenshot({path: join(SHOTS, n + '.png'), fullPage: true}); await css.evaluate(x => x.remove()); };
 await edit(docs);
