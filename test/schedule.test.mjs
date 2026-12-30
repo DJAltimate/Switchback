@@ -97,8 +97,11 @@ assert.deepEqual(p.rows[0].judges, ['J2']); assert.deepEqual(p.rows[0].swap, [fa
 // aren't held apart by the rest rule, and a course doesn't sit idle waiting on someone else's rest.
 p = planSchedule({now, courses, cycle, minGap: 2, runs: [R('p1', 'P', 'c1', 1), R('z1', 'P', 'c1', 2, {kid: 0}), R('i1', 'P', 'c1', 3, {kid: 1}), R('i2', 'P', 'c2', 4, {kid: 1})]});
 assert.deepEqual(p.rows.filter(r => r.courseId === 'c1').map(r => r.id), ['p1', 'z1', 'i1']);
-assert.equal(p.rows.find(r => r.id === 'i2').start, now, 'Ivy runs on c2 right away, not after her family');
+assert.ok(p.rows.find(r => r.id === 'i2').start >= p.rows.find(r => r.id === 'i1').end, 'the family is never on two courses at once');
 assert.equal(p.rows.find(r => r.id === 'z1').start, now + 6 * M, 'Zed follows his parent straight away');
+// Two kids in line first on both courses: the second course takes the next driver, then the other kid.
+p = planSchedule({now, courses, cycle, minGap: 2, runs: [R('k1', 'P', 'c1', 1, {kid: 0}), R('k2', 'P', 'c2', 1, {kid: 1}), R('b1', 'B', 'c2', 2), R('d1', 'D', 'c2', 3)]});
+assert.deepEqual(p.rows.filter(r => r.courseId === 'c2').map(r => r.id)[0], 'b1'); { const [a, b] = ['k1', 'k2'].map(i => p.rows.find(r => r.id === i)); assert.ok(b.start >= a.end); }
 // ...but the same youth driver still gets their rest between their own runs.
 p = planSchedule({now, courses: [{id: 'c1'}], cycle, minGap: 2, runs: [R('y1', 'P', 'c1', 1, {kid: 0}), R('y2', 'P', 'c1', 2, {kid: 0}), R('b1', 'B', 'c1', 3), R('d1', 'D', 'c1', 4)]});
 assert.deepEqual(p.rows.map(r => r.id), ['y1', 'b1', 'd1', 'y2']);
