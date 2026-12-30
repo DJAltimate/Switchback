@@ -22,7 +22,7 @@ import {betaPlan, DEFAULT_TIERS, LIMIT_KEYS, limitsOf, canAddEvent, eventUsage, 
 // Competitions (series of events), their teams, organizer applications and the admin page.
 // Roles (public/lib/roles.js): admin (everything, everywhere), organizer (their own competitions and those
 // competitions' events), moderator (contest-day helpers with the jobs an organizer switched on), and everyone else.
-let G = {}, COMPS = [], compsUnsub = null, APPS = [], MINE = [], mineUnsub = null, mineFor = '';
+let G = {user: () => null}, COMPS = [], compsUnsub = null, APPS = [], MINE = [], mineUnsub = null, mineFor = '';
 const listeners = new Set();
 const $ = s => document.querySelector(s);
 
