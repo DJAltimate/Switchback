@@ -6,10 +6,10 @@ import {rankClass, fmtTime} from './scoring.js';
 import {engraveText} from './engrave.js';
 import {tzOf, eventDays, localMs, fmtDays} from './regwindow.js';
 import {practiceNote} from './practice.js';
+import {creditText, listOf} from './credit.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const ord = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
 const className = (c, id) => (c.classes || []).find(k => k.id === id)?.name || '';
-const listOf = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
 const okEmail = e => /^[^\s@<>,]+@[^\s@<>,]+\.[^\s@<>,]+$/.test(e || '');
 
 // ---------- when ----------
@@ -60,7 +60,7 @@ export function mailPlan({c, entries = [], runs = [], scores = [], prizes = [], 
 // One prize as a table row: title, sponsor, details, trophy text, and the e-gift code with its terms.
 export function prizeRow(c, p, k, {lead = '', note = ''} = {}) {
   const trophy = engraveText(p, c, p.award?.type === 'place' ? className(c, p.award.classId) : '', fmtDays(c));
-  return `<tr><td style="padding:10px 0;border-top:1px solid #ddd">${lead ? `<span style="color:#666">${esc(lead)}</span><br>` : ''}<b>${esc(p.title)}</b>${p.sponsor ? ` <span style="color:#666">from ${esc(p.sponsor)}</span>` : ''}${p.about ? `<br><span style="color:#666">${esc(p.about)}</span>` : ''}${trophy ? `<br><span style="color:#444">Trophy reads: <i>${esc(trophy)}</i></span>` : ''}${note ? `<br><span style="color:#444">${esc(note)}</span>` : ''}
+  return `<tr><td style="padding:10px 0;border-top:1px solid #ddd">${lead ? `<span style="color:#666">${esc(lead)}</span><br>` : ''}<b>${esc(p.title)}</b>${creditText(p) ? ` <span style="color:#666">from ${esc(creditText(p))}</span>` : ''}${p.about ? `<br><span style="color:#666">${esc(p.about)}</span>` : ''}${trophy ? `<br><span style="color:#444">Trophy reads: <i>${esc(trophy)}</i></span>` : ''}${note ? `<br><span style="color:#444">${esc(note)}</span>` : ''}
       ${k?.code ? `<div style="margin-top:8px;padding:10px 12px;background:#f4efe6;border-radius:8px"><div style="font-size:12px;color:#666">Your code</div><div style="font-family:monospace;font-size:18px;font-weight:700;letter-spacing:1px">${esc(k.code)}</div>${k.noExpiry ? '<div style="font-size:12px;color:#666">Doesn’t expire</div>' : k.expires ? `<div style="font-size:12px;color:#666">Use by ${esc(k.expires)}</div>` : ''}${k.terms ? `<div style="font-size:12px;color:#444;margin-top:6px;white-space:pre-line">${esc(k.terms)}</div>` : ''}</div>` : ''}</td></tr>`;
 }
 // g = one person from mailPlan. Returns {subject, html}.

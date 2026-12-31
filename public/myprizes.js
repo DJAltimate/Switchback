@@ -2,6 +2,7 @@
 // expiry, and a shipping address form for prizes being shipped.
 //  contests/{cid}/shipping/{uid}: the address for that event's prizes (the driver and the event's staff can read it).
 //  profiles/{uid}/private/address: the driver's saved address, used to fill the form next time (only they can read it).
+import {creditText} from './lib/credit.js';
 import {varyLine} from './lib/prizephoto.js';
 const ord = n => ['', '1st', '2nd', '3rd'][n] || n + 'th';
 const STATUS = {pending: 'Ready to pick up at the prize table', picked: 'Picked up', owed: 'Waiting for you: the organizer has it', ship: 'Being shipped to you', shipped: 'Shipped'};
@@ -32,7 +33,7 @@ export async function renderMyPrizes(el, ctx) {
     const needsAddr = ps.some(p => ['ship', 'owed'].includes(p.handoff)) && !ps.every(p => p.handoff === 'shipped');
     return `<div class="card"><b><a href="#/c/${esc(c.id)}/results">${esc(c.name)}</a></b>
     ${ps.map(p => `<div class="pzchip">${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}<div class="grow">
-      <b>${esc(p.title)}</b> <span class="sub">${label(c, p)}${p.sponsor ? ' · from ' + esc(p.sponsor) : ''}</span>
+      <b>${esc(p.title)}</b> <span class="sub">${label(c, p)}${creditText(p) ? ' · from ' + esc(creditText(p)) : ''}</span>
       <div class="sub">${p.kind === 'egift' ? (p._code?.code ? 'Your code is below' : 'Your code is on its way') : esc(STATUS[p.handoff || 'pending'] || '')}${p.handoff === 'shipped' && p.tracking ? ' · tracking ' + esc(p.tracking) : ''}</div>
       ${p._code?.code ? `<div class="mpcode"><code>${esc(p._code.code)}</code><button class="btn sm" data-mp="copy" data-code="${esc(p._code.code)}">Copy</button><div class="sub">${p._code.noExpiry ? 'Doesn’t expire' : p._code.expires ? 'Use by ' + esc(p._code.expires) : ''}</div>${p._code.terms ? `<div class="sub" style="white-space:pre-line">${esc(p._code.terms)}</div>` : ''}</div>` : ''}${varyLine(p)}
     </div></div>`).join('')}

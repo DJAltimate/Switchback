@@ -8,6 +8,7 @@ import {ask} from './lib/ask.js';
 import {publicName} from './contacts.js';
 import {initSponsorPhotos, sponsorPhotoRow, photoDialog} from './prizephoto.js';
 import {prizeThumb} from './lib/prizephoto.js';
+import {listOf} from './lib/credit.js';
 import {eventStart, eventDays, fmtDays} from './lib/regwindow.js';
 let G = {};
 const $ = s => document.querySelector(s);
@@ -206,7 +207,7 @@ function itemHTML(r, p, today) {
     <div class="grow"><b>${esc(p.title)}</b> <span class="pill st-${s}">${esc(makeName(s))}</span>${m.received ? ' <span class="pill st-delivered">Organizer received it \u2713</span>' : ''}
       <div class="sub">${esc(where(r.e, p))}${groupBy() !== 'event' ? ' \u00b7 ' + esc(r.e.name) : ''} \u00b7 ${esc(KIND[p.kind] || 'Prize')}${Number(p.value) ? ' \u00b7 ' + money(p.value) : ''}${m.by && s !== 'delivered' ? ` \u00b7 due ${esc(m.by)}${['todo', 'progress'].includes(s) && due != null ? (due < 0 ? ' <b class="bad">(overdue)</b>' : due <= 7 ? ` (${due} day${due === 1 ? '' : 's'} left)` : '') : ''}` : ''}</div>
       ${p.kind === 'egift' ? `<div class="sub">E-gift code: ${p._code?.code ? '<span class="pill">entered</span>' : '<span class="pill bad">needed</span>'} <button class="btn sm" data-sp="code" data-c="${esc(r.e.id)}" data-id="${esc(p.id)}">${p._code?.code ? 'Change' : 'Enter code'}</button></div>` : ''}
-      ${s === 'delivered' ? deliveryHTML(p._del, m.how) : p._del?.note ? `<div class="sub">Note: ${esc(p._del.note)}</div>` : ''}${p.about ? `<div class="sub">${esc(p.about)}</div>` : ''}${sponsorPhotoRow(id, p, r.e)}</div>
+      ${s === 'delivered' ? deliveryHTML(p._del, m.how) : p._del?.note ? `<div class="sub">Note: ${esc(p._del.note)}</div>` : ''}${p.cosponsors?.length ? `<div class="sub">With co-sponsor${p.cosponsors.length === 1 ? '' : 's'} ${esc(listOf(p.cosponsors.map(s => s.name)))}</div>` : ''}${p.about ? `<div class="sub">${esc(p.about)}</div>` : ''}${sponsorPhotoRow(id, p, r.e)}</div>
     <div class="spacts">${next}<button class="btn sm" data-sp="note" data-k="${esc(id)}">Note</button>${back ? `<button class="btn sm" data-sp="set" data-v="${back}" data-k="${esc(id)}" title="Move back to ${esc(makeName(back))}">Undo</button>` : ''}</div></div>`;
 }
 function checklist(rows, today) {

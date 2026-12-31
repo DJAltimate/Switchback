@@ -141,10 +141,12 @@ export function numbersCard() {
   const costs = H.ST().costs || {}, val = ps.reduce((t, p) => t + (Number(p.value) || 0), 0), cost = ps.reduce((t, p) => t + (costs[p.id] || 0), 0);
   const spon = ps.filter(p => p.sponsorId || p.sponsor), sVal = spon.reduce((t, p) => t + (Number(p.value) || 0), 0);
   const by = new Map(); spon.forEach(p => { const k = p.sponsor || 'Sponsor'; const o = by.get(k) || {n: 0, v: 0}; o.n++; o.v += Number(p.value) || 0; by.set(k, o); });
+  const co = new Map(); ps.forEach(p => (p.cosponsors || []).forEach(s => co.set(s.name, (co.get(s.name) || 0) + 1)));
   const won = ps.filter(p => p.winner?.uid || p.winner?.display), open = won.filter(p => !['picked', 'shipped'].includes(p.handoff) && p.kind !== 'egift');
   return `<details class="card"><summary><b>Numbers</b> <span class="sub">${ps.length} prize${ps.length === 1 ? '' : 's'} · ${money(val)} retail value</span></summary>
     <div class="grid3 spstats"><div><b>${money(val)}</b><span>retail value</span></div><div><b>${money(cost)}</b><span>cost to you</span></div><div><b>${money(sVal)}</b><span>from sponsors</span></div></div>
     ${by.size ? `<table class="pptable"><tr><th>Sponsor</th><th>Prizes</th><th>Value</th></tr>${[...by].sort((a, b) => b[1].v - a[1].v).map(([k, o]) => `<tr><td>${esc(k)}</td><td>${o.n}</td><td>${money(o.v)}</td></tr>`).join('')}</table>` : ''}
+    ${co.size ? `<p class="sub">Co-sponsors: ${[...co].map(([k, n]) => `${esc(k)} on ${n} prize${n === 1 ? '' : 's'}`).join(', ')}. The value counts toward the sponsor.</p>` : ''}
     <p class="sub">${won.length ? `${won.length} prize${won.length === 1 ? '' : 's'} awarded${open.length ? `, <b>${open.length} not handed out or shipped yet</b>` : ', all handed out'}.` : 'No winners yet.'}</p>
     ${comp() ? '<button class="btn sm" data-pp="season">Season totals for this competition</button><div id="pp_season"></div>' : ''}</details>`;
 }
