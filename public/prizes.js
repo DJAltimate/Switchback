@@ -1,7 +1,7 @@
 // Manage → Prizes (phase 1): plan prizes per class place and special awards, match winners when staff mark a
 // class's results final, hand-off tracking, and the public prize displays (event page, results, TV podium).
 // contests/{cid}/prizes/{id} = {award: {type:'place', classId, place} | {type:'special', title}, kind, title, about,
-//   value, sponsor, sponsorUrl, photo, photoBy: 'sponsor' and photoVary when it's an approved sponsor photo, order, winner: {scoreId, uid, display, carNumber, source, at, reason} | {tie}, handoff, ts}
+//   value, sponsor, sponsorUrl, cosponsors (lib/credit.js), photo, photoBy: 'sponsor' and photoVary when it's an approved sponsor photo, order, winner: {scoreId, uid, display, carNumber, source, at, reason} | {tie}, handoff, ts}
 // The event keeps prizeFinal {classId: time}, prizeSkip {classId: [score ids]} and prizeShowValue.
 import {paint} from './lib/paint.js';
 import {PLACES, KINDS, kindName, HANDOFF, placeWinners, matchPrizes, typeOrder, prizeSort} from './lib/prizes.js';
@@ -9,7 +9,7 @@ import {rankClass} from './lib/scoring.js';
 import {shrinkPhoto} from './profile.js';
 import {ask} from './lib/ask.js';
 import {publicName} from './contacts.js';
-import {sponsorsOf, sponsorById, safeUrl as spUrl, MAKE, makeName, deliveryHTML} from './sponsors.js';
+import {sponsorById, MAKE, makeName, deliveryHTML} from './sponsors.js';
 import {keepSponsorPhoto, prizeThumb, varyLine} from './lib/prizephoto.js';
 import {eventDays} from './lib/regwindow.js';
 import {initPlus, plusWatches, templatesCard, inventoryCard, numbersCard, stockOnHandoff} from './prizeplus.js';
@@ -17,7 +17,9 @@ export {applyPlan} from './prizeplus.js';
 import {staffRaffleWatch, raffleCard, perksCard} from './raffle.js';
 import {scalesOf} from './showshine.js';
 import {initPhotoReview, photoReviewCard} from './prizephoto.js';
-import {syncCommon, withNewClasses, ticked, boxId, ENGRAVE, engraveText} from './commonprizes.js';
+import {syncCommon, withNewClasses, ticked, boxId, same, otherSponsors, ENGRAVE, engraveText} from './commonprizes.js';
+import {creditsOf, creditText, listOf, sameSponsors} from './lib/credit.js';
+import {sponsorSelect, sponsorMore, wireSponsor, readSponsor, sponsorSome} from './sponsorpick.js';
 import {fmtDays} from './lib/regwindow.js';
 import {isTold, winKey} from './lib/resultsmail.js';
 import {resultsMailCard, mailSent} from './resultsmail.js';
@@ -63,8 +65,10 @@ const rowsFor = classId => rankClass((ST().scores || []).filter(s => s.classId =
 export function prizeInfoHTML() {
   const c = C(), list = P(); if (!list.length) return '';
   const showVal = !!c.prizeShowValue;
-  const item = p => { const sp = p.sponsorId ? sponsorById(c.compId, p.sponsorId) : null, nm = sp?.name || p.sponsor, url = safeUrl(sp?.url || p.sponsorUrl);
-    return `${prizeThumb(p, sp?.logo, esc)}<span>${esc(p.title)}${showVal && money(p.value) ? ` <span class="sub">(${money(p.value)})</span>` : ''}${nm ? ` <span class="sub">from ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(nm)}</a>` : esc(nm)}</span>` : ''}${varyLine(p)}</span>${sp?.logo && p.photo ? `<img class="pzsplogo" src="${esc(sp.logo)}" alt="${esc(nm)}">` : ''}`; };
+  const item = p => { const all = creditsOf(p, id => sponsorById(c.compId, id)), sp = p.sponsorId ? sponsorById(c.compId, p.sponsorId) : null;
+    const nm = listOf(all.map(s => { const url = safeUrl(s.url); return url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(s.name)}</a>` : esc(s.name); }));
+    const logos = all.filter((s, i) => s.logo && (i || p.photo));   // without a photo, the first sponsor's logo is already the picture
+    return `${prizeThumb(p, sp?.logo, esc)}<span>${esc(p.title)}${showVal && money(p.value) ? ` <span class="sub">(${money(p.value)})</span>` : ''}${nm ? ` <span class="sub">from ${nm}</span>` : ''}${varyLine(p)}</span>${logos.length ? `<span class="pzlogos">${logos.map(s => `<img class="pzsplogo" src="${esc(s.logo)}" alt="${esc(s.name)}">`).join('')}</span>` : ''}`; };
   const cls = (c.classes || []).map(k => {
     const lines = PLACES.map(pl => { const ps = forPlace(k.id, pl); return ps.length ? `<div class="pzpub"><b>${ord(pl)}</b><div>${ps.map(p => `<div class="pzitem">${item(p)}</div>`).join('')}</div></div>` : ''; }).join('');
     return lines ? `<div class="pzcls"><div class="sec">${esc(k.name)}</div>${lines}</div>` : '';
@@ -77,7 +81,7 @@ export function prizeInfoHTML() {
 export function prizeLine(row) {
   if (!row || !isFinal(row.classId)) return '';
   const ps = P().filter(p => p.award?.type === 'place' && p.award.classId === row.classId && p.winner?.scoreId === row.id); if (!ps.length) return '';
-  return `<div class="pzline">${ps.map(p => esc(p.title) + (p.sponsor ? ` <span>from ${esc(p.sponsor)}</span>` : '')).join(' + ')}</div>`;
+  return `<div class="pzline">${ps.map(p => esc(p.title) + (creditText(p) ? ` <span>from ${esc(creditText(p))}</span>` : '')).join(' + ')}</div>`;
 }
 
 // ---------- Manage → Prizes ----------
@@ -107,7 +111,7 @@ function bisSection() {
     return `<div class="card"><h3 style="margin:0">Best in Show ${esc(s)}</h3>${w ? `<div class="pzwin"><span class="pill">Winner</span> <b>${esc(G.dn(w))}</b></div>${notifyRow(ps, `data-b="${esc(s)}"`)}${ps.map(p => `<div class="pzhand"><span class="sub">${esc(p.title)}:</span> ${handoffSel(p)}</div>${shipTo(p)}`).join('')}` : ''}
       ${ps.map(prizeChip).join('')}<button class="btn sm" data-pz="addbis" data-s="${esc(s)}">+ Prize</button></div>`; }).join('')}`;
 }
-const ORG_ONLY = ['edit', 'del', 'addcommon', 'newspecial', 'addsp', 'cpedit', 'relink', 'notify', 'notifytest', 'nudge', 'tuse', 'tup', 'tdn', 'tdefault', 'mup', 'mdn', 'seqclear', 'ctall', 'ctnone', 'ctcol', 'ctrow', 'nophoto', 'save'];
+const ORG_ONLY = ['edit', 'del', 'addcommon', 'newspecial', 'addsp', 'cpedit', 'relink', 'cpsome', 'notify', 'notifytest', 'nudge', 'tuse', 'tup', 'tdn', 'tdefault', 'mup', 'mdn', 'seqclear', 'ctall', 'ctnone', 'ctcol', 'ctrow', 'nophoto', 'save'];
 export function prizesTab() {
   staffWatches(); plusWatches(); staffRaffleWatch();
   const c = C(), cls = c.classes || [];
@@ -151,20 +155,20 @@ function commonsCard() {
       return `<tr><th><button class="btn sm link" data-pz="ctrow" data-g="${esc(g.id)}" data-k="${esc(k.id)}" title="Tick or untick every place in this class">${esc(k.name)}</button></th>${PLACES.map(pl => `<td><label class="cpbox"><input type="checkbox" data-pzc="tick" data-g="${esc(g.id)}" data-k="${esc(k.id)}" data-pl="${pl}" ${ticked(g, k.id, pl) ? 'checked' : ''}>${box(pl)?.linked === false ? '<span class="cpx" title="Customized in the class">*</span>' : ''}</label></td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
   const n = g => cls.reduce((t, k) => t + PLACES.filter(pl => ticked(g, k.id, pl)).length, 0);
   return `<details class="card" open><summary><b>Common prizes</b> <span class="sub">${commons().length ? `${commons().length} prize${commons().length === 1 ? '' : 's'} for many class places` : 'enter a prize once, tick which classes and places get it'}</span></summary>
-    <p class="sub">Enter a prize once and tick each class and place that gets it. Editing it here changes every ticked box. Editing one from its class below makes that one <b>customized</b> (*). Prizes added in a class card are given in addition to these.</p>
+    <p class="sub">Enter a prize once and tick each class and place that gets it. Editing it here changes every ticked box. Editing one from its class below makes that one <b>customized</b> (*), unless you only change its sponsor. Prizes added in a class card are given in addition to these.</p>
     ${commons().map(g => `<div class="cprow"><div class="row" style="align-items:center;gap:8px">${g.photo ? `<img class="pzthumb" src="${esc(g.photo)}" alt="">` : ''}<div class="grow"><b>${esc(g.autoName ? `“{Class} {Place} Place ${g.title}”` : g.title)}</b> <span class="pill w">${esc(kindName(g.kind))}</span>
-        <div class="sub">${[money(g.value), g.sponsor ? 'from ' + esc(g.sponsor) : '', `${n(g)} class place${n(g) === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</div></div>
+        <div class="sub">${[money(g.value), creditText(g) ? 'from ' + esc(creditText(g)) : '', `${n(g)} class place${n(g) === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</div>${otherSponsors(g, cls, P()).map(([who, at]) => `<div class="sub"><b>${esc(who)}:</b> ${esc(at.join(', '))}</div>`).join('')}</div>
         <button class="btn sm" data-pz="cpedit" data-g="${esc(g.id)}">Edit</button></div>
       ${cls.length ? grid(g) : '<p class="muted">Add classes in Setup first.</p>'}
-      <div class="row wrap" style="align-items:center"><button class="btn sm" data-pz="ctall" data-g="${esc(g.id)}">Tick all</button><button class="btn sm" data-pz="ctnone" data-g="${esc(g.id)}">Untick all</button>
+      <div class="row wrap" style="align-items:center"><button class="btn sm" data-pz="ctall" data-g="${esc(g.id)}">Tick all</button><button class="btn sm" data-pz="ctnone" data-g="${esc(g.id)}">Untick all</button>${n(g) ? `<button class="btn sm" data-pz="cpsome" data-g="${esc(g.id)}">Change sponsor for some…</button>` : ''}
         <label class="sub" style="font-weight:400"><input type="checkbox" data-pzc="newcls" data-g="${esc(g.id)}" ${g.newClasses ? 'checked' : ''}> Tick classes added later too</label></div></div>`).join('')}
     <div class="row wrap"><button class="btn sm pri" data-pz="addcommon" data-kind="trophy">+ Trophy for every class</button><button class="btn sm" data-pz="addcommon" data-kind="giftcard">+ Common prize</button></div></details>`;
 }
 // Change which boxes a common prize covers. Asks first before taking away a prize that's already been given out or customized.
 async function setTicks(g, ticks) {
   const cls = C().classes || [], gone = [];
-  cls.forEach(k => PLACES.forEach(pl => { if (ticked(g, k.id, pl) && !(ticks[k.id] || []).includes(pl)) { const b = P().find(p => p.id === boxId(g.id, k.id, pl)); if (b && (b.linked === false || (b.winner && b.handoff && b.handoff !== 'pending'))) gone.push(b); } }));
-  if (gone.length && await ask({title: 'Remove these prizes?', message: `${gone.map(b => b.title).join(', ')} ${gone.length === 1 ? 'is' : 'are'} customized or already handed out. Unticking removes ${gone.length === 1 ? 'it' : 'them'} from the event.`, input: false, ok: 'Remove', danger: true}) === null) { ST().drawn = null; G.redraw(); return; }
+  cls.forEach(k => PLACES.forEach(pl => { if (ticked(g, k.id, pl) && !(ticks[k.id] || []).includes(pl)) { const b = P().find(p => p.id === boxId(g.id, k.id, pl)); if (b && (b.linked === false || b.ownSponsor || (b.winner && b.handoff && b.handoff !== 'pending'))) gone.push(b); } }));
+  if (gone.length && await ask({title: 'Remove these prizes?', message: `${gone.map(b => b.title).join(', ')} ${gone.length === 1 ? 'is' : 'are'} customized, from another sponsor, or already handed out. Unticking removes ${gone.length === 1 ? 'it' : 'them'} from the event.`, input: false, ok: 'Remove', danger: true}) === null) { ST().drawn = null; G.redraw(); return; }
   await G.db().set(`contests/${ST().cid}/commonPrizes/${g.id}`, {ticks: null}); await G.db().set(`contests/${ST().cid}/commonPrizes/${g.id}`, {ticks});
   g = {...g, ticks}; await syncCommon(G.db(), ST().cid, g, cls, P(), ST().costs || {}, winnerFor);
 }
@@ -172,8 +176,8 @@ const allTicks = (g, on) => Object.fromEntries((C().classes || []).map(k => [k.i
 const tickCopy = g => Object.fromEntries((C().classes || []).map(k => [k.id, PLACES.filter(pl => ticked(g, k.id, pl))]));
 
 function prizeChip(p) {
-  return `<div class="pzchip">${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}<div class="grow"><b>${esc(p.title)}</b> <span class="pill w">${esc(kindName(p.kind))}</span>${p.kind === 'egift' ? (ST().codes?.[p.id]?.code ? ' <span class="pill">code ready</span>' : ' <span class="pill bad">code needed</span>') : ''}${p.common ? (p.linked === false ? ` <span class="pill w">customized</span> <button class="btn sm" data-pz="relink" data-id="${esc(p.id)}">Re-link to common</button>` : ' <span class="pill">common</span>') : ''}${engraveLine(p)}
-    <div class="sub">${[money(p.value), p.sponsor ? 'from ' + esc(p.sponsor) : '', p.make?.needed ? `${esc(makeName(p.make.status))}${p.make.by ? ' by ' + esc(p.make.by) : ''}` : ''].filter(Boolean).join(' · ')}</div></div>${p.award?.type === 'place' && forPlace(p.award.classId, Number(p.award.place)).length > 1 ? `<span class="pzmove"><button class="btn sm" data-pz="mup" data-id="${esc(p.id)}" aria-label="Move up">\u2191</button><button class="btn sm" data-pz="mdn" data-id="${esc(p.id)}" aria-label="Move down">\u2193</button></span>` : ''}<button class="btn sm" data-pz="edit" data-id="${esc(p.id)}">Edit</button></div>`;
+  return `<div class="pzchip">${p.photo ? `<img class="pzthumb" src="${esc(p.photo)}" alt="">` : '<span class="pzthumb pznoimg"></span>'}<div class="grow"><b>${esc(p.title)}</b> <span class="pill w">${esc(kindName(p.kind))}</span>${p.kind === 'egift' ? (ST().codes?.[p.id]?.code ? ' <span class="pill">code ready</span>' : ' <span class="pill bad">code needed</span>') : ''}${p.common ? (p.linked === false ? ` <span class="pill w">customized</span> <button class="btn sm" data-pz="relink" data-id="${esc(p.id)}">Re-link to common</button>` : ` <span class="pill">common</span>${p.ownSponsor ? ' <span class="pill w">own sponsor</span>' : ''}`) : ''}${engraveLine(p)}
+    <div class="sub">${[money(p.value), creditText(p) ? 'from ' + esc(creditText(p)) : '', p.make?.needed ? `${esc(makeName(p.make.status))}${p.make.by ? ' by ' + esc(p.make.by) : ''}` : ''].filter(Boolean).join(' · ')}</div></div>${p.award?.type === 'place' && forPlace(p.award.classId, Number(p.award.place)).length > 1 ? `<span class="pzmove"><button class="btn sm" data-pz="mup" data-id="${esc(p.id)}" aria-label="Move up">\u2191</button><button class="btn sm" data-pz="mdn" data-id="${esc(p.id)}" aria-label="Move down">\u2193</button></span>` : ''}<button class="btn sm" data-pz="edit" data-id="${esc(p.id)}">Edit</button></div>`;
 }
 function shipTo(p) {
   const a = p.winner?.uid && ST().shipping?.[p.winner.uid];
@@ -242,12 +246,13 @@ function editor(p) {
     <label class="f">Title</label><input type="text" id="pz_title" placeholder="1st place trophy">
     ${(ST().inv || []).length ? `<label class="f">From inventory <span class="muted">(optional: takes one from stock when handed out)</span></label><select id="pz_inv"><option value="">Not from inventory</option>${(ST().inv || []).map(x => `<option value="${esc(x.id)}" ${p.inventoryId === x.id ? 'selected' : ''}>${esc(x.name)} (${Number(x.qty) || 0} on hand)</option>`).join('')}</select>` : ''}
     ${a.type === 'common' ? `<label class="f" style="font-weight:400"><input type="checkbox" id="pz_auto" ${(p.autoName ?? (p.kind || 'trophy') === 'trophy') ? 'checked' : ''}> Name each one by its class and place, like “Pro 1st Place <span id="pz_autot">${esc(p.title || 'Trophy')}</span>”</label>` : ''}
-    ${p.common && p.linked !== false ? '<p class="note">This comes from a common prize. Saving changes here makes it <b>customized</b>: later edits to the common prize won’t change it until you re-link it.</p>' : ''}
+    ${p.common && p.linked !== false ? '<p class="note">This comes from a common prize. If you only change the sponsor, it still follows the common prize for everything else. Any other change makes it <b>customized</b>: later edits to the common prize won’t change it until you re-link it.</p>' : ''}
+    ${a.type === 'common' && p.id && P().some(x => x.common === p.id && x.linked !== false && x.ownSponsor) ? '<p class="note">Some class places have their own sponsor. They keep it if you change the sponsor here.</p>' : ''}
     <div id="pz_engb" ${(p.kind || 'trophy') === 'trophy' ? '' : 'hidden'}><label class="f">Trophy text <span class="muted">(goes in the winner’s email)</span></label><div class="row wrap">${ENGRAVE.map(([v, l]) => `<label style="font-weight:400"><input type="checkbox" data-eng="${v}" ${(p.engrave ? p.engrave.fields?.includes(v) : !p.id) ? 'checked' : ''}> ${l}</label>`).join('')}</div>
       <input type="text" id="pz_engc" maxlength="80" placeholder="Extra line, e.g. Mini Rock Rumble 2027 (optional)"></div>
     <label class="f">Details <span class="muted">(optional)</span></label><textarea id="pz_about" rows="2" placeholder="3D-printed winch trophy with your name on it"></textarea>
-    <div class="row wrap"><label class="f2">Value ($)<input type="number" id="pz_value" min="0" step="0.01"></label><label class="f2">Cost to you ($) <span class="muted">(staff only)</span><input type="number" id="pz_cost" min="0" step="0.01"></label><label class="f2">Sponsor<select id="pz_sid"><option value="">None</option>${sponsorsOf(C().compId).map(s => `<option value="${esc(s.id)}" ${p.sponsorId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}<option value="_other" ${!p.sponsorId && p.sponsor ? 'selected' : ''}>Other (type a name)</option></select></label></div>
-    <div id="pz_other" ${!p.sponsorId && p.sponsor ? '' : 'hidden'}><div class="row wrap"><label class="f2">Sponsor name<input type="text" id="pz_sp" placeholder="Hobby Shop X"></label><label class="f2">Website<input type="url" id="pz_url" placeholder="https://"></label></div></div>
+    <div class="row wrap"><label class="f2">Value ($)<input type="number" id="pz_value" min="0" step="0.01"></label><label class="f2">Cost to you ($) <span class="muted">(staff only)</span><input type="number" id="pz_cost" min="0" step="0.01"></label>${sponsorSelect(p, C().compId, esc)}</div>
+    ${sponsorMore(p, C().compId, esc)}
     ${C().compId ? `<p class="sub">Add sponsors, with logos and Sponsor access, on <a href="#/k/${esc(C().compId)}/sponsors" data-pz="cancel">the competition's Sponsors page</a>.</p>` : ''}
     <label class="f" style="font-weight:400"><input type="checkbox" id="pz_make" ${p.make?.needed ? 'checked' : ''}> Someone needs to make or produce this (3D print, engraving, generating a code)</label>
     <div id="pz_makeb" class="row wrap" ${p.make?.needed ? '' : 'hidden'}><label class="f2">Made by<input type="date" id="pz_by"></label><label class="f2">Status<select id="pz_ms">${MAKE.map(([v, l]) => `<option value="${v}" ${(p.make?.status || 'todo') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
@@ -259,11 +264,10 @@ function editor(p) {
     <div class="row" style="margin-top:14px"><button class="btn pri" data-pz="save">Save prize</button><button class="btn" data-pz="cancel">Cancel</button>${p.id ? '<button class="btn warn" data-pz="del" style="margin-left:auto">Delete</button>' : ''}</div></div>`;
   document.body.appendChild(ov);
   // Values set as properties, never pasted into the markup.
-  $('#pz_title').value = p.title || ''; $('#pz_about').value = p.about || ''; $('#pz_value').value = p.value || ''; if (!p.sponsorId) { $('#pz_sp').value = p.sponsor || ''; $('#pz_url').value = p.sponsorUrl || ''; }
+  $('#pz_title').value = p.title || ''; $('#pz_about').value = p.about || ''; $('#pz_value').value = p.value || ''; wireSponsor(p);
   if (p.photo) $('#pz_img').src = p.photo;
   const start = eventDays(C()).start, dayBefore = start ? new Date(Date.parse(start + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10) : '';
   $('#pz_by').value = p.make?.by || dayBefore;
-  $('#pz_sid').addEventListener('change', e => { $('#pz_other').hidden = e.target.value !== '_other'; });
   $('#pz_make').addEventListener('change', e => { $('#pz_makeb').hidden = !e.target.checked; });
   $('#pz_kind').addEventListener('change', e => { $('#pz_codeb').hidden = e.target.value !== 'egift'; $('#pz_engb').hidden = e.target.value !== 'trophy'; });
   $('#pz_engc').value = p.engrave?.custom || '';
@@ -288,8 +292,8 @@ async function saveEditor() {
   // Photo not touched here: keep what's saved now, in case a sponsor's photo was approved while this was open.
   const live = p.id && p.award?.type !== 'common' && P().find(x => x.id === p.id), kept = doc.photo === (p.photo || '');
   if (kept && live) doc.photo = live.photo || '';
-  const sid = $('#pz_sid').value, sp = sid && sid !== '_other' ? sponsorById(C().compId, sid) : null;
-  Object.assign(doc, sp ? {sponsorId: sp.id, sponsor: sp.name, sponsorUrl: spUrl(sp.url)} : sid === '_other' ? {sponsorId: '', sponsor: $('#pz_sp').value.trim().slice(0, 80), sponsorUrl: spUrl($('#pz_url').value.trim())} : {sponsorId: '', sponsor: '', sponsorUrl: ''});
+  const from = readSponsor(C().compId, p); if (from.error) { $('#pz_msg').innerHTML = `<div class="note">${esc(from.error)}</div>`; return; }
+  Object.assign(doc, from);
   if (kept && live && keepSponsorPhoto(doc, live)) Object.assign(doc, {photoBy: 'sponsor', photoVary: !!live.photoVary});
   doc.inventoryId = $('#pz_inv')?.value || ''; if (p.stockTaken) doc.stockTaken = true;
   doc.make = $('#pz_make').checked ? {...(p.make || {}), needed: true, by: $('#pz_by').value || '', status: $('#pz_ms').value || 'todo'} : {needed: false};
@@ -297,14 +301,20 @@ async function saveEditor() {
   const engF = [...document.querySelectorAll('#pzm [data-eng]')].filter(x => x.checked).map(x => x.dataset.eng), engC = $('#pz_engc').value.trim().slice(0, 80);
   doc.engrave = doc.kind === 'trophy' && (engF.length || engC) ? {fields: engF, custom: engC} : null;
   if (p.award?.type === 'common') return saveCommon(p, doc);
-  if (p.common) { doc.common = p.common; doc.linked = false; }
+  const cost = Math.max(0, Number($('#pz_cost').value) || 0);
+  if (p.common) { doc.common = p.common; doc.linked = false;
+    // Only who it's from (or how far along it is) changed: it stays linked to its common prize, with its own sponsor if that's different.
+    const g = p.linked !== false && commons().find(x => x.id === p.common), due = x => x.make?.needed ? x.make.by || '' : null;
+    if (g && kept && ['title', 'kind', 'about', 'value', 'inventoryId', 'engrave'].every(f => same(doc[f] || null, p[f] || null)) && due(doc) === due(p) && cost === (Number(ST().costs?.[p.id]) || 0)) {
+      Object.assign(doc, {linked: true, ownSponsor: !sameSponsors(doc, g)});
+      if (live?.photoBy === 'sponsor' && !doc.photoBy) doc.photo = g.photo || '';   // the old sponsor's own picture
+    } }
   if (p.winner) doc.winner = p.winner; if (p.handoff) doc.handoff = p.handoff; if (p.tracking) doc.tracking = p.tracking;
   // A new prize for a place that's already final gets that place's current winner.
   if (!p.id && p.award?.type === 'place' && isFinal(p.award.classId)) { const w = forPlace(p.award.classId, p.award.place)[0]?.winner; if (w) doc.winner = w; }
   if (!p.id && p.award?.type === 'special') { const w = P().find(x => x.award?.type === 'special' && x.award.title === p.award.title && x.winner)?.winner; if (w) doc.winner = w; }
   const id = p.id || 'pz' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   await G.db().set(`contests/${ST().cid}/prizes/${id}`, doc, false);
-  const cost = Math.max(0, Number($('#pz_cost').value) || 0);
   if (cost || ST().costs?.[id] != null) await G.db().set(`contests/${ST().cid}/prizeCosts/${id}`, {cost}, false);
   if (doc.kind === 'egift') {
     const code = $('#pz_code').value.trim(), old = ST().codes?.[id];
@@ -379,12 +389,13 @@ async function click(t) {
   if (a === 'addcommon') return editor({award: {type: 'common'}, kind: t.dataset.kind || 'trophy'});
   const g = t.dataset.g && commons().find(x => x.id === t.dataset.g);
   if (a === 'cpedit' && g) return editor({...g, award: {type: 'common'}});
+  if (a === 'cpsome' && g) return sponsorSome(g, {classes: C().classes || [], prizes: P, compId: C().compId, esc, db, cid, toast: m => G.toast(m)});
   if (a === 'ctall' && g) return setTicks(g, allTicks(g, true));
   if (a === 'ctnone' && g) return setTicks(g, allTicks(g, false));
   if (a === 'ctrow' && g) { const tk = tickCopy(g), full = tk[k]?.length === PLACES.length; tk[k] = full ? [] : [...PLACES]; return setTicks(g, tk); }
   if (a === 'ctcol' && g) { const tk = tickCopy(g), all = (C().classes || []).every(c => tk[c.id].includes(pl)); (C().classes || []).forEach(c => { tk[c.id] = all ? tk[c.id].filter(x => x !== pl) : [...new Set([...tk[c.id], pl])].sort(); }); return setTicks(g, tk); }
   if (a === 'relink') { const p = P().find(x => x.id === t.dataset.id), gg = commons().find(x => x.id === p?.common); if (!p || !gg) return G.toast('That common prize no longer exists.');
-    await db.set(`contests/${cid}/prizes/${p.id}`, {linked: true}); await syncCommon(db, cid, gg, C().classes || [], P().map(x => x.id === p.id ? {...x, linked: true} : x), ST().costs || {}, winnerFor); G.toast('Re-linked to the common prize.'); return; }
+    await db.set(`contests/${cid}/prizes/${p.id}`, {linked: true, ownSponsor: false}); await syncCommon(db, cid, gg, C().classes || [], P().map(x => x.id === p.id ? {...x, linked: true, ownSponsor: false} : x), ST().costs || {}, winnerFor); G.toast('Re-linked to the common prize.'); return; }
   if (a === 'cancel') { $('#pzm')?.remove(); return; }
   if (a === 'save') return saveEditor();
   if (a === 'nophoto') { ED.photo = ''; $('#pz_img').hidden = true; t.hidden = true; return; }

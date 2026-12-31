@@ -5,6 +5,7 @@
 //   Must be present to win: "Not here: draw again" skips that ticket and draws again.
 //  Discount codes: contests/{cid}/perks/{id} = {title, code, details, expires, sponsor}: readable by drivers once they're
 //   checked in, shown on the event page and in My garage, and emailed at check-in (POST /api/perk-email).
+import {creditText} from './lib/credit.js';
 let G = {};
 const $ = s => document.querySelector(s);
 const esc = s => G.esc(s);
@@ -46,7 +47,7 @@ export function raffleCard() {
       <div class="row wrap"><input id="rf_name" list="rf_people" placeholder="Buyer's name"><datalist id="rf_people">${(ST().entries || []).map(e => `<option value="${esc(e.name)}">`).join('')}</datalist><input id="rf_n" type="number" min="1" step="1" value="1" class="ppnum"><button class="btn sm" data-rf="tadd">+ Add tickets</button></div></div>` : ''}
     ${mode === 'numbers' ? `<div class="row wrap" style="align-items:end"><label class="f2">First ticket number<input type="number" min="0" step="1" data-rfc="from" value="${Number(r.from) || ''}"></label><label class="f2">Last ticket number sold<input type="number" min="0" step="1" data-rfc="to" value="${Number(r.to) || ''}"></label></div>` : ''}
     <p class="sub">${pool().length} ticket${pool().length === 1 ? '' : 's'} in the draw.</p>
-    ${ps.map(p => `<div class="pzhand"><span class="grow"><b>${esc(p.title)}</b>${p.sponsor ? ` <span class="sub">from ${esc(p.sponsor)}</span>` : ''} ${p.winner ? `→ <b>${esc(p.winner.display)}</b>` : ''}</span>${p.winner ? `<button class="btn sm" data-rf="undo" data-id="${esc(p.id)}">Undo</button>` : `<button class="btn sm pri" data-rf="draw" data-id="${esc(p.id)}">Draw</button>`}<button class="btn sm" data-pz="edit" data-id="${esc(p.id)}">Edit</button></div>`).join('')}
+    ${ps.map(p => `<div class="pzhand"><span class="grow"><b>${esc(p.title)}</b>${creditText(p) ? ` <span class="sub">from ${esc(creditText(p))}</span>` : ''} ${p.winner ? `→ <b>${esc(p.winner.display)}</b>` : ''}</span>${p.winner ? `<button class="btn sm" data-rf="undo" data-id="${esc(p.id)}">Undo</button>` : `<button class="btn sm pri" data-rf="draw" data-id="${esc(p.id)}">Draw</button>`}<button class="btn sm" data-pz="edit" data-id="${esc(p.id)}">Edit</button></div>`).join('')}
     <button class="btn sm" data-rf="addprize">+ Raffle prize</button>
     ${(priv.draws || []).length ? `<details><summary class="sub">Draw history (${priv.draws.length})</summary>${priv.draws.slice().reverse().map(d => `<div class="sub">${new Date(d.at).toLocaleTimeString()} · ${esc(d.label)} · ${d.won ? 'won ' + esc(d.prize || '') : 'not here'}</div>`).join('')}</details>` : ''}`}</details>`;
 }
